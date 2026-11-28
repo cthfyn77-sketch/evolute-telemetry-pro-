@@ -102,8 +102,8 @@ def fetch_telemetry(access_token: str, refresh_token: str, include_geo: bool = F
                 "online": bool(getattr(telemetry, "is_online", False)),
                 "ready": bool(getattr(telemetry, "is_car_state_ready", False)),
                 "updated_at": str(getattr(telemetry, "car_state_updated_at", "") or ""),
-                # Preserve the complete decoded telemetry response, including
-                # top-level fields and every sensor. Redact account/vehicle identifiers.
+                # Preserve the decoded telemetry response except geo keys (passed above
+                # through the shared opt-in projection) and account/vehicle identifiers.
                 "sensors_json": json.dumps(
                     _redact_api_value(
                         getattr(telemetry, "api_raw", None)
