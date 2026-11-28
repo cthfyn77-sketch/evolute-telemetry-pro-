@@ -6,6 +6,6 @@ data class TripRoutePoint(
     val longitude: Double,
     val accuracyMeters: Double?,
     val speedMetersPerSecond: Double?,
-    val courseDegrees: Double?,
-    val sourceUpdatedAt: String?
+    val courseDegrees: Double? = null,
+    val sourceUpdatedAt: String? = null
 )
