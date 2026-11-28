@@ -118,4 +118,52 @@ class SnapshotDbPersistenceTest {
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
+
+    @Test
+    fun socHistoryKeepsOnlyOnlineMeasurementsAndParsesBatteryTemperature() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(
+                TelemetrySnapshot(
+                    soc = 81.5, odometer = 120.0, stockRange = null,
+                    online = true, ready = true, updatedAt = null, sensors = emptyMap(),
+                    rawSensorsJson = """{"sensors":{"batteryTemp":25.5}}"""
+                ),
+                charging = true
+            )
+            Thread.sleep(2)
+            db.insert(
+                TelemetrySnapshot(
+                    soc = 80.0, odometer = 120.1, stockRange = null,
+                    online = false, ready = false, updatedAt = null, sensors = emptyMap()
+                )
+            )
+            Thread.sleep(2)
+            db.insert(
+                TelemetrySnapshot(
+                    soc = 80.5, odometer = 120.2, stockRange = null,
+                    online = true, ready = null, updatedAt = null, sensors = emptyMap(),
+                    rawSensorsJson = """{"sensors":{"batteryTemperature":"24.0"}}"""
+                )
+            )
+
+            val points = db.recentSocSamples(System.currentTimeMillis() - 60_000L)
+            assertEquals(2, points.size)
+            assertEquals(81.5, points.first().soc, 0.001)
+            assertEquals(80.5, points.last().soc, 0.001)
+            assertEquals(true, points.first().ready)
+            assertEquals(true, points.first().charging)
+            assertEquals(25.5, points.first().batteryTemp!!, 0.001)
+            assertEquals(null, points.last().ready)
+            assertEquals(24.0, points.last().batteryTemp!!, 0.001)
+            assertTrue(points.zipWithNext().all { (a, b) -> b.capturedAtMs > a.capturedAtMs })
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
