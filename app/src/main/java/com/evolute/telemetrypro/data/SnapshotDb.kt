@@ -77,27 +77,19 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     private fun findBatteryTemperature(rawJson: String): Double? {
-        val names = setOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
+        val names = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
         fun search(value: Any?): Double? = when (value) {
             is org.json.JSONObject -> {
-                for (name in names) {
-                    val number = value.optString(name).toDoubleOrNull()?.takeIf { it.isFinite() }
-                    if (number != null) return number
-                }
-                val keys = value.keys()
-                while (keys.hasNext()) {
-                    val nested = search(value.opt(keys.next()))
-                    if (nested != null) return nested
-                }
-                null
+                names.firstNotNullOfOrNull { name ->
+                    value.optString(name).toDoubleOrNull()?.takeIf { it.isFinite() }
+                } ?: value.keys().asSequence()
+                    .mapNotNull { key -> search(value.opt(key)) }
+                    .firstOrNull()
             }
-            is org.json.JSONArray -> {
-                for (i in 0 until value.length()) {
-                    val nested = search(value.opt(i))
-                    if (nested != null) return nested
-                }
-                null
-            }
+            is org.json.JSONArray -> (0 until value.length())
+                .asSequence()
+                .mapNotNull { index -> search(value.opt(index)) }
+                .firstOrNull()
             else -> null
         }
         return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
