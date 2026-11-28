@@ -40,6 +40,9 @@ import com.evolute.telemetrypro.data.TripHistoryAnalyzer
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.VehicleMovementState
+import com.evolute.telemetrypro.data.TripRecord
+import com.evolute.telemetrypro.data.ChargingSession
+import com.evolute.telemetrypro.data.SocSample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -140,7 +143,10 @@ class MainActivity : ComponentActivity() {
                     val db = SnapshotDb.get(this)
                     val cutoff = periodMs?.let { System.currentTimeMillis() - it }
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
-                }
+                },
+                onRecordedTrips = { SnapshotDb.get(this).recentTrips(30) },
+                onRecordedChargingSessions = { SnapshotDb.get(this).recentChargingSessions(30) },
+                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) }
             )
         }
     }
@@ -167,7 +173,10 @@ private fun TelemetryProApp(
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
-    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report
+    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
+    onRecordedTrips: suspend () -> List<TripRecord>,
+    onRecordedChargingSessions: suspend () -> List<ChargingSession>,
+    onSocSamples: suspend (Long) -> List<SocSample>
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -188,6 +197,11 @@ private fun TelemetryProApp(
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
+    var recordedTrips by remember { mutableStateOf<List<TripRecord>>(emptyList()) }
+    var recordedChargingSessions by remember { mutableStateOf<List<ChargingSession>>(emptyList()) }
+    var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
+    var socPeriodDays by rememberSaveable { mutableIntStateOf(1) }
+    var selectedSocIndex by remember { mutableIntStateOf(0) }
     var tripReport by remember { mutableStateOf<TripHistoryAnalyzer.Report?>(null) }
     var tripBatteryReport by remember { mutableStateOf<TripBatteryComparisonAnalyzer.Report?>(null) }
     var chargingReport by remember { mutableStateOf<ChargingSessionAnalyzer.Report?>(null) }
@@ -287,6 +301,21 @@ private fun TelemetryProApp(
                 status = e.message ?: "Не удалось прочитать историю аккумулятора"
             } finally {
                 batteryLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(session, tab, count, socPeriodDays) {
+        if (session && (tab == "Батарея" || tab == "Поездки")) {
+            try {
+                val since = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+                val loaded = withContext(Dispatchers.IO) { onSocSamples(since) }
+                socSamples = loaded
+                selectedSocIndex = (loaded.size - 1).coerceAtLeast(0)
+                recordedChargingSessions = withContext(Dispatchers.IO) { onRecordedChargingSessions() }
+                if (tab == "Поездки") recordedTrips = withContext(Dispatchers.IO) { onRecordedTrips() }
+            } catch (e: Exception) {
+                status = e.message ?: "Не удалось загрузить журнал"
             }
         }
     }
@@ -401,13 +430,61 @@ private fun TelemetryProApp(
                             )
                         }
                     }
-                    "Батарея" -> BatteryHistoryPanel(
-                        report = batteryReport,
-                        periodMs = batteryPeriodMs,
-                        onPeriodChange = { batteryPeriodMs = it },
-                        loading = batteryLoading
-                    )
+                    "Батарея" -> {
+                        Card(
+                            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("График SOC • локальные снимки", color = Cyan, fontSize = 17.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(1 to "24 часа", 7 to "7 дней", 30 to "30 дней").forEach { (days, label) ->
+                                        FilterChip(selected = socPeriodDays == days,
+                                            onClick = { socPeriodDays = days },
+                                            label = { Text(label, fontSize = 11.sp) })
+                                    }
+                                }
+                                SocHistoryChart(socSamples, recordedChargingSessions, selectedSocIndex,
+                                    onSelect = { selectedSocIndex = it })
+                                val selected = socSamples.getOrNull(selectedSocIndex)
+                                if (selected != null) {
+                                    Text(
+                                        "SOC ${"%.1f".format(selected.soc)}% • Одометр ${"%.1f".format(selected.odometer)} км • " +
+                                            java.time.Instant.ofEpochMilli(selected.capturedAtMs).atZone(java.time.ZoneId.systemDefault())
+                                                .toLocalDateTime().toString().replace('T', ' '),
+                                        color = Muted, fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                        BatteryHistoryPanel(
+                            report = batteryReport,
+                            periodMs = batteryPeriodMs,
+                            onPeriodChange = { batteryPeriodMs = it },
+                            loading = batteryLoading
+                        )
+                    }
                     "Поездки" -> {
+                        Text("Сохранённый журнал поездок", color = Cyan, fontSize = 16.sp)
+                        if (recordedTrips.isEmpty()) {
+                            MetricCard("Записанных поездок пока нет", "Ожидание движения",
+                                "Запись начнётся после подтверждения READY и движения по одометру или GPS")
+                        } else {
+                            recordedTrips.forEach { trip ->
+                                val start = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(trip.startedAtMs))
+                                val stateLabel = when (trip.status) {
+                                    "charging" -> "Зарядка"
+                                    "waiting_after_charge" -> "Ожидание после зарядки"
+                                    "waiting_ready_off" -> "Ожидание READY OFF"
+                                    "interrupted" -> "Прервана разрывом данных"
+                                    else -> if (trip.endedAtMs == null) "Продолжается" else "Завершена"
+                                }
+                                MetricCard(start, "${"%.1f".format(trip.distanceKm)} км",
+                                    "SOC ${"%.1f".format(trip.startSoc)}% → ${"%.1f".format(trip.endSoc)}% • расход ${"%.1f".format(trip.socUsed)} п.п. • $stateLabel")
+                            }
+                        }
                         val report = tripReport
                         MetricCard(
                             "История поездок",
