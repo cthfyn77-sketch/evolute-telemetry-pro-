@@ -437,6 +437,7 @@ private fun TelemetryProApp(
                         onPeriodChange = { batteryPeriodMs = it },
                         loading = batteryLoading
                     )
+                    }
                     "Поездки" -> {
                         val report = tripReport
                         MetricCard(
