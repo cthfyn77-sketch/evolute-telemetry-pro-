@@ -13,6 +13,7 @@ import com.evolute.telemetrypro.data.KeystoreTokenStore
 import com.evolute.telemetrypro.CollectionDiagnostics
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TelemetrySnapshot
+import com.evolute.telemetrypro.data.TripRecorder
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.IOException
@@ -21,6 +22,7 @@ import java.io.IOException
 class CollectorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
+    private val tripRecorder = TripRecorder()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -82,7 +84,9 @@ class CollectorService : Service() {
                         val charging = snapshot.sensors["isChargingGunInserted"]?.let {
                             it.equals("true", true) || it == "1"
                         } == true
-                        SnapshotDb.get(this@CollectorService).insert(snapshot, charging)
+                        val snapshotDb = SnapshotDb.get(this@CollectorService)
+                        tripRecorder.record(snapshotDb, snapshot, charging, System.currentTimeMillis())
+                        snapshotDb.insert(snapshot, charging)
                         val successMessage = "Снимок EVACONNECT записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
                         CollectionDiagnostics.record(this@CollectorService, successMessage, true)
                         updateNotification(successMessage)
