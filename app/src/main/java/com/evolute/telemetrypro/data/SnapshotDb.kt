@@ -566,6 +566,14 @@ class SnapshotDb private constructor(context: Context) :
 
     companion object {
         @Volatile private var instance: SnapshotDb? = null
+
+        /** Close and discard the cached helper so Robolectric tests can isolate on-disk databases. */
+        @Synchronized
+        internal fun resetForTests() {
+            instance?.close()
+            instance = null
+        }
+
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
         }
