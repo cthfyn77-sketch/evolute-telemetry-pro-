@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from evaconnect.redact import public_geo_sensors, public_status
+from evaconnect_android import _redact_api_value
 
 
 def telemetry(sensors):
@@ -51,3 +52,17 @@ def test_geo_projection_rejects_invalid_and_non_finite_values():
     })
 
     assert public_geo_sensors(value, include_pii=True) == {}
+
+
+def test_raw_android_payload_never_contains_geo_values():
+    raw = {
+        "sensors": {
+            "lat": 55.75,
+            "lon": 37.61,
+            "course": 90,
+            "batteryPercentage": 70,
+        }
+    }
+
+    redacted = _redact_api_value(raw)
+    assert redacted == {"sensors": {"batteryPercentage": 70}}
