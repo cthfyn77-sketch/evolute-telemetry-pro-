@@ -530,19 +530,28 @@ class SnapshotDb private constructor(context: Context) :
             arrayOf(since, until)
         ).use { c -> c.moveToFirst(); c.getLong(0) }
         if (total == 0L) return emptyList()
-        // Downsample only inside the requested time window and always retain its first and latest samples.
-        val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toLong().coerceAtLeast(1L)
+        // Keep the result strictly bounded while preserving the first and latest samples.
+        val requestedLimit = limit.coerceAtLeast(2)
+        val sampleLimit = if (total <= requestedLimit) total.toInt() else requestedLimit - 2
+        val stride = if (sampleLimit <= 0) 1L else
+            kotlin.math.ceil(total.toDouble() / sampleLimit).toLong().coerceAtLeast(1L)
         return db.rawQuery(
             """SELECT s.captured_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
                       (SELECT MAX(p.captured_ms) FROM samples p
                        WHERE p.captured_ms < s.captured_ms AND p.captured_ms >= ? AND p.captured_ms <= ?) AS previous_sample_ms
                FROM samples s
                WHERE s.captured_ms >= ? AND s.captured_ms <= ?
-                 AND (s.id % ? = 0
+                 AND (s.id IN (
+                        SELECT sampled.id FROM samples sampled
+                        WHERE sampled.captured_ms >= ? AND sampled.captured_ms <= ?
+                          AND sampled.id % ? = 0
+                        ORDER BY sampled.captured_ms ASC, sampled.id ASC
+                        LIMIT ?
+                      )
                       OR s.id = (SELECT MIN(f.id) FROM samples f WHERE f.captured_ms >= ? AND f.captured_ms <= ?)
                       OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.captured_ms >= ? AND l.captured_ms <= ?))
-               ORDER BY s.captured_ms ASC""",
-            arrayOf(since, until, since, until, stride.toString(),
+               ORDER BY s.captured_ms ASC, s.id ASC""",
+            arrayOf(since, until, since, until, since, until, stride.toString(), sampleLimit.toString(),
                 since, until, since, until)
         ).use { c ->
             val result = ArrayList<SocSample>()
