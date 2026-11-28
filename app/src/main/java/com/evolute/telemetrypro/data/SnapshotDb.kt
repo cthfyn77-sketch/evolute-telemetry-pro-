@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 6) {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,6 +41,11 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 4) createChargingSessionsTable(db)
         if (oldVersion < 5) upgradeChargingSessions(db)
         if (oldVersion < 6) createTripRoutePointsTable(db)
+        if (oldVersion < 7) {
+            ensureColumn(db, "trip_route_points", "course_deg", "REAL")
+            ensureColumn(db, "trip_route_points", "source_updated_at", "TEXT")
+            ensureColumn(db, "trip_route_points", "source", "TEXT NOT NULL DEFAULT 'legacy_phone'")
+        }
     }
 
     private fun createChargingSessionsTable(db: SQLiteDatabase) {
@@ -155,22 +160,36 @@ class SnapshotDb private constructor(context: Context) :
             latitude REAL NOT NULL,
             longitude REAL NOT NULL,
             accuracy_m REAL,
-            speed_mps REAL
+            speed_mps REAL,
+            course_deg REAL,
+            source_updated_at TEXT,
+            source TEXT NOT NULL DEFAULT 'evaconnect'
         )""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_trip_route_time ON trip_route_points(trip_id,captured_ms)")
     }
 
+    private fun ensureColumn(db: SQLiteDatabase, table: String, column: String, definition: String) {
+        val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            var found = false
+            while (c.moveToNext()) if (c.getString(1) == column) found = true
+            found
+        }
+        if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+    }
+
     @Synchronized fun insertTripRoutePoint(
         tripId: Long, capturedMs: Long, latitude: Double, longitude: Double,
-        accuracyMeters: Double?, speedMetersPerSecond: Double?
+        accuracyMeters: Double?, speedMetersPerSecond: Double?,
+        courseDegrees: Double? = null, sourceUpdatedAt: String? = null
     ): Boolean {
         val trip = activeTrip() ?: return false
         if (trip.id != tripId || trip.status != "active") return false
         if (!latitude.isFinite() || latitude !in -90.0..90.0 ||
             !longitude.isFinite() || longitude !in -180.0..180.0) return false
         if (accuracyMeters != null && (!accuracyMeters.isFinite() || accuracyMeters > 100.0)) return false
+        if (courseDegrees != null && (!courseDegrees.isFinite() || courseDegrees !in 0.0..360.0)) return false
         val previous = readableDatabase.rawQuery(
-            "SELECT captured_ms,latitude,longitude FROM trip_route_points WHERE trip_id=? ORDER BY captured_ms DESC LIMIT 1",
+            "SELECT captured_ms,latitude,longitude FROM trip_route_points WHERE trip_id=? AND source='evaconnect' ORDER BY captured_ms DESC LIMIT 1",
             arrayOf(tripId.toString())
         ).use { c -> if (c.moveToFirst()) Triple(c.getLong(0), c.getDouble(1), c.getDouble(2)) else null }
         if (previous != null) {
@@ -182,6 +201,9 @@ class SnapshotDb private constructor(context: Context) :
             put("latitude", latitude); put("longitude", longitude)
             if (accuracyMeters == null) putNull("accuracy_m") else put("accuracy_m", accuracyMeters)
             if (speedMetersPerSecond == null) putNull("speed_mps") else put("speed_mps", speedMetersPerSecond)
+            if (courseDegrees == null) putNull("course_deg") else put("course_deg", courseDegrees)
+            if (sourceUpdatedAt == null) putNull("source_updated_at") else put("source_updated_at", sourceUpdatedAt)
+            put("source", "evaconnect")
         }
         writableDatabase.insertOrThrow("trip_route_points", null, values)
         return true
@@ -189,15 +211,17 @@ class SnapshotDb private constructor(context: Context) :
 
     fun tripRoutePoints(tripId: Long, limit: Int = 5000): List<TripRoutePoint> =
         readableDatabase.rawQuery(
-            """SELECT captured_ms,latitude,longitude,accuracy_m,speed_mps
-               FROM trip_route_points WHERE trip_id=? ORDER BY captured_ms ASC LIMIT ?""",
+            """SELECT captured_ms,latitude,longitude,accuracy_m,speed_mps,course_deg,source_updated_at
+               FROM trip_route_points WHERE trip_id=? AND source='evaconnect' ORDER BY captured_ms ASC LIMIT ?""",
             arrayOf(tripId.toString(), limit.toString())
         ).use { c ->
             val points = ArrayList<TripRoutePoint>()
             while (c.moveToNext()) points.add(TripRoutePoint(
                 capturedAtMs = c.getLong(0), latitude = c.getDouble(1), longitude = c.getDouble(2),
                 accuracyMeters = if (c.isNull(3)) null else c.getDouble(3),
-                speedMetersPerSecond = if (c.isNull(4)) null else c.getDouble(4)
+                speedMetersPerSecond = if (c.isNull(4)) null else c.getDouble(4),
+                courseDegrees = if (c.isNull(5)) null else c.getDouble(5),
+                sourceUpdatedAt = if (c.isNull(6)) null else c.getString(6)
             ))
             points
         }
