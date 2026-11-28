@@ -76,7 +76,7 @@ def sign_in(phone: str, code: str) -> str:
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
-def fetch_telemetry(access_token: str, refresh_token: str) -> str:
+def fetch_telemetry(access_token: str, refresh_token: str, include_geo: bool = False) -> str:
     store = TokenStore(path=None)
     store.access_token = access_token or None
     store.refresh_token = refresh_token or None
@@ -90,7 +90,7 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
             stock_range = sensors.get("remainsBatteryMileage")
             if soc is None or odometer is None:
                 raise ValueError("evaconnect вернул телеметрию без SOC или одометра")
-            geo_sensors = public_geo_sensors(telemetry, include_pii=True)
+            geo_sensors = public_geo_sensors(telemetry, include_pii=bool(include_geo))
             payload = {
                 "ok": True,
                 "soc": float(soc),
