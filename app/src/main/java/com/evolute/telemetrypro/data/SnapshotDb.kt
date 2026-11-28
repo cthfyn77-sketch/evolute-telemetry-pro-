@@ -41,6 +41,44 @@ class SnapshotDb private constructor(context: Context) :
         writableDatabase.insertOrThrow("samples", null, values)
     }
 
+    /** Chronological SOC samples for the interactive battery graph. Only measured online values are plotted. */
+    fun recentSocSamples(sinceMs: Long, limit: Int = 1500): List<SocSample> =
+        readableDatabase.rawQuery(
+            """SELECT captured_ms,soc,odometer,online,ready,charging,sensors_json,
+                      (SELECT MAX(p.captured_ms) FROM samples p
+                       WHERE p.captured_ms < s.captured_ms AND p.captured_ms >= ? AND p.online=1) AS previous_sample_ms
+               FROM samples s
+               WHERE s.captured_ms >= ? AND s.online=1 AND s.soc BETWEEN 0 AND 100
+               ORDER BY s.captured_ms ASC""",
+            arrayOf(sinceMs.toString(), sinceMs.toString())
+        ).use { c ->
+            val total = c.count
+            val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toInt().coerceAtLeast(1)
+            val rows = ArrayList<SocSample>(minOf(total, limit))
+            var index = 0
+            while (c.moveToNext()) {
+                if (index % stride == 0 || index == total - 1) {
+                    val full = org.json.JSONObject(c.getString(6))
+                    val sensors = full.optJSONObject("sensors") ?: full
+                    val temp = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
+                        .firstNotNullOfOrNull { key -> sensors.optString(key).toDoubleOrNull()?.takeIf { it.isFinite() } }
+                    val previousMs = if (c.isNull(7)) null else c.getLong(7)
+                    rows.add(SocSample(
+                        capturedAtMs = c.getLong(0),
+                        soc = c.getDouble(1),
+                        odometer = c.getDouble(2),
+                        online = c.getInt(3) == 1,
+                        ready = c.getInt(4).let { if (it < 0) null else it == 1 },
+                        charging = c.getInt(5) == 1,
+                        batteryTemp = temp,
+                        gapBefore = previousMs != null && c.getLong(0) - previousMs > 90_000L
+                    ))
+                }
+                index++
+            }
+            rows
+        }
+
     /** Chronological battery history for the selected period; raw sensor JSON is read unchanged. */
     fun batteryHistory(capturedAfterMs: Long? = null): List<BatteryHistorySample> {
         val sql = if (capturedAfterMs == null) {
