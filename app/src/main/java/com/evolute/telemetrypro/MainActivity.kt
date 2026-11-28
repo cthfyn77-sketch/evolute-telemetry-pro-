@@ -105,7 +105,8 @@ class MainActivity : ComponentActivity() {
                     signIn(phone, code)
                     ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
                 },
-                onTrips = { SnapshotDb.get(this).recentTrips(5000) },
+                onTrips = { SnapshotDb.get(this).recentTrips(30) },
+                onAllTrips = { SnapshotDb.get(this).recentTrips(5000) },
                 onTripMetrics = { trip -> SnapshotDb.get(this).tripMetrics(trip) },
                 onTripRoute = { trip -> SnapshotDb.get(this).tripRoutePoints(trip.id) },
                 onActiveTripRoute = { val db = SnapshotDb.get(this); db.activeTrip()?.let { db.tripRoutePoints(it.id) } ?: emptyList() },
@@ -139,6 +140,7 @@ private fun TelemetryProApp(
     onRequestCode: suspend (String, String) -> Unit,
     onLogin: suspend (String, String) -> Unit,
     onTrips: suspend () -> List<TripRecord>,
+    onAllTrips: suspend () -> List<TripRecord>,
     onTripMetrics: suspend (TripRecord) -> TripMetrics,
     onTripRoute: suspend (TripRecord) -> List<TripRoutePoint>,
     onActiveTripRoute: suspend () -> List<TripRoutePoint>,
@@ -161,6 +163,7 @@ private fun TelemetryProApp(
     var count by remember { mutableLongStateOf(0L) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
     var trips by remember { mutableStateOf<List<TripRecord>>(emptyList()) }
+    var allTrips by remember { mutableStateOf<List<TripRecord>>(emptyList()) }
     var selectedTrip by remember { mutableStateOf<TripRecord?>(null) }
     var selectedTripMetrics by remember { mutableStateOf<TripMetrics?>(null) }
     var selectedTripRoute by remember { mutableStateOf<List<TripRoutePoint>>(emptyList()) }
@@ -192,6 +195,16 @@ private fun TelemetryProApp(
         if (session) {
             refresh()
             while (true) { kotlinx.coroutines.delay(5_000); refresh() }
+        }
+    }
+
+    LaunchedEffect(session, tab) {
+        if (session && (tab == "Батарея" || tab == "Аналитика")) {
+            try {
+                allTrips = withContext(Dispatchers.IO) { onAllTrips() }
+            } catch (e: Exception) {
+                status = e.message ?: "Не удалось загрузить историю поездок для аналитики"
+            }
         }
     }
 
@@ -275,7 +288,7 @@ private fun TelemetryProApp(
                         MetricCard("Состояние", snapshot?.let { if (it.online) "Онлайн" else "Офлайн" } ?: "Нет данных", status)
                     }
                     "Батарея" -> {
-                        val batteryTrips = trips.filter { trip ->
+                        val batteryTrips = allTrips.filter { trip ->
                             socPeriodDays == 0 || trip.startedAtMs >= System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
                         }
                         val batteryEnergyValues = batteryTrips.mapNotNull { TripMetrics.calculate(it, emptyList()).energyUsedKwh }
@@ -449,7 +462,7 @@ private fun TelemetryProApp(
                             if (trips.isEmpty()) {
                                 MetricCard("Поездок пока нет", "Ожидание движения", "Запись начнётся при READY ON и подтверждённом движении по одометру или координатам автомобиля")
                             } else {
-                                trips.take(30).forEach { trip ->
+                                trips.forEach { trip ->
                                     val date = java.time.Instant.ofEpochMilli(trip.startedAtMs)
                                         .atZone(java.time.ZoneId.systemDefault())
                                         .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
@@ -497,7 +510,7 @@ private fun TelemetryProApp(
                         }
                         val cutoff = if (periodDays == 0) 0L
                             else System.currentTimeMillis() - periodDays.toLong() * 86_400_000L
-                        val periodTrips = trips.filter { it.startedAtMs >= cutoff }
+                        val periodTrips = allTrips.filter { it.startedAtMs >= cutoff }
                         val totalDistance = periodTrips.sumOf { it.distanceKm }
                         val totalDurationMs = periodTrips.sumOf { it.durationMs }
                         val averageDistance = if (periodTrips.isNotEmpty()) totalDistance / periodTrips.size else null
