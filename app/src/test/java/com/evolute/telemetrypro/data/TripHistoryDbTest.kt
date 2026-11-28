@@ -31,7 +31,7 @@ class TripHistoryDbTest {
         // Legacy phone-GPS points from schema v6 remain stored but are not exposed as EVACONNECT routes.
         db.writableDatabase.execSQL(
             "INSERT INTO trip_route_points(trip_id,captured_ms,latitude,longitude,source) VALUES(?,?,?,?,?)",
-            arrayOf(id, 12_000L, 48.8580, 2.3522, "legacy_phone")
+            arrayOf<Any>(id, 12_000L, 48.8580, 2.3522, "legacy_phone")
         )
         val points = db.tripRoutePoints(id)
         assertEquals(2, points.size)
