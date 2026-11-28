@@ -34,6 +34,7 @@ import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.TripRecord
 import com.evolute.telemetrypro.data.TripMetrics
 import com.evolute.telemetrypro.data.TripRoutePoint
+import com.evolute.telemetrypro.data.TripRouteGeometry
 import com.evolute.telemetrypro.data.ChargingSession
 import com.evolute.telemetrypro.data.SocSample
 import kotlinx.coroutines.Dispatchers
@@ -452,19 +453,15 @@ private fun TelemetryProApp(
 private fun TripRouteMap(points: List<TripRoutePoint>, live: Boolean) {
     // Split the route at telemetry gaps; never draw a straight line across missing data.
     val segmentsJson = remember(points) {
-        val segments = org.json.JSONArray()
-        var current = org.json.JSONArray()
-        var previousAt: Long? = null
-        points.forEach { point ->
-            if (previousAt != null && point.capturedAtMs - previousAt!! > 90_000L) {
-                if (current.length() > 0) segments.put(current)
-                current = org.json.JSONArray()
+        org.json.JSONArray().apply {
+            TripRouteGeometry.splitAtGaps(points).forEach { segment ->
+                put(org.json.JSONArray().apply {
+                    segment.forEach { point ->
+                        put(org.json.JSONArray().put(point.latitude).put(point.longitude))
+                    }
+                })
             }
-            current.put(org.json.JSONArray().put(point.latitude).put(point.longitude))
-            previousAt = point.capturedAtMs
-        }
-        if (current.length() > 0) segments.put(current)
-        segments.toString()
+        }.toString()
     }
     val endLabel = if (live) "Текущее положение" else "Окончание"
     val cameraCommand = if (live) {
