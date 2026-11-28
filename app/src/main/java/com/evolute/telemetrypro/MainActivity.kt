@@ -306,7 +306,7 @@ private fun TelemetryProApp(
     }
 
     LaunchedEffect(session, tab, count, socPeriodDays) {
-        if (session && (tab == "Батарея" || tab == "Поездки")) {
+        if (session && (tab == "Батарея" || tab == "Поездки" || tab == "Зарядки")) {
             try {
                 val since = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
                 val loaded = withContext(Dispatchers.IO) { onSocSamples(since) }
@@ -597,6 +597,31 @@ private fun TelemetryProApp(
                         }
                     }
                     "Зарядки" -> {
+                        Text("Сессии подключения и передачи энергии", color = Cyan, fontSize = 16.sp)
+                        if (recordedChargingSessions.isEmpty()) {
+                            MetricCard("Новых сессий в журнале пока нет", "Ожидание подключения",
+                                "Кабель и передача энергии фиксируются раздельно, если телеметрия содержит соответствующие датчики")
+                        } else {
+                            recordedChargingSessions.forEach { charge ->
+                                val start = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(charge.cableInsertedAtMs))
+                                val cableState = if (charge.cableRemovedAtMs == null) "Кабель подключён" else
+                                    "Отключён " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(charge.cableRemovedAtMs))
+                                val transfer = when {
+                                    charge.energyStartedAtMs == null -> "Передача энергии не подтверждена"
+                                    charge.energyStoppedAtMs == null -> "Передача энергии началась"
+                                    else -> "Передача энергии остановлена"
+                                }
+                                val socStart = charge.socBeforeEnergy ?: charge.cableInsertedSoc
+                                val socEnd = charge.socAfterEnergy
+                                val socText = if (socStart != null && socEnd != null)
+                                    "SOC ${"%.1f".format(socStart)}% → ${"%.1f".format(socEnd)}%"
+                                    else "SOC: недостаточно данных"
+                                MetricCard(start, cableState, "$transfer • $socText • " +
+                                    if (charge.hasEnergyStateSensor) "есть датчик состояния передачи" else "датчик передачи не распознан")
+                            }
+                        }
                         val report = chargingReport
                         MetricCard("История подключений кабеля", when {
                             chargingLoading -> "Загрузка…"
