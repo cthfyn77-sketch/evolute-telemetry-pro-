@@ -1,5 +1,7 @@
 package com.evolute.telemetrypro
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -394,7 +396,7 @@ private fun TelemetryProApp(
                             }
                             MetricCard("Журнал поездок", "${trips.size}", "Начало по READY и движению; координаты — EVACONNECT")
                             if (trips.isEmpty()) {
-                                MetricCard("Поездок пока нет", "Ожидание движения", "Запись начнётся при READY ON и подтверждённом движении по одометру или GPS")
+                                MetricCard("Поездок пока нет", "Ожидание движения", "Запись начнётся при READY ON и подтверждённом движении по одометру или координатам автомобиля")
                             } else {
                                 trips.forEach { trip ->
                                     val date = java.time.Instant.ofEpochMilli(trip.startedAtMs)
