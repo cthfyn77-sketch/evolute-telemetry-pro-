@@ -161,7 +161,7 @@ def public_status(telemetry: Any, *, include_pii: bool = False) -> dict[str, Any
     if not include_pii:
         sensors = drop_geo(sensors)
     buttons = getattr(telemetry, "buttons", None) or []
-    return {
+    payload = {
         "online": getattr(telemetry, "is_online", None),
         "online_state": getattr(telemetry, "online_state", None),
         "car_state_updated_at": getattr(telemetry, "car_state_updated_at", None),
@@ -204,6 +204,9 @@ def public_status(telemetry: Any, *, include_pii: bool = False) -> dict[str, Any
         ],
         "warnings": getattr(telemetry, "warnings", None),
     }
+    if include_pii:
+        payload["geo"] = public_geo_sensors(telemetry, include_pii=True)
+    return payload
 
 
 def _first_last(value: Any) -> dict[str, Any] | None:
