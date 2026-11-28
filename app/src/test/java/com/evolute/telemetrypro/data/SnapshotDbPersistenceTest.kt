@@ -13,6 +13,7 @@ class SnapshotDbPersistenceTest {
     @Test
     fun offlineSnapshotsRemainInHistoryButAreExcludedFromRangeInputs() {
         val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         val db = SnapshotDb.get(context)
         try {
@@ -30,6 +31,7 @@ class SnapshotDbPersistenceTest {
             assertEquals(3.0, rangeSamples.last().odometerKm, 0.001)
         } finally {
             db.close()
+            SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
@@ -64,6 +66,7 @@ class SnapshotDbPersistenceTest {
     @Test
     fun telemetryHistoryAndRangeEstimatorInputsSurviveDatabaseReopen() {
         val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
 
         val db = SnapshotDb.get(context)
@@ -115,6 +118,7 @@ class SnapshotDbPersistenceTest {
             assertEquals(192.0, estimate.rangeKm, 0.001)
         } finally {
             db.close()
+            SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
