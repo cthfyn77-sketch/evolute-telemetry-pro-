@@ -7,14 +7,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
-import android.os.Looper
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
-import android.Manifest
-import androidx.core.content.ContextCompat
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.evolute.telemetrypro.data.ApiClient
@@ -30,10 +23,6 @@ import java.io.IOException
 class CollectorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
-    private var locationManager: LocationManager? = null
-    private var locationListener: LocationListener? = null
-    private val registeredLocationProviders = mutableSetOf<String>()
-    private var locationForegroundTypeEnabled = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,27 +44,12 @@ class CollectorService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == "ENABLE_GPS") {
-            getSharedPreferences(GPS_PREFS, MODE_PRIVATE).edit().putBoolean(GPS_ENABLED, true).apply()
-            promoteForegroundForLocation()
+            getSharedPreferences(ROUTE_PREFS, MODE_PRIVATE).edit().putBoolean(ROUTE_ENABLED, true).apply()
         }
         if (intent?.action == "DISABLE_GPS") {
-            getSharedPreferences(GPS_PREFS, MODE_PRIVATE).edit().putBoolean(GPS_ENABLED, false).apply()
-            stopGpsUpdates()
-            demoteForegroundFromLocation()
+            getSharedPreferences(ROUTE_PREFS, MODE_PRIVATE).edit().putBoolean(ROUTE_ENABLED, false).apply()
         }
-        // The service can be recreated after process death with a null intent.
-        // Re-establish the opted-in location FGS type immediately while the app
-        // launches the service from a visible activity, before the first poll.
-        if (intent?.action != "DISABLE_GPS" &&
-            getSharedPreferences(GPS_PREFS, MODE_PRIVATE).getBoolean(GPS_ENABLED, false) &&
-            hasLocationPermission()
-        ) {
-            promoteForegroundForLocation()
-        }
-        if (pollJob?.isActive == true) {
-            syncGpsTracking(SnapshotDb.get(this))
-            return START_STICKY
-        }
+        if (pollJob?.isActive == true) return START_STICKY
 
         pollJob = scope.launch {
             val tokenStore = KeystoreTokenStore(this@CollectorService)
@@ -130,7 +104,7 @@ class CollectorService : Service() {
                         val now = System.currentTimeMillis()
                         tripRecorder.record(db, telemetry, charging, now)
                         db.insert(telemetry, charging)
-                        syncGpsTracking(db)
+                        recordVehicleRoutePoint(db, telemetry, charging, now)
                         estimator.add(RangeEstimator.Sample(telemetry.odometer, telemetry.soc, now, charging))
                         val range = estimator.estimate(telemetry.soc, telemetry.stockRange)
                         val rangeText = range?.let { " • запас ~${it.rangeKm.toInt()} км" }.orEmpty()
@@ -143,7 +117,10 @@ class CollectorService : Service() {
                             ?: e.javaClass.simpleName
                         updateNotification("EVACONNECT: $reason")
                     }
-                    delay(30_000)
+                    val routeActive = getSharedPreferences(ROUTE_PREFS, MODE_PRIVATE)
+                        .getBoolean(ROUTE_ENABLED, false) &&
+                        db.activeTrip()?.status == "active"
+                    delay(if (routeActive) 10_000L else 30_000L)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -155,90 +132,35 @@ class CollectorService : Service() {
     }
 
 
-    private fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        return fine || coarse
+    private fun recordVehicleRoutePoint(
+        db: SnapshotDb,
+        telemetry: ApiClient.Telemetry,
+        charging: Boolean,
+        capturedAtMs: Long
+    ) {
+        val enabled = getSharedPreferences(ROUTE_PREFS, MODE_PRIVATE)
+            .getBoolean(ROUTE_ENABLED, false)
+        if (!enabled || !telemetry.online || !telemetry.ready || charging) return
+
+        val trip = db.activeTrip()?.takeIf { it.status == "active" } ?: return
+        val latitude = sensorNumber(telemetry.sensors["lat"])?.takeIf { it in -90.0..90.0 } ?: return
+        val longitude = sensorNumber(telemetry.sensors["lon"])?.takeIf { it in -180.0..180.0 } ?: return
+        val course = sensorNumber(telemetry.sensors["course"])?.takeIf { it in 0.0..360.0 }
+
+        db.insertTripRoutePoint(
+            tripId = trip.id,
+            capturedMs = capturedAtMs,
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = null,
+            speedMetersPerSecond = null,
+            courseDegrees = course,
+            sourceUpdatedAt = telemetry.updatedAt
+        )
     }
 
-    private fun promoteForegroundForLocation() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !hasLocationPermission() || locationForegroundTypeEnabled) return
-        try {
-            startForeground(
-                NOTIFICATION_ID, notification("GPS-маршрут готов к записи"),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-            locationForegroundTypeEnabled = true
-        } catch (_: SecurityException) {
-            locationForegroundTypeEnabled = false
-        }
-    }
-
-    private fun syncGpsTracking(db: SnapshotDb) {
-        val trip = db.activeTrip()
-        val hasPermission = hasLocationPermission()
-        val gpsOptedIn = getSharedPreferences(GPS_PREFS, MODE_PRIVATE).getBoolean(GPS_ENABLED, false)
-        val shouldTrack = trip != null && trip.status == "active" && hasPermission
-        if (!shouldTrack) {
-            stopGpsUpdates()
-            // Keep the location FGS type while the user has explicitly enabled routes.
-            // This avoids upgrading a dataSync-only service to location after the app
-            // has moved to the background and Android's while-in-use checks may reject it.
-            if ((!gpsOptedIn || !hasPermission) && locationForegroundTypeEnabled) {
-                demoteForegroundFromLocation()
-            }
-            return
-        }
-        promoteForegroundForLocation()
-        val manager = locationManager ?: getSystemService(LocationManager::class.java).also { locationManager = it }
-        if (locationListener == null) {
-            locationListener = object : LocationListener {
-                override fun onLocationChanged(location: Location) {
-                    val dbNow = SnapshotDb.get(this@CollectorService)
-                    val active = dbNow.activeTrip() ?: return
-                    dbNow.insertTripRoutePoint(
-                        active.id, location.time, location.latitude, location.longitude,
-                        location.accuracy.takeIf { location.hasAccuracy() }?.toDouble(),
-                        location.speed.takeIf { location.hasSpeed() }?.toDouble()
-                    )
-                }
-            }
-        }
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val providers = if (fine) listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            else listOf(LocationManager.NETWORK_PROVIDER)
-        for (provider in providers) {
-            if (provider in registeredLocationProviders) continue
-            try {
-                if (manager.isProviderEnabled(provider)) {
-                    manager.requestLocationUpdates(provider, 5_000L, 5f, locationListener!!, Looper.getMainLooper())
-                    registeredLocationProviders.add(provider)
-                }
-            } catch (_: SecurityException) {
-                // Permission may be revoked while the service is running.
-            } catch (_: IllegalArgumentException) {
-                // Provider is unavailable on this device.
-            }
-        }
-    }
-
-    private fun demoteForegroundFromLocation() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && locationForegroundTypeEnabled) {
-            try {
-                startForeground(NOTIFICATION_ID, notification("Сбор телеметрии • GPS выключен"),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } catch (_: Exception) { }
-            locationForegroundTypeEnabled = false
-        }
-    }
-
-    private fun stopGpsUpdates() {
-        val listener = locationListener
-        if (listener != null) {
-            try { locationManager?.removeUpdates(listener) } catch (_: SecurityException) { }
-        }
-        registeredLocationProviders.clear()
-    }
+    private fun sensorNumber(raw: String?): Double? =
+        raw?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Android 15+ dataSync foreground-service quota; MainActivity restarts collection on return.
@@ -266,7 +188,6 @@ class CollectorService : Service() {
 
     override fun onDestroy() {
         pollJob?.cancel()
-        stopGpsUpdates()
         scope.cancel()
         super.onDestroy()
     }
@@ -274,7 +195,7 @@ class CollectorService : Service() {
     companion object {
         private const val CHANNEL = "evolute_telemetry_pro"
         private const val NOTIFICATION_ID = 821
-        private const val GPS_PREFS = "gps_route_settings"
-        private const val GPS_ENABLED = "enabled"
+        private const val ROUTE_PREFS = "gps_route_settings"
+        private const val ROUTE_ENABLED = "enabled"
     }
 }
