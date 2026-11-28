@@ -516,26 +516,34 @@ class SnapshotDb private constructor(context: Context) :
             result
         }
 
-    @Synchronized fun recentSocSamples(sinceMs: Long, limit: Int = 1500): List<SocSample> {
+    @Synchronized fun recentSocSamples(
+        sinceMs: Long,
+        limit: Int = 1500,
+        untilMs: Long = Long.MAX_VALUE
+    ): List<SocSample> {
+        if (untilMs < sinceMs) return emptyList()
         val db = readableDatabase
+        val since = sinceMs.toString()
+        val until = untilMs.toString()
         val total = db.rawQuery(
-            "SELECT COUNT(*) FROM samples WHERE captured_ms >= ?", arrayOf(sinceMs.toString())
+            "SELECT COUNT(*) FROM samples WHERE captured_ms >= ? AND captured_ms <= ?",
+            arrayOf(since, until)
         ).use { c -> c.moveToFirst(); c.getLong(0) }
         if (total == 0L) return emptyList()
-        // Keep the chart light even for a full month, while retaining the first and latest samples.
+        // Downsample only inside the requested time window and always retain its first and latest samples.
         val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toLong().coerceAtLeast(1L)
         return db.rawQuery(
             """SELECT s.captured_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
                       (SELECT MAX(p.captured_ms) FROM samples p
-                       WHERE p.captured_ms < s.captured_ms AND p.captured_ms >= ?) AS previous_sample_ms
+                       WHERE p.captured_ms < s.captured_ms AND p.captured_ms >= ? AND p.captured_ms <= ?) AS previous_sample_ms
                FROM samples s
-               WHERE s.captured_ms >= ?
+               WHERE s.captured_ms >= ? AND s.captured_ms <= ?
                  AND (s.id % ? = 0
-                      OR s.id = (SELECT MIN(f.id) FROM samples f WHERE f.captured_ms >= ?)
-                      OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.captured_ms >= ?))
+                      OR s.id = (SELECT MIN(f.id) FROM samples f WHERE f.captured_ms >= ? AND f.captured_ms <= ?)
+                      OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.captured_ms >= ? AND l.captured_ms <= ?))
                ORDER BY s.captured_ms ASC""",
-            arrayOf(sinceMs.toString(), sinceMs.toString(), stride.toString(),
-                sinceMs.toString(), sinceMs.toString())
+            arrayOf(since, until, since, until, stride.toString(),
+                since, until, since, until)
         ).use { c ->
             val result = ArrayList<SocSample>()
             while (c.moveToNext()) {
