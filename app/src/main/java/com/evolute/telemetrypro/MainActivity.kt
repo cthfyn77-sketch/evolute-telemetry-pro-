@@ -450,29 +450,51 @@ private fun TelemetryProApp(
 
 @Composable
 private fun TripRouteMap(points: List<TripRoutePoint>, live: Boolean) {
-    val pointsJson = remember(points) {
-        org.json.JSONArray().apply {
-            points.forEach { point -> put(org.json.JSONArray().put(point.latitude).put(point.longitude)) }
-        }.toString()
+    // Split the route at telemetry gaps; never draw a straight line across missing data.
+    val segmentsJson = remember(points) {
+        val segments = org.json.JSONArray()
+        var current = org.json.JSONArray()
+        var previousAt: Long? = null
+        points.forEach { point ->
+            if (previousAt != null && point.capturedAtMs - previousAt!! > 90_000L) {
+                if (current.length() > 0) segments.put(current)
+                current = org.json.JSONArray()
+            }
+            current.put(org.json.JSONArray().put(point.latitude).put(point.longitude))
+            previousAt = point.capturedAtMs
+        }
+        if (current.length() > 0) segments.put(current)
+        segments.toString()
     }
     val endLabel = if (live) "Текущее положение" else "Окончание"
-    val cameraCommand = if (live) "map.setView(pts[pts.length-1],16);" else "map.fitBounds(line.getBounds().pad(0.15));"
-    val html = remember(pointsJson, endLabel, cameraCommand) {
+    val cameraCommand = if (live) {
+        "map.setView(allPts[allPts.length-1],16);"
+    } else {
+        "if(allPts.length>1) map.fitBounds(L.latLngBounds(allPts).pad(0.15)); else map.setView(allPts[0],16);"
+    }
+    val html = remember(segmentsJson, endLabel, cameraCommand) {
         """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0">
         <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
         <style>html,body,#map{height:100%;margin:0;background:#101820}.leaflet-container{background:#101820}</style>
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script></head>
         <body><div id="map"></div><script>
-        const pts=$pointsJson;
+        const segments=$segmentsJson;
+        const allPts=segments.flat();
         const map=L.map('map',{zoomControl:true}).setView([48.85,2.35],5);
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
           maxZoom:19, attribution:'&copy; OpenStreetMap contributors'
         }).addTo(map);
-        if(pts.length){
-          const line=L.polyline(pts,{color:'#28d7d0',weight:5,opacity:0.9}).addTo(map);
-          L.circleMarker(pts[0],{radius:7,color:'#fff',fillColor:'#16a34a',fillOpacity:1}).addTo(map).bindPopup('Начало');
-          L.circleMarker(pts[pts.length-1],{radius:7,color:'#fff',fillColor:'#ef4444',fillOpacity:1}).addTo(map).bindPopup('$endLabel');
+        if(allPts.length){
+          segments.forEach(segment=>{
+            if(segment.length>1){
+              L.polyline(segment,{color:'#28d7d0',weight:5,opacity:0.9}).addTo(map);
+            } else {
+              L.circleMarker(segment[0],{radius:3,color:'#28d7d0',fillOpacity:1}).addTo(map);
+            }
+          });
+          L.circleMarker(allPts[0],{radius:7,color:'#fff',fillColor:'#16a34a',fillOpacity:1}).addTo(map).bindPopup('Начало');
+          L.circleMarker(allPts[allPts.length-1],{radius:7,color:'#fff',fillColor:'#ef4444',fillOpacity:1}).addTo(map).bindPopup('$endLabel');
           $cameraCommand
         }
         </script></body></html>
