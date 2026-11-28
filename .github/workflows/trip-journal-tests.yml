@@ -25,7 +25,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Run Python EVACONNECT projection tests
         run: |
-          python -m pip install pytest
+          python -m pip install pytest httpx
           PYTHONPATH=app/src/main/python python -m pytest -q app/src/test/python
       - name: Run unit and Robolectric tests
         run: gradle testDebugUnitTest
