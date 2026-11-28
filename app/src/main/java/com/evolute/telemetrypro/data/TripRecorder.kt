@@ -11,7 +11,7 @@ class TripRecorder {
         val previous = history.lastOrNull()
         val lat = coordinate(telemetry.sensors["lat"], -90.0, 90.0)
         val lon = coordinate(telemetry.sensors["lon"], -180.0, 180.0)
-        val current = TripSample(now, telemetry.soc, telemetry.odometer, telemetry.ready, charging, lat, lon)
+        val current = TripSample(now, telemetry.soc, telemetry.odometer, telemetry.ready == true, charging, lat, lon)
         val active = db.activeTrip()
 
         if (active == null) {
