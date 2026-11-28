@@ -1,8 +1,6 @@
 package com.evolute.telemetrypro
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -76,20 +74,10 @@ class MainActivity : ComponentActivity() {
             result.optString("widget_id").takeIf { it.isNotBlank() }))
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private val gpsPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true || result[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
-            ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java).setAction("ENABLE_GPS"))
-        }
-    }
-
     private fun enableGpsRoutes() {
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (fine || coarse) {
-            ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java).setAction("ENABLE_GPS"))
-        } else {
-            gpsPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        }
+        ContextCompat.startForegroundService(
+            this, Intent(this, CollectorService::class.java).setAction("ENABLE_GPS")
+        )
     }
 
     private fun disableGpsRoutes() {
@@ -365,8 +353,14 @@ private fun TelemetryProApp(
                                 selectedTripRoute = emptyList()
                             }) { Text("← К списку поездок") }
                             Text("Подробности поездки", color = Cyan, fontSize = 19.sp)
-                            if (selectedTripRoute.isNotEmpty()) TripRouteMap(selectedTripRoute, live = trip.endedAtMs == null)
-                            else Text("GPS-маршрут пока не записан или геопозиция была недоступна.", color = Muted, fontSize = 12.sp)
+                            if (selectedTripRoute.isNotEmpty()) {
+                                TripRouteMap(selectedTripRoute, live = trip.endedAtMs == null)
+                                selectedTripRoute.lastOrNull()?.courseDegrees?.let { course ->
+                                    MetricCard("Последний курс EVACONNECT", "${"%.0f".format(course)}°",
+                                        "Направление движения по датчику автомобиля")
+                                }
+                            }
+                            else Text("Маршрут EVACONNECT пока не записан или координаты автомобиля были недоступны.", color = Muted, fontSize = 12.sp)
                             MetricCard("Время начала", dateTime(trip.startedAtMs), "Локальное время устройства")
                             MetricCard("Время окончания", trip.endedAtMs?.let(::dateTime) ?: "Поездка продолжается",
                                 if (trip.endedAtMs == null) "Ожидание завершения" else "Локальное время устройства")
@@ -387,14 +381,18 @@ private fun TelemetryProApp(
                                     color = Muted, fontSize = 11.sp)
                             }
                         } else {
-                            Button(onClick = onEnableGps, modifier = Modifier.fillMaxWidth()) { Text("Включить запись GPS-маршрутов") }
-                            TextButton(onClick = onDisableGps, modifier = Modifier.fillMaxWidth()) { Text("Выключить запись GPS-маршрутов") }
-                            Text("GPS-точки сохраняются каждые 5 секунд при смещении от 5 м и только во время активной поездки. При включённой функции Android сохраняет режим GPS-службы для надёжной записи в фоне.", color = Muted, fontSize = 11.sp)
+                            Button(onClick = onEnableGps, modifier = Modifier.fillMaxWidth()) { Text("Включить запись маршрута EVACONNECT") }
+                            TextButton(onClick = onDisableGps, modifier = Modifier.fillMaxWidth()) { Text("Выключить запись маршрута EVACONNECT") }
+                            Text("Точки берутся только из lat/lon/course EVACONNECT. При включённой записи опрос выполняется каждые 10 секунд во время активной поездки; телефонный GPS и разрешения геолокации не используются. Если координаты отсутствуют или не меняются, пропуски не заполняются искусственно.", color = Muted, fontSize = 11.sp)
                             if (activeTripRoute.isNotEmpty()) {
                                 Text("Текущий маршрут", color = Cyan, fontSize = 17.sp)
                                 TripRouteMap(activeTripRoute, live = true)
+                                activeTripRoute.lastOrNull()?.courseDegrees?.let { course ->
+                                    MetricCard("Последний курс EVACONNECT", "${"%.0f".format(course)}°",
+                                        "Направление движения по датчику автомобиля")
+                                }
                             }
-                            MetricCard("Журнал поездок", "${trips.size}", "Начало по READY и движению; GPS-подтверждение — 500 м")
+                            MetricCard("Журнал поездок", "${trips.size}", "Начало по READY и движению; координаты — EVACONNECT")
                             if (trips.isEmpty()) {
                                 MetricCard("Поездок пока нет", "Ожидание движения", "Запись начнётся при READY ON и подтверждённом движении по одометру или GPS")
                             } else {
