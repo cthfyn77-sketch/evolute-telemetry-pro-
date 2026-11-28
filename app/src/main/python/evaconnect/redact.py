@@ -47,6 +47,31 @@ def drop_geo(sensors: dict[str, Any]) -> dict[str, Any]:
     return {key: val for key, val in sensors.items() if key not in GEO_SENSOR_KEYS}
 
 
+def public_geo_sensors(telemetry: Any, *, include_pii: bool = False) -> dict[str, float]:
+    """Return validated vehicle coordinates only after explicit PII opt-in.
+
+    This projection is shared by the MCP status response and the Android bridge.
+    Coordinate values must never be copied into diagnostic logs.
+    """
+    if not include_pii:
+        return {}
+
+    sensors = getattr(telemetry, "sensors", None) or {}
+    result: dict[str, float] = {}
+    limits = {"lat": (-90.0, 90.0), "lon": (-180.0, 180.0), "course": (0.0, 360.0)}
+    for key, (minimum, maximum) in limits.items():
+        value = sensors.get(key)
+        if isinstance(value, bool) or value is None:
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if number == number and abs(number) != float("inf") and minimum <= number <= maximum:
+            result[key] = number
+    return result
+
+
 def redact_mapping(data: dict[str, Any], *, include_pii: bool = False) -> dict[str, Any]:
     """Shallow-plus nested redact of common secret / PII keys."""
     out: dict[str, Any] = {}
