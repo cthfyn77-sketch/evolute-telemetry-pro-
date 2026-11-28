@@ -166,4 +166,35 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun socHistoryKeepsGapMarkersWhenIntermediateRowsAreDownsampled() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(90.0, 10.0, null, true, true, null, emptyMap()))
+            db.insert(TelemetrySnapshot(89.0, 10.1, null, true, true, null, emptyMap()))
+            db.insert(TelemetrySnapshot(
+                88.0, 10.2, null, true, true, null, emptyMap(),
+                rawSensorsJson = """{"vehicle":{"battery":{"battery":{"batteryTemperature":"23.5"}}}}"""
+            ))
+            db.writableDatabase.execSQL(
+                "UPDATE samples SET captured_ms = CASE id WHEN 1 THEN 1000 WHEN 2 THEN 200000 WHEN 3 THEN 201000 END"
+            )
+
+            val points = db.recentSocSamples(sinceMs = 0L, limit = 2)
+            assertEquals(2, points.size)
+            assertEquals(1000L, points.first().capturedAtMs)
+            assertEquals(201000L, points.last().capturedAtMs)
+            assertTrue("A skipped intermediate row must not hide a long plotted gap", points.last().gapBefore)
+            assertEquals(23.5, points.last().batteryTemp!!, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+
 }
