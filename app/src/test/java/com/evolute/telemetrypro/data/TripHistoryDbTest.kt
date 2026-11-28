@@ -19,10 +19,24 @@ class TripHistoryDbTest {
         db.writableDatabase.delete("trip_route_points", null, null)
         db.writableDatabase.delete("trips", null, null)
         val id = db.startTrip(1_000L, 125.0, 88.0, 48.8566, 2.3522)
-        assertTrue(db.insertTripRoutePoint(id, 1_000L, 48.8566, 2.3522, 5.0, 0.0))
-        assertFalse(db.insertTripRoutePoint(id, 6_000L, 48.85661, 2.35221, 5.0, 0.0))
-        assertTrue(db.insertTripRoutePoint(id, 11_000L, 48.8570, 2.3522, 5.0, 3.0))
-        assertEquals(2, db.tripRoutePoints(id).size)
+        assertTrue(db.insertTripRoutePoint(
+            id, 1_000L, 48.8566, 2.3522, null, null,
+            courseDegrees = 87.0, sourceUpdatedAt = "2026-11-28T10:00:00Z"
+        ))
+        assertFalse(db.insertTripRoutePoint(id, 6_000L, 48.85661, 2.35221, null, null, courseDegrees = 87.0))
+        assertTrue(db.insertTripRoutePoint(
+            id, 11_000L, 48.8570, 2.3522, null, null,
+            courseDegrees = 91.0, sourceUpdatedAt = "2026-11-28T10:00:10Z"
+        ))
+        // Legacy phone-GPS points from schema v6 remain stored but are not exposed as EVACONNECT routes.
+        db.writableDatabase.execSQL(
+            "INSERT INTO trip_route_points(trip_id,captured_ms,latitude,longitude,source) VALUES(?,?,?,?,?)",
+            arrayOf(id, 12_000L, 48.8580, 2.3522, "legacy_phone")
+        )
+        val points = db.tripRoutePoints(id)
+        assertEquals(2, points.size)
+        assertEquals(87.0, points.first().courseDegrees!!, 0.001)
+        assertEquals("2026-11-28T10:00:00Z", points.first().sourceUpdatedAt)
         db.finishTrip(id, 20_000L)
         assertFalse(db.insertTripRoutePoint(id, 25_000L, 48.8580, 2.3522, 5.0, 3.0))
     }
