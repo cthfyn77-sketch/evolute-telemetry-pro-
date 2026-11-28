@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from evaconnect.auth import TokenStore
 from evaconnect.client import EvoluteClient
+from evaconnect.redact import public_geo_sensors
 import re
 
 
@@ -18,6 +19,9 @@ def _redact_api_value(value):
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():
+            if str(key).lower() in {"lat", "lon", "course"}:
+                # Geo is passed separately through the shared, validated opt-in projection.
+                continue
             if _SENSITIVE_KEY.search(str(key)):
                 result[str(key)] = "[REDACTED]"
             else:
@@ -86,9 +90,13 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
             stock_range = sensors.get("remainsBatteryMileage")
             if soc is None or odometer is None:
                 raise ValueError("evaconnect вернул телеметрию без SOC или одометра")
+            geo_sensors = public_geo_sensors(telemetry, include_pii=True)
             payload = {
                 "ok": True,
                 "soc": float(soc),
+                # The only Android path for vehicle coordinates is the shared EVACONNECT
+                # projection; raw API JSON below is deliberately stripped of geo keys.
+                "geo_json": json.dumps(geo_sensors, ensure_ascii=False, separators=(",", ":")),
                 "odometer": float(odometer),
                 "stock_range": None if stock_range in (None, "") else float(stock_range),
                 "online": bool(getattr(telemetry, "is_online", False)),
