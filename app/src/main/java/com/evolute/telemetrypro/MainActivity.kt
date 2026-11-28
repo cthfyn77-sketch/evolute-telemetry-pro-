@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     signIn(phone, code)
                     ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
                 },
-                onTrips = { SnapshotDb.get(this).recentTrips(30) },
+                onTrips = { SnapshotDb.get(this).recentTrips(5000) },
                 onTripMetrics = { trip -> SnapshotDb.get(this).tripMetrics(trip) },
                 onTripRoute = { trip -> SnapshotDb.get(this).tripRoutePoints(trip.id) },
                 onActiveTripRoute = { val db = SnapshotDb.get(this); db.activeTrip()?.let { db.tripRoutePoints(it.id) } ?: emptyList() },
@@ -164,11 +164,14 @@ private fun TelemetryProApp(
     var selectedTrip by remember { mutableStateOf<TripRecord?>(null) }
     var selectedTripMetrics by remember { mutableStateOf<TripMetrics?>(null) }
     var selectedTripRoute by remember { mutableStateOf<List<TripRoutePoint>>(emptyList()) }
+    var selectedTripSocSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
+    var selectedTripSocIndex by remember { mutableIntStateOf(0) }
     var activeTripRoute by remember { mutableStateOf<List<TripRoutePoint>>(emptyList()) }
     var chargingSessions by remember { mutableStateOf<List<ChargingSession>>(emptyList()) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socPeriodDays by remember { mutableIntStateOf(1) }
     var selectedSocIndex by remember { mutableIntStateOf(0) }
+    var analyticsPeriod by remember { mutableStateOf("День") }
 
     fun refresh() {
         scope.launch {
@@ -195,7 +198,8 @@ private fun TelemetryProApp(
     LaunchedEffect(session, tab, socPeriodDays) {
         if (session && tab == "Батарея") {
             try {
-                val since = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+                val since = if (socPeriodDays == 0) 0L
+                    else System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
                 socSamples = withContext(Dispatchers.IO) { onSocHistory(since) }
                 selectedSocIndex = (socSamples.size - 1).coerceAtLeast(0)
             } catch (e: Exception) {
@@ -250,12 +254,7 @@ private fun TelemetryProApp(
                     }
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Главная", "Батарея", "Поездки", "Аналитика", "Техника").forEach {
-                        FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it, fontSize = 10.sp) })
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(4.dp))
                 when (tab) {
                     "Главная" -> {
                         SocHeroCard(
@@ -276,19 +275,32 @@ private fun TelemetryProApp(
                         MetricCard("Состояние", snapshot?.let { if (it.online) "Онлайн" else "Офлайн" } ?: "Нет данных", status)
                     }
                     "Батарея" -> {
-                        MetricCard("Батарея", snapshot?.let { "SOC ${it.soc.toInt()}%" } ?: "Нет данных",
-                            "Снимков сохранено: $count • история SOC по локальным снимкам")
+                        val batteryTrips = trips.filter { trip ->
+                            socPeriodDays == 0 || trip.startedAtMs >= System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+                        }
+                        val batteryEnergyValues = batteryTrips.mapNotNull { TripMetrics.calculate(it, emptyList()).energyUsedKwh }
+                        val batteryEnergyKwh = batteryEnergyValues.sum()
+                        val batteryDistanceKm = batteryTrips.sumOf { it.distanceKm }
+                        val batteryConsumption = if (batteryDistanceKm > 0.0 && batteryEnergyValues.isNotEmpty())
+                            batteryEnergyKwh / batteryDistanceKm * 100.0 else null
+                        val socValues = socSamples.map { it.soc }
+                        MetricCard("Уровень заряда", snapshot?.let { "SOC ${it.soc.toInt()}%" } ?: "Нет данных",
+                            "Текущий SOC по последнему снимку • локальных снимков: $count")
+                        MetricCard("Минимальный SOC", socValues.minOrNull()?.let { "${"%.1f".format(it)}%" } ?: "—",
+                            "За выбранный период")
+                        MetricCard("Максимальный SOC", socValues.maxOrNull()?.let { "${"%.1f".format(it)}%" } ?: "—",
+                            "За выбранный период")
                         Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = Panel)) {
                             Column(Modifier.padding(14.dp)) {
                                 Text("История заряда", color = Color.White, fontSize = 18.sp)
                                 Spacer(Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(1 to "24 часа", 7 to "7 дней", 30 to "30 дней").forEach { (days, label) ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf(1 to "24 ч", 7 to "7 дней", 30 to "30 дней", 0 to "Всё время").forEach { (days, label) ->
                                         FilterChip(selected = socPeriodDays == days,
                                             onClick = { socPeriodDays = days },
-                                            label = { Text(label, fontSize = 11.sp) })
+                                            label = { Text(label, fontSize = 10.sp) })
                                     }
                                 }
                                 val selected = socSamples.getOrNull(selectedSocIndex.coerceIn(0, (socSamples.size - 1).coerceAtLeast(0)))
@@ -322,8 +334,22 @@ private fun TelemetryProApp(
                                             onClick = { selectedSocIndex = (selectedSocIndex + 1).coerceAtMost(socSamples.lastIndex) }) { Text("Следующий →") }
                                     }
                                 }
-                                Text("Сплошная линия — последовательные снимки; цвет отражает SOC. Пунктир — перерыв телеметрии более 90 секунд. Голубые отметки — подключение и отключение кабеля.",
+                                Text("Сплошная линия — последовательные снимки; пунктир — перерыв телеметрии более 90 секунд. Голубые отметки — события подключения кабеля.",
                                     color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("Расход энергии", color = Color.White, fontSize = 18.sp)
+                                Text("Оценка по изменению SOC в сохранённых поездках; расчётная ёмкость батареи 52 кВт·ч.",
+                                    color = Muted, fontSize = 11.sp)
+                                Spacer(Modifier.height(8.dp))
+                                MetricCard("Израсходовано", if (batteryEnergyValues.isEmpty()) "—" else "${"%.1f".format(batteryEnergyKwh)} кВт·ч",
+                                    "За выбранный период")
+                                MetricCard("Средний расход", batteryConsumption?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
+                                    "По данным сохранённых поездок")
                             }
                         }
                         MetricCard("Зарядные сессии", "${chargingSessions.size}", "Кабель и передача энергии учитываются отдельно")
@@ -363,6 +389,8 @@ private fun TelemetryProApp(
                                 selectedTrip = null
                                 selectedTripMetrics = null
                                 selectedTripRoute = emptyList()
+                                selectedTripSocSamples = emptyList()
+                                selectedTripSocIndex = 0
                             }) { Text("← К списку поездок") }
                             Text("Подробности поездки", color = Cyan, fontSize = 19.sp)
                             if (selectedTripRoute.isNotEmpty()) {
@@ -379,6 +407,19 @@ private fun TelemetryProApp(
                             MetricCard("Пройденное расстояние", number(trip.distanceKm, " км"), "По данным одометра")
                             MetricCard("Средняя скорость", number(metrics?.averageSpeedKmh, " км/ч"),
                                 "Расстояние поездки / полное время поездки")
+                            val measuredSpeeds = selectedTripRoute.mapNotNull { it.speedMetersPerSecond }
+                                .filter { it.isFinite() && it >= 0.0 }.map { it * 3.6 }
+                            MetricCard("Максимальная скорость", measuredSpeeds.maxOrNull()?.let { number(it, " км/ч") } ?: "—",
+                                "Только если скорость присутствует в точках EVACONNECT")
+                            Text("График заряда SOC", color = Cyan, fontSize = 17.sp)
+                            if (selectedTripSocSamples.isNotEmpty()) {
+                                SocHistoryChart(selectedTripSocSamples, emptyList(), selectedTripSocIndex,
+                                    onSelect = { selectedTripSocIndex = it })
+                            } else {
+                                Text("Снимки SOC для этой поездки не найдены.", color = Muted, fontSize = 12.sp)
+                            }
+                            Text("График скорости", color = Cyan, fontSize = 17.sp)
+                            TripSpeedChart(selectedTripRoute)
                             MetricCard("Начальный SOC", "${"%.1f".format(trip.startSoc)}%", "Заряд в начале поездки")
                             MetricCard("Конечный SOC", "${"%.1f".format(trip.endSoc)}%", "Заряд в конце поездки")
                             MetricCard("Потраченная энергия", number(metrics?.energyUsedKwh, " кВт·ч"),
@@ -408,7 +449,7 @@ private fun TelemetryProApp(
                             if (trips.isEmpty()) {
                                 MetricCard("Поездок пока нет", "Ожидание движения", "Запись начнётся при READY ON и подтверждённом движении по одометру или координатам автомобиля")
                             } else {
-                                trips.forEach { trip ->
+                                trips.take(30).forEach { trip ->
                                     val date = java.time.Instant.ofEpochMilli(trip.startedAtMs)
                                         .atZone(java.time.ZoneId.systemDefault())
                                         .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
@@ -429,9 +470,14 @@ private fun TelemetryProApp(
                                                 try {
                                                     val loaded = withContext(Dispatchers.IO) { onTripMetrics(trip) }
                                                     val route = withContext(Dispatchers.IO) { onTripRoute(trip) }
+                                                    val tripEnd = trip.endedAtMs ?: trip.lastMovementMs
+                                                    val history = withContext(Dispatchers.IO) { onSocHistory(trip.startedAtMs) }
+                                                        .filter { it.capturedAtMs in trip.startedAtMs..tripEnd }
                                                     selectedTrip = trip
                                                     selectedTripMetrics = loaded
                                                     selectedTripRoute = route
+                                                    selectedTripSocSamples = history
+                                                    selectedTripSocIndex = (history.size - 1).coerceAtLeast(0)
                                                 } catch (e: Exception) {
                                                     status = e.message ?: "Не удалось загрузить показатели поездки"
                                                 }
@@ -442,10 +488,96 @@ private fun TelemetryProApp(
                             }
                         }
                     }
-                    "Аналитика" -> MetricCard("Аналитика", "Подключается", "Расход SOC на 100 км после накопления километровой истории")
-                    else -> MetricCard("Технические датчики",
-                        snapshot?.sensors?.entries?.joinToString("\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
-                        "Показываются только значения, реально полученные от API")
+                    "Аналитика" -> {
+                        val periodDays = when (analyticsPeriod) {
+                            "День" -> 1
+                            "Неделя" -> 7
+                            "Месяц" -> 30
+                            else -> 0
+                        }
+                        val cutoff = if (periodDays == 0) 0L
+                            else System.currentTimeMillis() - periodDays.toLong() * 86_400_000L
+                        val periodTrips = trips.filter { it.startedAtMs >= cutoff }
+                        val totalDistance = periodTrips.sumOf { it.distanceKm }
+                        val totalDurationMs = periodTrips.sumOf { it.durationMs }
+                        val averageDistance = if (periodTrips.isNotEmpty()) totalDistance / periodTrips.size else null
+                        val averageSpeed = if (totalDurationMs > 0L) totalDistance / (totalDurationMs / 3_600_000.0) else null
+                        val energyValues = periodTrips.mapNotNull { TripMetrics.calculate(it, emptyList()).energyUsedKwh }
+                        val energy = energyValues.sum()
+                        val consumption = if (totalDistance > 0.0 && energyValues.isNotEmpty()) energy / totalDistance * 100.0 else null
+                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("Период аналитики", color = Color.White, fontSize = 18.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf("День", "Неделя", "Месяц", "Всё время").forEach { period ->
+                                        FilterChip(selected = analyticsPeriod == period,
+                                            onClick = { analyticsPeriod = period },
+                                            label = { Text(period, fontSize = 10.sp) })
+                                    }
+                                }
+                            }
+                        }
+                        MetricCard("Пробег", "${"%.1f".format(totalDistance)} км", "За выбранный период")
+                        MetricCard("Количество поездок", periodTrips.size.toString(), "Сохранённая история")
+                        MetricCard("Время в пути", if (totalDurationMs > 0L) "${"%.1f".format(totalDurationMs / 3_600_000.0)} ч" else "—",
+                            "Суммарная длительность")
+                        MetricCard("Средняя дистанция", averageDistance?.let { "${"%.1f".format(it)} км" } ?: "—",
+                            "На одну поездку")
+                        MetricCard("Средняя скорость", averageSpeed?.let { "${"%.1f".format(it)} км/ч" } ?: "—",
+                            "Пробег / время в пути")
+                        MetricCard("Средний расход", consumption?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
+                            "Оценка по SOC и расчётной ёмкости 52 кВт·ч")
+                        AnalyticsDistanceChart(periodTrips)
+                        Text("Показатели рассчитаны по сохранённой истории поездок (до 5 000 последних записей). Энергия — оценка по изменению SOC, а не прямое измерение счётчиком кВт·ч.",
+                            color = Muted, fontSize = 11.sp)
+                    }
+                    else -> {
+                        MetricCard("Автомобиль", "EVOLUTE i-JOY",
+                            snapshot?.let { if (it.online) "На связи • пробег ${"%.1f".format(it.odometer)} км" else "Офлайн • пробег ${"%.1f".format(it.odometer)} км" }
+                                ?: "Нет данных телеметрии")
+                        MetricCard("Последнее обновление", snapshot?.updatedAt ?: "Нет данных",
+                            "Время, полученное от телеметрии автомобиля")
+                        MetricCard("Текущая скорость", snapshot?.sensors?.entries?.firstOrNull {
+                            it.key.contains("speed", true) && it.value.toDoubleOrNull() != null
+                        }?.value?.let { "${it} км/ч" } ?: "Нет измерения",
+                            "Только если датчик скорости присутствует в ответе")
+                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("Диагностика автомобиля", color = Color.White, fontSize = 18.sp)
+                                Text("Текущие ошибки и архив предупреждений появятся здесь, если EVACONNECT начнёт передавать диагностические коды.",
+                                    color = Muted, fontSize = 12.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Text("Диагностические коды сейчас недоступны от подключённого источника. Это не означает, что ошибок нет.",
+                                    color = Color(0xFFFFD180), fontSize = 12.sp)
+                                Divider(color = Color(0xFF344650))
+                                Text("История диагностики", color = Cyan, fontSize = 14.sp)
+                                Text("Записей пока нет: источник не предоставляет историю DTC.",
+                                    color = Muted, fontSize = 12.sp)
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("Технические датчики", color = Color.White, fontSize = 18.sp)
+                                val sensorEntries = snapshot?.sensors?.entries?.toList().orEmpty()
+                                if (sensorEntries.isEmpty()) Text("Нет данных", color = Muted)
+                                else sensorEntries.forEach { entry ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(entry.key, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                        Text(entry.value, color = Color.White, fontSize = 12.sp)
+                                    }
+                                    Divider(color = Color(0xFF263943))
+                                }
+                            }
+                        }
+                    }
                 }
                 TextButton(onClick = { refresh() }) { Text("Обновить данные") }
                 Text("Снимков в локальной базе: $count", color = Muted)
@@ -459,6 +591,69 @@ private fun TelemetryProApp(
 }
 
 
+
+@Composable
+private fun TripSpeedChart(points: List<TripRoutePoint>) {
+    val speeds = points.mapNotNull { point ->
+        point.speedMetersPerSecond?.takeIf { it.isFinite() && it >= 0.0 }?.times(3.6)
+    }.takeLast(60)
+    if (speeds.isEmpty()) {
+        Text("Скорость в точках маршрута EVACONNECT не записана.", color = Muted, fontSize = 12.sp)
+        return
+    }
+    val maxSpeed = speeds.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Скорость, км/ч", color = Muted, fontSize = 12.sp)
+                Text("Макс. ${"%.1f".format(maxSpeed)}", color = Cyan, fontSize = 12.sp)
+            }
+            Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                speeds.forEach { speed ->
+                    Box(Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth(0.72f).height((speed / maxSpeed * 88.0).coerceAtLeast(2.0).dp)
+                            .background(Cyan, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+                    }
+                }
+            }
+            Text("Показаны последние ${speeds.size} измерений скорости из точек маршрута.",
+                color = Muted, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsDistanceChart(trips: List<TripRecord>) {
+    val values = trips.sortedBy { it.startedAtMs }.takeLast(12)
+    if (values.isEmpty()) {
+        MetricCard("Динамика пробега", "Нет данных", "Поездки за выбранный период не сохранены")
+        return
+    }
+    val maxDistance = values.maxOf { it.distanceKm }.coerceAtLeast(0.1)
+    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Дистанция последних поездок", color = Color.White, fontSize = 16.sp)
+            Row(Modifier.fillMaxWidth().height(112.dp), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                values.forEach { trip ->
+                    Box(Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth(0.7f).height((trip.distanceKm / maxDistance * 92.0).coerceAtLeast(2.0).dp)
+                            .background(Cyan, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+                    }
+                }
+            }
+            Text("км на одну поездку • максимум ${"%.1f".format(maxDistance)} км",
+                color = Muted, fontSize = 10.sp)
+        }
+    }
+}
 
 @Composable
 private fun ProBottomBar(selected: String, onSelect: (String) -> Unit) {
