@@ -26,6 +26,14 @@ object TripHistoryAnalyzer {
         val socUsedPercent: Double get() = (startSocPercent - endSocPercent).coerceAtLeast(0.0)
         /** Observed timestamp span; may include short stationary pauses. */
         val observedDurationMs: Long get() = (endedAtMs - startedAtMs).coerceAtLeast(0L)
+        /**
+         * Derived average speed over the observed interval, not a vehicle speed sensor.
+         * The interval may include short stationary pauses, so this is not instantaneous speed.
+         */
+        val estimatedAverageSpeedKmh: Double?
+            get() = observedDurationMs.takeIf { it > 0L }?.let {
+                distanceKm / (it / 3_600_000.0)
+            }?.takeIf { it.isFinite() && it >= 0.0 }
     }
 
     data class DailySummary(
