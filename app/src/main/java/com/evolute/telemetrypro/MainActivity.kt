@@ -109,6 +109,10 @@ class MainActivity : ComponentActivity() {
                 onAllTrips = { SnapshotDb.get(this).recentTrips(5000) },
                 onTripMetrics = { trip -> SnapshotDb.get(this).tripMetrics(trip) },
                 onTripRoute = { trip -> SnapshotDb.get(this).tripRoutePoints(trip.id) },
+                onTripSocHistory = { trip ->
+                    val endMs = trip.endedAtMs ?: trip.lastMovementMs
+                    SnapshotDb.get(this).recentSocSamples(trip.startedAtMs, 5000, endMs)
+                },
                 onActiveTripRoute = { val db = SnapshotDb.get(this); db.activeTrip()?.let { db.tripRoutePoints(it.id) } ?: emptyList() },
                 onEnableGps = { enableGpsRoutes() },
                 onDisableGps = { disableGpsRoutes() },
@@ -143,6 +147,7 @@ private fun TelemetryProApp(
     onAllTrips: suspend () -> List<TripRecord>,
     onTripMetrics: suspend (TripRecord) -> TripMetrics,
     onTripRoute: suspend (TripRecord) -> List<TripRoutePoint>,
+    onTripSocHistory: suspend (TripRecord) -> List<SocSample>,
     onActiveTripRoute: suspend () -> List<TripRoutePoint>,
     onEnableGps: () -> Unit,
     onDisableGps: () -> Unit,
@@ -515,9 +520,7 @@ private fun TelemetryProApp(
                                                 try {
                                                     val loaded = withContext(Dispatchers.IO) { onTripMetrics(trip) }
                                                     val route = withContext(Dispatchers.IO) { onTripRoute(trip) }
-                                                    val tripEnd = trip.endedAtMs ?: trip.lastMovementMs
-                                                    val history = withContext(Dispatchers.IO) { onSocHistory(trip.startedAtMs) }
-                                                        .filter { it.capturedAtMs in trip.startedAtMs..tripEnd }
+                                                    val history = withContext(Dispatchers.IO) { onTripSocHistory(trip) }
                                                     selectedTrip = trip
                                                     selectedTripMetrics = loaded
                                                     selectedTripRoute = route
