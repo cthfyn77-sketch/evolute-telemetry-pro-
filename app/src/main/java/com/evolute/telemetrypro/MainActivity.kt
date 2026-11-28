@@ -291,10 +291,12 @@ private fun TelemetryProApp(
                         val batteryTrips = allTrips.filter { trip ->
                             socPeriodDays == 0 || trip.startedAtMs >= System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
                         }
-                        val batteryEnergyValues = batteryTrips.mapNotNull { TripMetrics.calculate(it, emptyList()).energyUsedKwh }
-                        val batteryEnergyKwh = batteryEnergyValues.sum()
-                        val batteryDistanceKm = batteryTrips.sumOf { it.distanceKm }
-                        val batteryConsumption = if (batteryDistanceKm > 0.0 && batteryEnergyValues.isNotEmpty())
+                        val batteryEnergyTrips = batteryTrips.mapNotNull { trip ->
+                            TripMetrics.calculate(trip, emptyList()).energyUsedKwh?.let { trip to it }
+                        }
+                        val batteryEnergyKwh = batteryEnergyTrips.sumOf { it.second }
+                        val batteryDistanceKm = batteryEnergyTrips.sumOf { it.first.distanceKm }
+                        val batteryConsumption = if (batteryDistanceKm > 0.0 && batteryEnergyTrips.isNotEmpty())
                             batteryEnergyKwh / batteryDistanceKm * 100.0 else null
                         val socValues = socSamples.map { it.soc }
                         MetricCard("Уровень заряда", snapshot?.let { "SOC ${it.soc.toInt()}%" } ?: "Нет данных",
@@ -545,9 +547,13 @@ private fun TelemetryProApp(
                         val totalDurationMs = periodTrips.sumOf { it.durationMs }
                         val averageDistance = if (periodTrips.isNotEmpty()) totalDistance / periodTrips.size else null
                         val averageSpeed = if (totalDurationMs > 0L) totalDistance / (totalDurationMs / 3_600_000.0) else null
-                        val energyValues = periodTrips.mapNotNull { TripMetrics.calculate(it, emptyList()).energyUsedKwh }
-                        val energy = energyValues.sum()
-                        val consumption = if (totalDistance > 0.0 && energyValues.isNotEmpty()) energy / totalDistance * 100.0 else null
+                        val energyTrips = periodTrips.mapNotNull { trip ->
+                            TripMetrics.calculate(trip, emptyList()).energyUsedKwh?.let { trip to it }
+                        }
+                        val energy = energyTrips.sumOf { it.second }
+                        val energyDistanceKm = energyTrips.sumOf { it.first.distanceKm }
+                        val consumption = if (energyDistanceKm > 0.0 && energyTrips.isNotEmpty())
+                            energy / energyDistanceKm * 100.0 else null
                         Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
                             shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(containerColor = Panel)) {
