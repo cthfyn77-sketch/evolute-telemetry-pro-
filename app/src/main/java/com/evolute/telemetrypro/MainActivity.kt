@@ -41,10 +41,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Graphite = Color(0xFF101820)
-private val Panel = Color(0xFF1B2933)
-private val Cyan = Color(0xFF28D7D0)
-private val Muted = Color(0xFF9FB0BA)
+private val Graphite = Color(0xFF0B1117)
+private val Panel = Color(0xFF15212A)
+private val PanelElevated = Color(0xFF1B2B35)
+private val Cyan = Color(0xFF35E0D0)
+private val Muted = Color(0xFF91A6B2)
 
 class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
@@ -207,10 +208,14 @@ private fun TelemetryProApp(
         background = Graphite, surface = Panel, primary = Cyan,
         onBackground = Color.White, onSurface = Color.White
     )) {
-        Column(Modifier.fillMaxSize().background(Graphite).verticalScroll(rememberScrollState()).padding(18.dp)) {
-            Text("EVOLUTE", color = Cyan, fontSize = 13.sp)
-            Text("Telemetry Pro", color = Color.White, fontSize = 28.sp)
-            Text("i-JOY • локальная телеметрия", color = Muted)
+        Scaffold(
+            containerColor = Graphite,
+            bottomBar = { ProBottomBar(selected = tab, onSelect = { tab = it }) }
+        ) { contentPadding ->
+        Column(Modifier.fillMaxSize().padding(contentPadding).background(Graphite).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Text("EVOLUTE  /  PRO", color = Cyan, fontSize = 12.sp, letterSpacing = 2.sp)
+            Text("Ваш автомобиль", color = Color.White, fontSize = 27.sp)
+            Text("i-JOY  •  локальная телеметрия", color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(18.dp))
             if (!session) {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
@@ -253,7 +258,11 @@ private fun TelemetryProApp(
                 Spacer(Modifier.height(12.dp))
                 when (tab) {
                     "Главная" -> {
-                        MetricCard("Заряд батареи", snapshot?.let { "${it.soc.toInt()}%" } ?: "—", "Последний локальный снимок")
+                        SocHeroCard(
+                            soc = snapshot?.soc,
+                            range = estimate?.rangeKm?.toInt(),
+                            subtitle = if (snapshot == null) "Ожидание телеметрии" else "Последний локальный снимок"
+                        )
                         MetricCard(
                             "Запас хода",
                             estimate?.let { "${it.rangeKm.toInt()} км" } ?: "— км",
@@ -443,11 +452,77 @@ private fun TelemetryProApp(
             }
             Spacer(Modifier.height(12.dp))
             Text(status, color = Muted, fontSize = 12.sp)
-            Text("Только чтение API • токены зашифрованы Android Keystore • данные хранятся локально", color = Muted, fontSize = 11.sp)
+            Text("Только чтение API • защищённое хранение • локальные данные", color = Muted, fontSize = 11.sp)
+        }
         }
     }
 }
 
+
+
+@Composable
+private fun ProBottomBar(selected: String, onSelect: (String) -> Unit) {
+    val items = listOf(
+        Triple("Главная", "⌂", "Главная"),
+        Triple("Батарея", "◉", "Батарея"),
+        Triple("Поездки", "↗", "Поездки"),
+        Triple("Аналитика", "▥", "Аналитика"),
+        Triple("Техника", "⚙", "Техника")
+    )
+    NavigationBar(containerColor = Panel, contentColor = Color.White, tonalElevation = 0.dp) {
+        items.forEach { (destination, glyph, label) ->
+            NavigationBarItem(
+                selected = selected == destination,
+                onClick = { onSelect(destination) },
+                icon = { Text(glyph, fontSize = 19.sp) },
+                label = { Text(label, fontSize = 9.sp, maxLines = 1) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Cyan,
+                    selectedTextColor = Cyan,
+                    indicatorColor = Color(0xFF25434A),
+                    unselectedIconColor = Muted,
+                    unselectedTextColor = Muted
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun SocHeroCard(soc: Double?, range: Int?, subtitle: String) {
+    val progress = ((soc ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = PanelElevated)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Box(contentAlignment = androidx.compose.ui.Alignment.Center, modifier = Modifier.size(116.dp)) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxSize(),
+                    color = Cyan,
+                    trackColor = Color(0xFF30434D),
+                    strokeWidth = 9.dp
+                )
+                Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                    Text(soc?.let { "${it.toInt()}%" } ?: "—", color = Color.White, fontSize = 27.sp)
+                    Text("ЗАРЯД", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("БАТАРЕЯ", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Text(range?.let { "$it км" } ?: "— км", color = Color.White, fontSize = 29.sp)
+                Text("Расчётный запас хода", color = Cyan, fontSize = 12.sp)
+                Text(subtitle, color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+}
 
 @Composable
 private fun TripRouteMap(points: List<TripRoutePoint>, live: Boolean) {
