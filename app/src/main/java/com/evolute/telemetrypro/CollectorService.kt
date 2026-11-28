@@ -87,6 +87,15 @@ class CollectorService : Service() {
                                 val value = sensorObject.opt(key)
                                 if (value != null && value != JSONObject.NULL) put(key, value.toString())
                             }
+                        }.toMutableMap()
+                        // Coordinates are excluded from raw API JSON and reintroduced only
+                        // through the shared EVACONNECT opt-in geo projection.
+                        val geoObject = JSONObject(result.optString("geo_json", "{}"))
+                        listOf("lat", "lon", "course").forEach { key ->
+                            val value = geoObject.opt(key)
+                            if (value != null && value != JSONObject.NULL) {
+                                sensors[key] = value.toString()
+                            }
                         }
                         val telemetry = ApiClient.Telemetry(
                             soc = result.getDouble("soc"),
