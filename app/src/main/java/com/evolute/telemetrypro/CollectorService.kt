@@ -63,7 +63,11 @@ class CollectorService : Service() {
                 while (isActive) {
                     try {
                         val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
-                        val raw = bridge.callAttr("fetch_telemetry", saved.access, saved.refresh).toString()
+                        val routeOptIn = getSharedPreferences(ROUTE_PREFS, MODE_PRIVATE)
+                            .getBoolean(ROUTE_ENABLED, false)
+                        val raw = bridge.callAttr(
+                            "fetch_telemetry", saved.access, saved.refresh, routeOptIn
+                        ).toString()
                         val result = JSONObject(raw)
 
                         // EVACONNECT rotates refresh tokens; persist the returned pair as build 273 does.
