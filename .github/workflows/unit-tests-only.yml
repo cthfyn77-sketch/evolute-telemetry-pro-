@@ -1,6 +1,9 @@
 name: Evolute unit tests only
 
 on:
+  push:
+    branches:
+      - 'work/**'
   workflow_dispatch:
 
 permissions:
