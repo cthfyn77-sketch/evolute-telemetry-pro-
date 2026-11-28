@@ -447,6 +447,14 @@ private fun TelemetryProApp(
                                     color = Muted, fontSize = 11.sp)
                             }
                         } else {
+                            val recentDistance = trips.sumOf { it.distanceKm }
+                            val recentDurationMs = trips.sumOf { it.durationMs }
+                            MetricCard("Поездок", trips.size.toString(), "Последние сохранённые поездки")
+                            MetricCard("Общий пробег", "${"%.1f".format(recentDistance)} км",
+                                "Сумма по загруженным поездкам")
+                            MetricCard("Время в пути", if (recentDurationMs > 0L)
+                                "${"%.1f".format(recentDurationMs / 3_600_000.0)} ч" else "—",
+                                "Суммарная длительность загруженных поездок")
                             Button(onClick = onEnableGps, modifier = Modifier.fillMaxWidth()) { Text("Включить запись маршрута EVACONNECT") }
                             TextButton(onClick = onDisableGps, modifier = Modifier.fillMaxWidth()) { Text("Выключить запись маршрута EVACONNECT") }
                             Text("Точки берутся только из lat/lon/course EVACONNECT. При включённой записи опрос выполняется каждые 10 секунд во время активной поездки; телефонный GPS и разрешения геолокации не используются. Если координаты отсутствуют или не меняются, пропуски не заполняются искусственно.", color = Muted, fontSize = 11.sp)
