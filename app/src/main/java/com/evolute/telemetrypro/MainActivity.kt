@@ -39,6 +39,7 @@ import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
+import com.evolute.telemetrypro.data.SocSample
 import com.evolute.telemetrypro.data.VehicleMovementState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -140,7 +141,8 @@ class MainActivity : ComponentActivity() {
                     val db = SnapshotDb.get(this)
                     val cutoff = periodMs?.let { System.currentTimeMillis() - it }
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
-                }
+                },
+                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) }
             )
         }
     }
@@ -167,7 +169,8 @@ private fun TelemetryProApp(
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
-    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report
+    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
+    onSocSamples: suspend (Long) -> List<SocSample>
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -188,6 +191,9 @@ private fun TelemetryProApp(
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
+    var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
+    var socPeriodDays by rememberSaveable { mutableIntStateOf(1) }
+    var selectedSocIndex by remember { mutableIntStateOf(0) }
     var tripReport by remember { mutableStateOf<TripHistoryAnalyzer.Report?>(null) }
     var tripBatteryReport by remember { mutableStateOf<TripBatteryComparisonAnalyzer.Report?>(null) }
     var chargingReport by remember { mutableStateOf<ChargingSessionAnalyzer.Report?>(null) }
@@ -287,6 +293,18 @@ private fun TelemetryProApp(
                 status = e.message ?: "Не удалось прочитать историю аккумулятора"
             } finally {
                 batteryLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(session, tab, socPeriodDays, count) {
+        if (session && tab == "Батарея") {
+            val cutoff = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+            try {
+                socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
+                selectedSocIndex = (socSamples.size - 1).coerceAtLeast(0)
+            } catch (e: Exception) {
+                status = e.message ?: "Не удалось загрузить график SOC"
             }
         }
     }
@@ -401,7 +419,19 @@ private fun TelemetryProApp(
                             )
                         }
                     }
-                    "Батарея" -> BatteryHistoryPanel(
+                    "Батарея" -> {
+                        MetricCard("История заряда SOC", "${socSamples.size} измерений", "Только сохранённые онлайн-снимки EVACONNECT; без интерполяции")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1, 7, 30).forEach { days ->
+                                FilterChip(selected = socPeriodDays == days, onClick = { socPeriodDays = days }, label = { Text(if (days == 1) "24 ч" else "$days д") })
+                            }
+                        }
+                        SocHistoryChart(samples = socSamples, selectedIndex = selectedSocIndex, onSelect = { selectedSocIndex = it })
+                        socSamples.getOrNull(selectedSocIndex)?.let { point ->
+                            val stamp = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(point.capturedAtMs))
+                            MetricCard("Выбранное измерение", "${"%.1f".format(point.soc)}%", "$stamp • одометр ${"%.1f".format(point.odometer)} км • ${if (point.online) "онлайн" else "офлайн"} • READY ${point.ready?.let { if (it) "ON" else "OFF" } ?: "нет данных"} • ${if (point.charging) "кабель/зарядка по флагу" else "флаг зарядки выключен"} • температура ${point.batteryTemp?.let { "${"%.1f".format(it)} °C" } ?: "нет данных"}")
+                        }
+                        BatteryHistoryPanel(
                         report = batteryReport,
                         periodMs = batteryPeriodMs,
                         onPeriodChange = { batteryPeriodMs = it },
