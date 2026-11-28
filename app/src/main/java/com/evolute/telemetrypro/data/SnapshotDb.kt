@@ -160,7 +160,8 @@ class SnapshotDb private constructor(context: Context) :
         ).use { c ->
             val result = ArrayList<TripSample>()
             while (c.moveToNext()) {
-                val sensors = org.json.JSONObject(c.getString(5))
+                val fullSensors = org.json.JSONObject(c.getString(5))
+                val sensors = fullSensors.optJSONObject("sensors") ?: fullSensors
                 val lat = sensors.optString("lat").toDoubleOrNull()?.takeIf { it.isFinite() && it in -90.0..90.0 }
                 val lon = sensors.optString("lon").toDoubleOrNull()?.takeIf { it.isFinite() && it in -180.0..180.0 }
                 result.add(TripSample(c.getLong(0), c.getDouble(1), c.getDouble(2),
@@ -430,7 +431,8 @@ class SnapshotDb private constructor(context: Context) :
         ).use { c ->
             val result = ArrayList<SocSample>()
             while (c.moveToNext()) {
-                val sensors = org.json.JSONObject(c.getString(6))
+                val fullSensors = org.json.JSONObject(c.getString(6))
+                val sensors = fullSensors.optJSONObject("sensors") ?: fullSensors
                 val temp = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
                     .firstNotNullOfOrNull { key -> sensors.optString(key).toDoubleOrNull()?.takeIf { it.isFinite() } }
                 val previousMs = if (c.isNull(7)) null else c.getLong(7)
