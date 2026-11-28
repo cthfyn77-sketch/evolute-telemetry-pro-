@@ -16,6 +16,20 @@ class TripHistoryAnalyzerTest {
         assertEquals(1, report.trips.size)
         assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
         assertEquals(2.0, report.trips.single().socUsedPercent, 0.0001)
+        assertEquals(30.0, report.trips.single().estimatedAverageSpeedKmh!!, 0.0001)
+    }
+
+    @Test fun estimatedAverageSpeedIsUnavailableWithoutPositiveObservedDuration() {
+        val trip = TripHistoryAnalyzer.Trip(
+            startedAtMs = 1_000,
+            endedAtMs = 1_000,
+            startOdometerKm = 10.0,
+            endOdometerKm = 10.5,
+            distanceKm = 0.5,
+            startSocPercent = 90.0,
+            endSocPercent = 89.0
+        )
+        assertEquals(null, trip.estimatedAverageSpeedKmh)
     }
 
     @Test fun telemetryGapIsNotCountedOrConnectedAcross() {
