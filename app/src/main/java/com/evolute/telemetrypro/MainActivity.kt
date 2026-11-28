@@ -301,8 +301,18 @@ private fun TelemetryProApp(
         if (session && tab == "Батарея") {
             val cutoff = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
             try {
-                socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
-                selectedSocIndex = (socSamples.size - 1).coerceAtLeast(0)
+                val previouslySelectedAt = socSamples.getOrNull(selectedSocIndex)?.capturedAtMs
+                val updatedSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
+                socSamples = updatedSamples
+                selectedSocIndex = when {
+                    updatedSamples.isEmpty() -> 0
+                    previouslySelectedAt == null ||
+                        previouslySelectedAt < updatedSamples.first().capturedAtMs ||
+                        previouslySelectedAt > updatedSamples.last().capturedAtMs -> updatedSamples.lastIndex
+                    else -> updatedSamples.indices.minByOrNull { index ->
+                        kotlin.math.abs(updatedSamples[index].capturedAtMs - previouslySelectedAt)
+                    } ?: updatedSamples.lastIndex
+                }
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось загрузить график SOC"
             }
