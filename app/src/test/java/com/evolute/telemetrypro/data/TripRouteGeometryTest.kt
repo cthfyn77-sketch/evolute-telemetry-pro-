@@ -14,6 +14,28 @@ class TripRouteGeometryTest {
         assertTrue(meters > 30.0)
     }
 
+    @Test fun routeSegmentsSplitOnlyAfterTelemetryGapOverNinetySeconds() {
+        val points = listOf(
+            TripRoutePoint(1_000L, 48.8566, 2.3522, null, null),
+            TripRoutePoint(11_000L, 48.8567, 2.3522, null, null),
+            TripRoutePoint(102_000L, 48.8570, 2.3522, null, null),
+            TripRoutePoint(112_000L, 48.8571, 2.3522, null, null)
+        )
+
+        val segments = TripRouteGeometry.splitAtGaps(points)
+
+        assertEquals(2, segments.size)
+        assertEquals(listOf(1_000L, 11_000L), segments[0].map { it.capturedAtMs })
+        assertEquals(listOf(102_000L, 112_000L), segments[1].map { it.capturedAtMs })
+    }
+
+    @Test fun routeSegmentationKeepsSinglePointsAndEmptyInput() {
+        val point = TripRoutePoint(1_000L, 48.8566, 2.3522, null, null)
+
+        assertTrue(TripRouteGeometry.splitAtGaps(emptyList()).isEmpty())
+        assertEquals(listOf(listOf(point)), TripRouteGeometry.splitAtGaps(listOf(point)))
+    }
+
     private fun distance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val dLat = Math.toRadians(lat2 - lat1)
         val dLon = Math.toRadians(lon2 - lon1)
