@@ -365,6 +365,28 @@ private fun TelemetryProApp(
                                     "По данным сохранённых поездок")
                             }
                         }
+                        Card(Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text("Параметры аккумулятора", color = Color.White, fontSize = 18.sp)
+                                val batterySensors = snapshot?.sensors?.entries?.filter { entry ->
+                                    val key = entry.key.lowercase()
+                                    listOf("battery", "voltage", "current", "power", "temp").any { key.contains(it) }
+                                }.orEmpty()
+                                if (batterySensors.isEmpty()) {
+                                    Text("Напряжение, ток, мощность и температура сейчас не переданы в доступных полях телеметрии.",
+                                        color = Muted, fontSize = 12.sp)
+                                } else batterySensors.forEach { entry ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(entry.key, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                        Text(entry.value, color = Color.White, fontSize = 12.sp)
+                                    }
+                                    Divider(color = Color(0xFF263943))
+                                }
+                            }
+                        }
                         MetricCard("Зарядные сессии", "${chargingSessions.size}", "Кабель и передача энергии учитываются отдельно")
                         if (chargingSessions.isEmpty()) {
                             MetricCard("История пока пуста", "Ожидание подключения", "Сессия будет записана при первом обнаружении подключённого разъёма")
