@@ -188,6 +188,59 @@ class SnapshotDbPersistenceTest {
     }
 
     @Test
+    fun sampleRetentionDoesNotDeleteTripOrChargingSessionHistory() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val tripId = db.startTrip(1_000L, 10.0, 90.0, null, null)
+            db.insert(
+                TelemetrySnapshot(
+                    soc = 80.0,
+                    odometer = 10.0,
+                    stockRange = 180.0,
+                    online = true,
+                    ready = true,
+                    updatedAt = null,
+                    sensors = emptyMap()
+                ),
+                charging = true
+            )
+            val initialSession = db.recentChargingSessions().single()
+            assertEquals(80.0, initialSession.cableInsertedSoc!!, 0.001)
+
+            // Push the samples table past its retention limit. The trip and
+            // charging records are independent history and must remain intact.
+            (1..20_000).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 80.0,
+                        odometer = 10.0 + index,
+                        stockRange = 180.0,
+                        online = true,
+                        ready = false,
+                        updatedAt = null,
+                        sensors = emptyMap()
+                    )
+                )
+            }
+
+            assertEquals(20_000L, db.count())
+            assertEquals(tripId, db.activeTrip()?.id)
+            assertEquals(1, db.recentTrips().size)
+            val sessions = db.recentChargingSessions()
+            assertEquals(1, sessions.size)
+            assertEquals(initialSession.id, sessions.single().id)
+            assertEquals(80.0, sessions.single().cableInsertedSoc!!, 0.001)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun rangeHistoryRestoresMoreThanPrevious500SampleLimitAfterReopen() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
