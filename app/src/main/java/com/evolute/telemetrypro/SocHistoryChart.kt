@@ -70,11 +70,15 @@ private fun socLevelColor(soc: Double): Color {
 internal fun SocHistoryChart(
     samples: List<SocSample>,
     selectedIndex: Int,
+    loading: Boolean = false,
     onSelect: (Int) -> Unit
 ) {
     if (samples.isEmpty()) {
         Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-            Text("За выбранный период измерений пока нет", color = Color(0xFF9FB0BA))
+            Text(
+                if (loading) "Загрузка истории SOC…" else "За выбранный период измерений пока нет",
+                color = Color(0xFF9FB0BA)
+            )
         }
         return
     }
