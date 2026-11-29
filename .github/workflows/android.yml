@@ -1,7 +1,7 @@
 name: Android verification and signed release
 on:
   push:
-    branches: [ main, 'feature/**' ]
+    branches: [ main, 'feature/**', 'work/**' ]
   workflow_dispatch:
     inputs:
       build_apk:
@@ -39,7 +39,7 @@ jobs:
 
       - name: Build debug APK
         id: build_debug
-        if: always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true))
+        if: success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true))
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload debug APK
