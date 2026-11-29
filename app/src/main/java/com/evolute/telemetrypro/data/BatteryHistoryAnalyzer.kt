@@ -67,8 +67,25 @@ internal object BatteryHistoryAnalyzer {
             val trusted = ordered.filterIndexed { i, _ -> i !in rejected }.ifEmpty { ordered }
             Metric(path, trusted.last().value, trusted.minOf { it.value },
                 trusted.maxOf { it.value }, trusted.size, trusted)
-        }.sortedBy { it.path.lowercase(Locale.ROOT) }
+        }.sortedWith(compareBy<Metric>({ metricPriority(it.path) }, { it.path.lowercase(Locale.ROOT) }))
         return Report(metrics, alerts.take(8))
+    }
+
+    /** Keep high-value battery indicators visible before the UI display limit is applied. */
+    private fun metricPriority(path: String): Int {
+        val normalized = path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+        return when {
+            isSocPath(path) -> 0
+            normalized.contains("tractionbatterytemp") || normalized.contains("batterytemp") ||
+                normalized.contains("packtemp") -> 1
+            normalized.contains("soh") || normalized.contains("stateofhealth") ||
+                normalized.contains("batteryhealth") -> 2
+            normalized.contains("12vbatteryvoltage") || normalized.contains("auxiliaryvoltage") -> 5
+            normalized.contains("batteryvoltage") || normalized.contains("packvoltage") ||
+                normalized.contains("voltage") -> 3
+            normalized.contains("current") || normalized.contains("amp") -> 4
+            else -> 10
+        }
     }
 
     private fun isSocPath(path: String): Boolean =
