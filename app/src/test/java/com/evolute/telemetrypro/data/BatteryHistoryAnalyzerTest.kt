@@ -74,4 +74,16 @@ class BatteryHistoryAnalyzerTest {
         ))
         assertTrue(report.metrics.isEmpty())
     }
+
+    @Test fun prioritizesCoreBatteryMetricsBeforeGenericSensors() {
+        val report = BatteryHistoryAnalyzer.analyze(listOf(
+            row(0, """{"ambientTemp":18,"12VBatteryVoltage":12.4,"batteryCurrent":20,"batteryVoltage":350,"batteryHealth":96,"batteryTemp":24,"soc":80}"""),
+            row(30, """{"ambientTemp":19,"12VBatteryVoltage":12.5,"batteryCurrent":21,"batteryVoltage":351,"batteryHealth":96,"batteryTemp":25,"soc":79}""")
+        ))
+        assertEquals(
+            listOf("soc", "batteryTemp", "batteryHealth", "batteryVoltage", "batteryCurrent", "12VBatteryVoltage", "ambientTemp"),
+            report.metrics.map { it.path }
+        )
+    }
+
 }
