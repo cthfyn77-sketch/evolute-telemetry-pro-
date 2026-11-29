@@ -705,7 +705,10 @@ private fun HomeDashboard(
                         Text("%", color = Cyan, fontSize = 23.sp, modifier = Modifier.padding(start = 4.dp, bottom = 7.dp))
                     }
                     Text(
-                        socValue?.let { "Текущий уровень заряда" } ?: "Ожидание данных аккумулятора",
+                        socValue?.let {
+                            if (vehicleStatus == "Нет связи") "Последний полученный уровень заряда"
+                            else "Текущий уровень заряда"
+                        } ?: "Ожидание данных аккумулятора",
                         color = Muted,
                         fontSize = 12.sp
                     )
