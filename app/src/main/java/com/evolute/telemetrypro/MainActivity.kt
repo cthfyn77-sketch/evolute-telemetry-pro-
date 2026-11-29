@@ -738,7 +738,7 @@ private fun HomeDashboard(
                 }
                 Text("ELECTRIC", color = Cyan, fontSize = 10.sp, letterSpacing = 1.3.sp)
             }
-            VehicleIllustration(Modifier.fillMaxWidth().height(150.dp))
+            VehicleIllustration(Modifier.fillMaxWidth().height(150.dp), moving = vehicleStatus == "В пути")
         }
     }
 
@@ -787,11 +787,25 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 }
 
 @Composable
-private fun VehicleIllustration(modifier: Modifier = Modifier) {
+private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean = false) {
+    val verticalMotion = if (moving) {
+        val transition = rememberInfiniteTransition(label = "moving-vehicle-illustration")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = -2f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "vehicle-road-motion"
+        ).value
+    } else {
+        0f
+    }
     Image(
         painter = painterResource(id = R.drawable.vehicle_ijoy),
         contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
-        modifier = modifier,
+        modifier = modifier.offset(y = verticalMotion.dp),
         contentScale = ContentScale.Fit
     )
 }
