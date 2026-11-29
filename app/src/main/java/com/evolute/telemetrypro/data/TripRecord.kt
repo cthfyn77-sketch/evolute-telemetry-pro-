@@ -31,5 +31,6 @@ data class TripSample(
     val ready: Boolean,
     val charging: Boolean,
     val lat: Double?,
-    val lon: Double?
+    val lon: Double?,
+    val online: Boolean = true
 )

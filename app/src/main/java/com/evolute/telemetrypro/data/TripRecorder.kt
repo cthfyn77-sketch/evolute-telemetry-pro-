@@ -7,11 +7,12 @@ package com.evolute.telemetrypro.data
  */
 class TripRecorder {
     fun record(db: SnapshotDb, telemetry: TelemetrySnapshot, charging: Boolean, now: Long) {
+        if (!telemetry.online) return
         val history = db.recentTripSamples(25)
         val previous = history.lastOrNull()
         val lat = coordinate(telemetry.sensors["lat"], -90.0, 90.0)
         val lon = coordinate(telemetry.sensors["lon"], -180.0, 180.0)
-        val current = TripSample(now, telemetry.soc, telemetry.odometer, telemetry.ready == true, charging, lat, lon)
+        val current = TripSample(now, telemetry.soc, telemetry.odometer, telemetry.ready == true, charging, lat, lon, telemetry.online)
         val active = db.activeTrip()
 
         if (active == null) {
@@ -20,7 +21,7 @@ class TripRecorder {
             // current point first crosses 500 m. If two displaced snapshots
             // are already present, step back to the last point before that run.
             val gpsHistory = history.filter {
-                it.ready && !it.charging && now - it.capturedAtMs in 0..START_LOOKBACK_MS &&
+                it.online && it.ready && !it.charging && now - it.capturedAtMs in 0..START_LOOKBACK_MS &&
                     it.lat != null && it.lon != null
             }
             val previousGps = gpsHistory.lastOrNull()
@@ -34,10 +35,12 @@ class TripRecorder {
                 }
             }
             val odometerBaseline = previous.takeIf {
-                it.ready && !it.charging && now - it.capturedAtMs in 0..START_LOOKBACK_MS
+                it.online && it.ready && !it.charging && now - it.capturedAtMs in 0..START_LOOKBACK_MS
             }
             val odometerMoved = odometerBaseline != null &&
-                telemetry.odometer - odometerBaseline.odometerKm >= ODOMETER_EPSILON_KM
+                now - odometerBaseline.capturedAtMs in 1..MAX_GPS_SAMPLE_GAP_MS &&
+                telemetry.odometer - odometerBaseline.odometerKm >= ODOMETER_EPSILON_KM &&
+                telemetry.odometer - odometerBaseline.odometerKm <= MAX_PLAUSIBLE_INTERVAL_KM
             val gpsMoved = gpsBaseline != null &&
                 confirmedGpsDisplacement(history, current, gpsBaseline.lat, gpsBaseline.lon)
             val start = if (odometerMoved) odometerBaseline else if (gpsMoved) gpsBaseline else null
@@ -49,7 +52,9 @@ class TripRecorder {
 
         val previousOdometer = previous?.odometerKm ?: active.endOdometer
         val odometerDelta = telemetry.odometer - previousOdometer
-        val odometerMoved = odometerDelta >= ODOMETER_EPSILON_KM
+        val odometerMoved = previous?.online == true &&
+            now - previous.capturedAtMs in 1..MAX_GPS_SAMPLE_GAP_MS &&
+            odometerDelta >= ODOMETER_EPSILON_KM && odometerDelta <= MAX_PLAUSIBLE_INTERVAL_KM
         var gpsReferenceLat = active.gpsReferenceLat ?: active.endLat
         var gpsReferenceLon = active.gpsReferenceLon ?: active.endLon
         if (gpsReferenceLat == null || gpsReferenceLon == null) {
@@ -143,7 +148,7 @@ class TripRecorder {
         ) return false
 
         val previous = history.lastOrNull() ?: return false
-        if (!previous.ready || previous.charging ||
+        if (!previous.online || !previous.ready || previous.charging ||
             previous.lat == null || previous.lon == null ||
             current.capturedAtMs - previous.capturedAtMs !in 0..MAX_GPS_SAMPLE_GAP_MS
         ) return false
@@ -172,6 +177,7 @@ class TripRecorder {
         private const val MAX_GPS_SAMPLE_GAP_MS = 2 * 60 * 1000L
         private const val GPS_MOVEMENT_METERS = 500.0
         private const val ODOMETER_EPSILON_KM = 0.001
+        private const val MAX_PLAUSIBLE_INTERVAL_KM = 5.0
         private const val READY_OFF_CLOSE_MS = 10 * 60 * 1000L
         private const val AFTER_CHARGE_RESUME_MS = 15 * 60 * 1000L
     }

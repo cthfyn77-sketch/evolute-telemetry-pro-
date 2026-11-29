@@ -192,7 +192,7 @@ class SnapshotDb private constructor(context: Context) :
 
     fun recentTripSamples(limit: Int = 25): List<TripSample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,soc,odometer,ready,charging,sensors_json FROM samples ORDER BY id DESC LIMIT ?",
+            "SELECT captured_ms,soc,odometer,ready,charging,sensors_json,online FROM samples ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
             val result = ArrayList<TripSample>()
@@ -202,7 +202,7 @@ class SnapshotDb private constructor(context: Context) :
                 val lat = sensors.optString("lat").toDoubleOrNull()?.takeIf { it.isFinite() && it in -90.0..90.0 }
                 val lon = sensors.optString("lon").toDoubleOrNull()?.takeIf { it.isFinite() && it in -180.0..180.0 }
                 result.add(TripSample(c.getLong(0), c.getDouble(1), c.getDouble(2),
-                    c.getInt(3) == 1, c.getInt(4) == 1, lat, lon))
+                    c.getInt(3) == 1, c.getInt(4) == 1, lat, lon, c.getInt(6) == 1))
             }
             result.reverse()
             result

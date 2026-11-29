@@ -13,6 +13,39 @@ class TripRecorderTest {
         SnapshotDb.get(RuntimeEnvironment.getApplication()).close()
     }
 
+    @Test fun offlineMarkerCannotBeUsedAsTripMovementBaselineAfterRecovery() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val recorder = TripRecorder()
+            val baseline = TelemetrySnapshot(90.0, 10.0, null, true, true, null,
+                mapOf("lat" to "55.75", "lon" to "37.61"))
+            db.insert(baseline, false)
+            assertTrue(db.markOfflineIfNeeded())
+
+            // The offline marker copies stale READY/GPS/odometer values. The
+            // first fresh snapshot must not be compared with that stale point.
+            val afterOutage = TelemetrySnapshot(89.9, 10.2, null, true, true, null,
+                mapOf("lat" to "55.75", "lon" to "37.61"))
+            recorder.record(db, afterOutage, false, System.currentTimeMillis() + 30_000L)
+            db.insert(afterOutage, false)
+            assertNull(db.activeTrip())
+
+            // A second consecutive online sample can establish movement from
+            // the first post-recovery reading, never from the stale marker.
+            val resumed = TelemetrySnapshot(89.8, 10.3, null, true, true, null,
+                mapOf("lat" to "55.75", "lon" to "37.61"))
+            recorder.record(db, resumed, false, System.currentTimeMillis() + 60_000L)
+            assertEquals(10.2, db.activeTrip()?.startOdometer ?: -1.0, 0.001)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
     @Test fun resumesSameTripAfterReadyOffAndDelayedChargingSession() {
         val context = RuntimeEnvironment.getApplication()
         val db = SnapshotDb.get(context)
