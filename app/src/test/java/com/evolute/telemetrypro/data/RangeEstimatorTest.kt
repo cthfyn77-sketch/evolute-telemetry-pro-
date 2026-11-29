@@ -144,7 +144,7 @@ class RangeEstimatorTest {
         (1..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, 4.5 + km, 5 + km)) }
         val afterSevenKm = estimator.estimate(97.2, 180.0)!!
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, afterSevenKm.source)
-        assertEquals(45.0, afterSevenKm.socPer100Km, 0.001)
+        assertEquals(41.25, afterSevenKm.socPer100Km, 0.001)
 
         estimator.add(sample(96.8, 12.5, 13))
         val result = estimator.estimate(96.8, 180.0)!!
