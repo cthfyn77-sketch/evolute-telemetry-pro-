@@ -241,6 +241,72 @@ class SnapshotDbPersistenceTest {
     }
 
     @Test
+    fun measuredRangeHistoryRestoresAcrossChargeCompletedWhileAppWasClosed() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        var db = SnapshotDb.get(context)
+        try {
+            // Eight valid discharge intervals before the charging session.
+            (0..8).forEach { km ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 100.0 - km * 0.4,
+                        odometer = km.toDouble(),
+                        stockRange = 180.0,
+                        online = true,
+                        ready = false,
+                        updatedAt = null,
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            // Cable is connected; this sample must split, not erase, history.
+            db.insert(
+                TelemetrySnapshot(96.8, 8.0, 180.0, true, false, null, emptyMap()),
+                charging = true
+            )
+            db.close()
+            SnapshotDb.resetForTests()
+
+            // The app is closed for the whole charge. On restart the first
+            // sample reports unplugged and a higher SOC, marking the boundary.
+            db = SnapshotDb.get(context)
+            db.insert(TelemetrySnapshot(100.0, 8.0, 250.0, true, false, null, emptyMap()))
+            Thread.sleep(2)
+            (1..7).forEach { km ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 100.0 - km * 0.4,
+                        odometer = 8.0 + km,
+                        stockRange = 250.0,
+                        online = true,
+                        ready = false,
+                        updatedAt = null,
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            val estimator = RangeEstimator()
+            db.recentSamples().forEach(estimator::add)
+            val estimate = estimator.estimate(97.2, 250.0)
+            assertNotNull(estimate)
+            assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimate!!.source)
+            // Latest pre-charge interval (0.4%) plus seven post-charge intervals.
+            assertEquals(40.0, estimate.socPer100Km, 0.001)
+            assertEquals(97.2 / 0.4, estimate.rangeKm, 0.001)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun rangeHistoryRestoresMoreThanPrevious500SampleLimitAfterReopen() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
