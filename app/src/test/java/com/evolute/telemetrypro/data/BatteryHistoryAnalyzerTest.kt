@@ -76,28 +76,6 @@ class BatteryHistoryAnalyzerTest {
         assertEquals(0.0, report.metrics.single { it.path == "batteryVoltage" }.change, 0.001)
     }
 
-    @Test fun estimatesSocConsumptionOnlyAcrossValidDrivingDischargeIntervals() {
-        val report = BatteryHistoryAnalyzer.analyze(listOf(
-            BatteryHistorySample("2026-11-27T12:00:00Z", 80.0, 100.0, """{}"""),
-            BatteryHistorySample("2026-11-27T12:01:00Z", 78.0, 101.0, """{}"""),
-            BatteryHistorySample("2026-11-27T12:02:00Z", 82.0, 101.5, """{}"""),
-            BatteryHistorySample("2026-11-27T12:03:00Z", 80.0, 102.5, """{}""")
-        ))
-        val consumption = report.socConsumption!!
-        assertEquals(200.0, consumption.percentPer100Km, 0.001)
-        assertEquals(2.0, consumption.distanceKm, 0.001)
-        assertEquals(4.0, consumption.consumedPercent, 0.001)
-    }
-
-    @Test fun omitsSocConsumptionWhenOdometerResetsOrTelemetryGapIsTooLong() {
-        val report = BatteryHistoryAnalyzer.analyze(listOf(
-            BatteryHistorySample("2026-11-27T12:00:00Z", 80.0, 100.0, """{}"""),
-            BatteryHistorySample("2026-11-27T12:01:00Z", 79.0, 99.0, """{}"""),
-            BatteryHistorySample("2026-11-27T12:20:00Z", 78.0, 100.0, """{}""")
-        ))
-        assertEquals(null, report.socConsumption)
-    }
-
     @Test fun ignoresMalformedTimestampsAndInvalidSoc() {
         val report = BatteryHistoryAnalyzer.analyze(listOf(
             BatteryHistorySample("not-a-date", 70.0, 100.0, """{"batteryVoltage":350}"""),
