@@ -68,18 +68,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestSms(phone: String) {
-        require(phone.length in 8..15) { "Введите телефон с кодом страны" }
+        val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
+        require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
         ensurePython()
         val raw = Python.getInstance().getModule("evaconnect_android")
-            .callAttr("request_otp", phone.trim().removePrefix("+"), "RU").toString()
+            .callAttr("request_otp", normalizedPhone, "RU").toString()
         val result = JSONObject(raw)
         if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Не удалось отправить SMS"))
     }
 
     private fun signIn(phone: String, code: String) {
+        val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
+        require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
         ensurePython()
         val raw = Python.getInstance().getModule("evaconnect_android")
-            .callAttr("sign_in", phone.trim().removePrefix("+"), code.trim()).toString()
+            .callAttr("sign_in", normalizedPhone, code.trim()).toString()
         val result = JSONObject(raw)
         if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Ошибка SMS-авторизации"))
         val access = result.optString("access_token")
