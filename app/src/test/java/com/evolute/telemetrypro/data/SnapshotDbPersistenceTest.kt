@@ -224,4 +224,47 @@ class SnapshotDbPersistenceTest {
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
+
+
+    @Test
+    fun measuredRangeEstimateIsRestoredFromPersistedSamplesAfterReopen() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+
+        val db = SnapshotDb.get(context)
+        try {
+            (0..8).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 80.0 - index * 0.4,
+                        odometer = index.toDouble(),
+                        stockRange = 180.0,
+                        online = true,
+                        ready = false,
+                        updatedAt = null,
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            assertEquals(9L, db.count())
+            db.close()
+
+            val reopened = SnapshotDb.get(context)
+            val estimator = RangeEstimator()
+            reopened.recentSamples().forEach(estimator::add)
+
+            val estimate = estimator.estimate(76.8, 180.0)
+            assertNotNull(estimate)
+            assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimate!!.source)
+            assertEquals(40.0, estimate.socPer100Km, 0.001)
+            assertEquals(192.0, estimate.rangeKm, 0.01)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
 }
