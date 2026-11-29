@@ -11,35 +11,47 @@ class SocHistoryChartTest {
         
     @Test
     fun emptyHistoryResetsSelectionToZero() {
-        assertEquals(0, selectedSocHistoryIndex(emptyList(), 1_000L))
+        assertEquals(0, selectedSocHistoryIndex(emptyList(), sampleAt(1_000L)))
     }
 
     @Test
     fun singlePointIsSelectedForAnyPreviousTimestamp() {
         val samples = listOf(sampleAt(5_000L))
         assertEquals(0, selectedSocHistoryIndex(samples, null))
-        assertEquals(0, selectedSocHistoryIndex(samples, 5_000L))
-        assertEquals(0, selectedSocHistoryIndex(samples, 9_000L))
+        assertEquals(0, selectedSocHistoryIndex(samples, sampleAt(5_000L)))
+        assertEquals(0, selectedSocHistoryIndex(samples, sampleAt(9_000L)))
     }
 
     @Test
     fun periodRefreshKeepsNearestPreviouslySelectedMeasurement() {
         val samples = listOf(sampleAt(1_000L), sampleAt(2_000L), sampleAt(3_000L))
-        assertEquals(1, selectedSocHistoryIndex(samples, 2_100L))
-        assertEquals(2, selectedSocHistoryIndex(samples, 3_000L))
+        assertEquals(1, selectedSocHistoryIndex(samples, sampleAt(2_100L)))
+        assertEquals(2, selectedSocHistoryIndex(samples, sampleAt(3_000L)))
     }
 
     @Test
     fun selectionOutsideNewPeriodMovesToNewestAvailablePoint() {
         val samples = listOf(sampleAt(10_000L), sampleAt(20_000L))
-        assertEquals(1, selectedSocHistoryIndex(samples, 5_000L))
-        assertEquals(1, selectedSocHistoryIndex(samples, 25_000L))
+        assertEquals(1, selectedSocHistoryIndex(samples, sampleAt(5_000L)))
+        assertEquals(1, selectedSocHistoryIndex(samples, sampleAt(25_000L)))
     }
 
-    private fun sampleAt(time: Long) = com.evolute.telemetrypro.data.SocSample(
+
+    @Test
+    fun duplicateTimestampSelectionUsesSocAndOdometerToKeepSameMeasurement() {
+        val samples = listOf(
+            sampleAt(2_000L, soc = 70.0, odometer = 101.0),
+            sampleAt(2_000L, soc = 65.0, odometer = 102.0),
+            sampleAt(3_000L, soc = 60.0, odometer = 103.0)
+        )
+        val previouslySelected = sampleAt(2_000L, soc = 65.0, odometer = 102.0)
+        assertEquals(1, selectedSocHistoryIndex(samples, previouslySelected))
+    }
+
+    private fun sampleAt(time: Long, soc: Double = 50.0, odometer: Double = 100.0) = com.evolute.telemetrypro.data.SocSample(
         capturedAtMs = time,
-        soc = 50.0,
-        odometer = 100.0,
+        soc = soc,
+        odometer = odometer,
         online = true,
         ready = null,
         charging = false,
