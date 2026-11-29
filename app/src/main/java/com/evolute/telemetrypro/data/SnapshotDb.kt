@@ -553,7 +553,9 @@ class SnapshotDb private constructor(context: Context) :
             c.getInt(3) == 1, c.getInt(4).let { if (it < 0) null else it == 1 }, if (c.isNull(5)) null else c.getString(5), sensors)
     }
 
-    fun recentSamples(limit: Int = 500): List<RangeEstimator.Sample> =
+    // Match RangeEstimator's replay capacity so app restarts restore enough
+    // historical samples to rebuild the rolling 1-km consumption window.
+    fun recentSamples(limit: Int = 20_000): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(
             "SELECT odometer,soc,captured_ms,charging FROM samples ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString())
