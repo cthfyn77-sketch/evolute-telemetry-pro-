@@ -39,7 +39,7 @@ private fun batteryMetricTitle(path: String): String {
         normalized.contains("coolant") -> "Температура охлаждающей жидкости"
         normalized.contains("setpoint") || normalized.contains("targettemp") || normalized.contains("desiredtemp") -> "Установленная температура климата"
         else -> leaf.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-            .replace('_', ' ').replace('-', ' ').replace(Regex("\\\\s+"), " ")
+            .replace('_', ' ').replace('-', ' ')
             .trim().ifBlank { path }
     }
 }
@@ -84,7 +84,8 @@ internal fun BatteryHistoryPanel(
                         colors = CardDefaults.cardColors(containerColor = BatteryPanel)
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(batteryMetricTitle(metric.path), color = Color.White, fontSize = 14.sp)\n                            Text("Источник: ${metric.path}", color = BatteryMuted, fontSize = 10.sp)
+                            Text(batteryMetricTitle(metric.path), color = Color.White, fontSize = 14.sp)
+                            Text("Источник: ${metric.path}", color = BatteryMuted, fontSize = 10.sp)
                             Text("Сейчас: ${"%.2f".format(metric.latest)}", color = Color.White, fontSize = 21.sp)
                             Text("Мин. ${"%.2f".format(metric.min)}  •  Макс. ${"%.2f".format(metric.max)}  •  ${metric.samples} замеров",
                                 color = BatteryMuted, fontSize = 11.sp)
