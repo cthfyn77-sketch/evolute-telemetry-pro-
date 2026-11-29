@@ -153,6 +153,20 @@ class RangeEstimatorTest {
         // the rolling window then contains that interval and seven 0.4 intervals.
         assertEquals(37.625, result.socPer100Km, 0.001)
         assertEquals(92.99 / 0.37625, result.rangeKm, 0.001)
+
+        // At exactly 0.20 points the rise crosses the reset threshold.
+        val thresholdEstimator = RangeEstimator()
+        (0..8).forEach { km ->
+            thresholdEstimator.add(sample(100.0 - km * 0.5, km.toDouble(), km))
+        }
+        thresholdEstimator.add(sample(96.2, 8.0, 9))
+        (1..8).forEach { km ->
+            thresholdEstimator.add(sample(96.2 - km * 0.4, 8.0 + km, 9 + km))
+        }
+        val thresholdResult = thresholdEstimator.estimate(93.0, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, thresholdResult.source)
+        assertEquals(40.0, thresholdResult.socPer100Km, 0.001)
+        assertEquals(93.0 / 0.4, thresholdResult.rangeKm, 0.001)
     }
 
     @Test fun socRiseRestartsCurrentIntervalWithoutDiscardingValidHistory() {
