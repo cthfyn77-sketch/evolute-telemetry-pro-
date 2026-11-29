@@ -158,7 +158,9 @@ class RangeEstimatorTest {
 
         // A brief outage is shorter than the generic 3-minute gap threshold,
         // but the explicit offline marker must still break continuity.
-        estimator.add(RangeEstimator.Sample(8.0, 96.0, 9 * 60_000L, online = false))
+        // Offline SOC/odometer fields can be stale; the row still must act as
+        // a boundary even when those measurements look discontinuous.
+        estimator.add(RangeEstimator.Sample(7.0, 10.0, 9 * 60_000L, online = false))
         estimator.add(sample(96.0, 8.0, 10))
         (1..7).forEach { km -> estimator.add(sample(96.0 - km * 0.4, 8.0 + km, 10 + km)) }
 
