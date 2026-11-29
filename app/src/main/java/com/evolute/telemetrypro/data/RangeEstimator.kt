@@ -218,7 +218,10 @@ class RangeEstimator {
         }
 
     @Synchronized
-    fun clear() = samples.clear()
+    fun clear() {
+        samples.clear()
+        pendingRollback = null
+    }
 
     private companion object {
         const val STEP_KM = 1.0
