@@ -28,12 +28,7 @@ internal object BatteryHistoryAnalyzer {
         /** Net change from the first trusted reading to the latest reading in this period. */
         val change: Double
     )
-    data class SocConsumption(val percentPer100Km: Double, val distanceKm: Double, val consumedPercent: Double)
-    data class Report(
-        val metrics: List<Metric>,
-        val alerts: List<String>,
-        val socConsumption: SocConsumption?
-    )
+    data class Report(val metrics: List<Metric>, val alerts: List<String>)
 
     private val terms = listOf(
         "voltage", "volt", "temperature", "temp", "coolant", "cabin", "interior",
@@ -76,8 +71,7 @@ internal object BatteryHistoryAnalyzer {
                 trusted.maxOf { it.value }, trusted.size, trusted,
                 trusted.last().value - trusted.first().value)
         }.sortedWith(compareBy<Metric>({ metricPriority(it.path) }, { it.path.lowercase(Locale.ROOT) }))
-        val socMetric = metrics.firstOrNull { isSocPath(it.path) }
-        return Report(metrics, alerts.take(8), socMetric?.let(::calculateSocConsumption))
+        return Report(metrics, alerts.take(8))
     }
 
     enum class MetricGroup { TRACTION_BATTERY, AUXILIARY_BATTERY, CLIMATE, OTHER }
@@ -141,24 +135,6 @@ internal object BatteryHistoryAnalyzer {
             if (deviates && returns) rejected += i
         }
         return rejected
-    }
-
-    /** Estimate SOC consumed per 100 km only across short, forward-moving, discharge intervals. */
-    private fun calculateSocConsumption(metric: Metric): SocConsumption? {
-        var distanceKm = 0.0
-        var consumedPercent = 0.0
-        metric.points.zipWithNext().forEach { (before, after) ->
-            val elapsed = Duration.between(before.at, after.at)
-            val distance = (after.odometer ?: return@forEach) - (before.odometer ?: return@forEach)
-            val socDrop = before.value - after.value
-            if (elapsed.isNegative || elapsed.isZero || elapsed > Duration.ofMinutes(10)) return@forEach
-            if (distance < 0.1 || distance > 25.0) return@forEach
-            if (socDrop <= 0.0 || socDrop > 30.0) return@forEach
-            distanceKm += distance
-            consumedPercent += socDrop
-        }
-        if (distanceKm <= 0.0 || consumedPercent <= 0.0) return null
-        return SocConsumption(consumedPercent / distanceKm * 100.0, distanceKm, consumedPercent)
     }
 
     fun hasTelemetryGap(points: List<Point>): Boolean =
