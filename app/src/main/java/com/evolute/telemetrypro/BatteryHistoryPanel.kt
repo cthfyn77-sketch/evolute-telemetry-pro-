@@ -63,6 +63,9 @@ internal fun BatteryHistoryPanel(
                             Text("Сейчас: ${"%.2f".format(metric.latest)}", color = Color.White, fontSize = 21.sp)
                             Text("Мин. ${"%.2f".format(metric.min)}  •  Макс. ${"%.2f".format(metric.max)}  •  ${metric.samples} замеров",
                                 color = BatteryMuted, fontSize = 11.sp)
+                            val changeSign = if (metric.change > 0.0) "+" else ""
+                            Text("Изменение за период: $changeSign${"%.2f".format(metric.change)}",
+                                color = if (metric.change == 0.0) BatteryMuted else BatteryAccent, fontSize = 11.sp)
                             BatteryMetricGraph(metric.points, fixedVoltageScale =
                                 metric.path.lowercase().replace(Regex("[^a-z0-9]"), "").contains("12vbatteryvoltage"))
                             if (BatteryHistoryAnalyzer.hasTelemetryGap(metric.points)) {
