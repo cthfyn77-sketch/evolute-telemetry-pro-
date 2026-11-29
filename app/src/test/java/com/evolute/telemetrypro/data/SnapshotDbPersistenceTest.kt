@@ -122,4 +122,42 @@ class SnapshotDbPersistenceTest {
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
+
+    @Test
+    fun rangeHistoryRestoresMoreThanPrevious500SampleLimitAfterReopen() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+
+        val db = SnapshotDb.get(context)
+        try {
+            (0..519).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 80.0 - (index % 10) * 0.1,
+                        odometer = index.toDouble(),
+                        stockRange = 180.0,
+                        online = true,
+                        ready = false,
+                        updatedAt = null,
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            assertEquals(520L, db.count())
+            db.close()
+
+            val reopened = SnapshotDb.get(context)
+            val restored = reopened.recentSamples()
+            assertEquals(520, restored.size)
+            assertEquals(0.0, restored.first().odometerKm, 0.001)
+            assertEquals(519.0, restored.last().odometerKm, 0.001)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
 }
