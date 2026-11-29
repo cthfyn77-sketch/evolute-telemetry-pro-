@@ -46,6 +46,29 @@ class SnapshotDbPersistenceTest {
 
 
     @Test
+    fun failedTelemetryPollCreatesOnlyOneOfflineContinuityMarker() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(98.0, 12.0, 175.0, true, true, null, emptyMap()))
+            assertTrue(db.markOfflineIfNeeded())
+            assertEquals(false, db.markOfflineIfNeeded())
+
+            val samples = db.recentSamples()
+            assertEquals(2, samples.size)
+            assertEquals(true, samples[0].online)
+            assertEquals(false, samples[1].online)
+            assertEquals(12.0, samples[1].odometerKm, 0.001)
+            assertEquals(98.0, samples[1].socPercent, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun tripHistorySamplesPreserveChronologyAndOfflineBreakMarkers() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
