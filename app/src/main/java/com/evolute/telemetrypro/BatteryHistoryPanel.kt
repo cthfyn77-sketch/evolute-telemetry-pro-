@@ -43,21 +43,33 @@ internal fun BatteryHistoryPanel(
         if (metrics.isEmpty() && !loading) {
             Text("Пока недостаточно сохранённых числовых показаний батареи для графиков.", color = BatteryMuted)
         }
-        metrics.take(10).forEach { metric ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BatteryPanel)
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(metric.path, color = BatteryMuted, fontSize = 12.sp)
-                    Text("Сейчас: ${"%.2f".format(metric.latest)}", color = Color.White, fontSize = 21.sp)
-                    Text("Мин. ${"%.2f".format(metric.min)}  •  Макс. ${"%.2f".format(metric.max)}  •  ${metric.samples} замеров",
-                        color = BatteryMuted, fontSize = 11.sp)
-                    BatteryMetricGraph(metric.points, fixedVoltageScale = metric.path.equals("12VBatteryVoltage", ignoreCase = true))
-                    if (BatteryHistoryAnalyzer.hasTelemetryGap(metric.points)) {
-                        Text("Есть пропуски телеметрии — линии на графике не соединяются через разрыв",
-                            color = BatteryMuted, fontSize = 10.sp)
+        listOf(
+            BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY to "Тяговая батарея",
+            BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY to "Вспомогательная батарея 12 В",
+            BatteryHistoryAnalyzer.MetricGroup.CLIMATE to "Температура и климат",
+            BatteryHistoryAnalyzer.MetricGroup.OTHER to "Прочие датчики"
+        ).forEach { (group, title) ->
+            val groupedMetrics = metrics.filter { BatteryHistoryAnalyzer.groupForPath(it.path) == group }
+            if (groupedMetrics.isNotEmpty()) {
+                Text(title, color = BatteryAccent, fontSize = 15.sp)
+                groupedMetrics.take(10).forEach { metric ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = BatteryPanel)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(metric.path, color = BatteryMuted, fontSize = 12.sp)
+                            Text("Сейчас: ${"%.2f".format(metric.latest)}", color = Color.White, fontSize = 21.sp)
+                            Text("Мин. ${"%.2f".format(metric.min)}  •  Макс. ${"%.2f".format(metric.max)}  •  ${metric.samples} замеров",
+                                color = BatteryMuted, fontSize = 11.sp)
+                            BatteryMetricGraph(metric.points, fixedVoltageScale =
+                                BatteryHistoryAnalyzer.groupForPath(metric.path) == BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY)
+                            if (BatteryHistoryAnalyzer.hasTelemetryGap(metric.points)) {
+                                Text("Есть пропуски телеметрии — линии на графике не соединяются через разрыв",
+                                    color = BatteryMuted, fontSize = 10.sp)
+                            }
+                        }
                     }
                 }
             }
