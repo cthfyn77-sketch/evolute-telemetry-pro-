@@ -27,17 +27,17 @@ private fun batteryMetricTitle(path: String): String {
     return when {
         normalized in setOf("soc", "stateofcharge", "chargelevel") ||
             full.endsWith("stateofcharge") || full.endsWith("chargelevel") -> "Уровень заряда"
-        normalized.contains("12vbatteryvoltage") || normalized in setOf("auxiliaryvoltage", "lowvoltage") -> "Напряжение АКБ"
-        normalized.contains("auxiliarybattery") || normalized.contains("lowvoltagebattery") -> "Заряд АКБ"
-        normalized.contains("batteryhealth") || normalized.contains("stateofhealth") || normalized == "soh" -> "Состояние батареи (SOH)"
-        normalized.contains("tractionbatterytemp") || normalized.contains("batterytemp") || normalized.contains("packtemp") -> "Температура батареи"
-        normalized.contains("batteryvoltage") || normalized.contains("packvoltage") -> "Напряжение батареи"
-        normalized.contains("batterycurrent") || normalized.contains("packcurrent") -> "Ток батареи"
-        normalized.contains("batterypower") || normalized.contains("packpower") -> "Мощность батареи"
-        normalized.contains("outside") || normalized.contains("outdoor") || normalized.contains("ambient") -> "Температура снаружи"
-        normalized.contains("cabin") || normalized.contains("interior") || normalized.contains("salon") -> "Температура в салоне"
-        normalized.contains("coolant") -> "Температура охлаждающей жидкости"
-        normalized.contains("setpoint") || normalized.contains("targettemp") || normalized.contains("desiredtemp") -> "Установленная температура климата"
+        full.contains("12vbatteryvoltage") || normalized in setOf("auxiliaryvoltage", "lowvoltage") -> "Напряжение АКБ"
+        full.contains("auxiliarybattery") || full.contains("lowvoltagebattery") -> "Заряд АКБ"
+        full.contains("batteryhealth") || full.contains("stateofhealth") || normalized == "soh" -> "Состояние батареи (SOH)"
+        full.contains("tractionbatterytemp") || full.contains("batterytemp") || full.contains("packtemp") -> "Температура батареи"
+        full.contains("batteryvoltage") || full.contains("packvoltage") -> "Напряжение батареи"
+        full.contains("batterycurrent") || full.contains("packcurrent") -> "Ток батареи"
+        full.contains("batterypower") || full.contains("packpower") -> "Мощность батареи"
+        full.contains("outside") || full.contains("outdoor") || full.contains("ambient") -> "Температура снаружи"
+        full.contains("cabin") || full.contains("interior") || full.contains("salon") -> "Температура в салоне"
+        full.contains("coolant") -> "Температура охлаждающей жидкости"
+        full.contains("setpoint") || full.contains("targettemp") || full.contains("desiredtemp") -> "Установленная температура климата"
         else -> leaf.replace(Regex("([a-z])([A-Z])"), "$1 $2")
             .replace('_', ' ').replace('-', ' ')
             .trim().ifBlank { path }
