@@ -749,13 +749,13 @@ private fun HomeDashboard(
         DashboardMetric(
             title = "ЗАПАС ХОДА",
             value = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${it.toInt()} км" } ?: "— км",
-            detail = rangeDescription,
+            detail = if (vehicleStatus == "Нет связи") "Последняя оценка • $rangeDescription" else rangeDescription,
             modifier = Modifier.weight(1f)
         )
         DashboardMetric(
             title = "ОДОМЕТР",
             value = odometer?.takeIf { it.isFinite() }?.let { "${"%.1f".format(it)} км" } ?: "—",
-            detail = "Общий пробег автомобиля",
+            detail = if (vehicleStatus == "Нет связи") "Последнее полученное значение одометра" else "Общий пробег автомобиля",
             modifier = Modifier.weight(1f)
         )
     }
