@@ -61,11 +61,15 @@ class SnapshotDb private constructor(context: Context) :
             }
             val rows = ArrayList<SocSample>(pointCount)
             var index = 0
-            var previousPlottedMs: Long? = null
+            var previousCapturedMs: Long? = null
+            var gapSincePreviousPlotted = false
             while (c.moveToNext()) {
+                val capturedMs = c.getLong(0)
+                if (previousCapturedMs != null && capturedMs - previousCapturedMs > 90_000L) {
+                    gapSincePreviousPlotted = true
+                }
                 if (targetIndices == null || index in targetIndices) {
                     val temp = findBatteryTemperature(c.getString(6))
-                    val capturedMs = c.getLong(0)
                     rows.add(SocSample(
                         capturedAtMs = capturedMs,
                         soc = c.getDouble(1),
@@ -74,10 +78,11 @@ class SnapshotDb private constructor(context: Context) :
                         ready = c.getInt(4).let { if (it < 0) null else it == 1 },
                         charging = c.getInt(5) == 1,
                         batteryTemp = temp,
-                        gapBefore = previousPlottedMs != null && capturedMs - previousPlottedMs > 90_000L
+                        gapBefore = gapSincePreviousPlotted
                     ))
-                    previousPlottedMs = capturedMs
+                    gapSincePreviousPlotted = false
                 }
+                previousCapturedMs = capturedMs
                 index++
             }
             rows
