@@ -233,5 +233,35 @@ class SnapshotDbPersistenceTest {
     }
 
 
+    @Test
+    fun socHistoryUsesInclusiveTimeBoundaryAndRejectsOutOfRangeValues() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(100.0, 1.0, null, true, true, null, emptyMap()))
+            db.insert(TelemetrySnapshot(0.0, 2.0, null, true, true, null, emptyMap()))
+            db.insert(TelemetrySnapshot(-0.1, 3.0, null, true, true, null, emptyMap()))
+            db.insert(TelemetrySnapshot(100.1, 4.0, null, true, true, null, emptyMap()))
+            db.insert(TelemetrySnapshot(50.0, 5.0, null, false, false, null, emptyMap()))
+            db.writableDatabase.execSQL(
+                "UPDATE samples SET captured_ms = CASE id WHEN 1 THEN 1000 WHEN 2 THEN 2000 WHEN 3 THEN 3000 WHEN 4 THEN 4000 WHEN 5 THEN 5000 END"
+            )
+
+            val points = db.recentSocSamples(sinceMs = 2000L)
+            assertEquals("The cutoff timestamp is inclusive and SOC 0 is valid", 1, points.size)
+            assertEquals(2000L, points.single().capturedAtMs)
+            assertEquals(0.0, points.single().soc, 0.001)
+
+            val allValid = db.recentSocSamples(sinceMs = 1000L)
+            assertEquals(2, allValid.size)
+            assertEquals(100.0, allValid.first().soc, 0.001)
+            assertEquals(0.0, allValid.last().soc, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
 
 }
