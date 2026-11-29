@@ -86,4 +86,17 @@ class BatteryHistoryAnalyzerTest {
         )
     }
 
+
+    @Test fun separatesTractionAuxiliaryClimateAndUnknownMetrics() {
+        assertEquals(BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY,
+            BatteryHistoryAnalyzer.groupForPath("tractionBatteryTemp"))
+        assertEquals(BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY,
+            BatteryHistoryAnalyzer.groupForPath("batteryVoltage"))
+        assertEquals(BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY,
+            BatteryHistoryAnalyzer.groupForPath("12VBatteryVoltage"))
+        assertEquals(BatteryHistoryAnalyzer.MetricGroup.CLIMATE,
+            BatteryHistoryAnalyzer.groupForPath("cabinTemperature"))
+        assertEquals(BatteryHistoryAnalyzer.MetricGroup.OTHER,
+            BatteryHistoryAnalyzer.groupForPath("doorOpenCount"))
+    }
 }
