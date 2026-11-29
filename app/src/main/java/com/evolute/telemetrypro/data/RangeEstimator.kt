@@ -41,7 +41,11 @@ class RangeEstimator {
             // A large distance jump is accepted only after a telemetry outage;
             // estimate() will restart the unfinished interval at this sample.
             if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
-            if (abs(sample.socPercent - last.socPercent) > MAX_SOC_CHANGE_PERCENT) return
+            // A large positive SOC jump can be a real charge completed while
+            // the app was closed. Keep it as a reset marker; the estimator
+            // will not count consumption across that rise. Large drops remain
+            // rejected as implausible telemetry.
+            if (sample.socPercent - last.socPercent < -MAX_SOC_CHANGE_PERCENT) return
         }
 
         samples.add(sample)
