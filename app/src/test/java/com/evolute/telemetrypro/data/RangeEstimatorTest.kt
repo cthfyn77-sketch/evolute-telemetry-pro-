@@ -105,7 +105,7 @@ class RangeEstimatorTest {
         (0..8).forEach { km -> estimator.add(sample(70.0 - km * 0.5, km.toDouble(), km)) }
         // A 34% increase can happen while the app is closed; it must be
         // retained as a boundary marker rather than rejected as bad telemetry.
-        estimator.add(sample(100.0, 8.0, 20, charging = true))
+        estimator.add(sample(100.0, 8.0, 20)) // charge completed while app was closed
         estimator.add(sample(100.0, 8.0, 21))
 
         // Seven post-charge intervals must combine with the latest valid
