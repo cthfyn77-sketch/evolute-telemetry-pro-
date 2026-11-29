@@ -100,25 +100,39 @@ class RangeEstimatorTest {
         assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(99.3, 150.0)?.source)
     }
 
-    @Test fun chargingStartsANewConsumptionWindow() {
+    @Test fun preservesRollingWindowAcrossChargingSessions() {
         val estimator = RangeEstimator()
         (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
         estimator.add(sample(100.0, 8.0, 20, charging = true))
         estimator.add(sample(100.0, 8.0, 21))
-        (1..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, 8.0 + km, 21 + km)) }
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(97.2, 180.0)?.source)
 
+        // Seven post-charge intervals must combine with the latest valid
+        // pre-charge interval instead of forcing the estimator back to OEM.
+        (1..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, 8.0 + km, 21 + km)) }
+        val afterSevenKm = estimator.estimate(97.2, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, afterSevenKm.source)
+        assertEquals(41.25, afterSevenKm.socPer100Km, 0.001)
+        assertEquals(97.2 / 0.4125, afterSevenKm.rangeKm, 0.001)
+
+        // Once eight new intervals exist, the rolling window contains only
+        // post-charge consumption and naturally adapts to the new conditions.
         estimator.add(sample(96.8, 16.0, 29))
         val result = estimator.estimate(96.8, 180.0)!!
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
         assertEquals(242.0, result.rangeKm, 0.001)
     }
 
-    @Test fun socRiseResetsTheRollingWindow() {
+    @Test fun socRiseRestartsCurrentIntervalWithoutDiscardingValidHistory() {
         val estimator = RangeEstimator()
         (0..4).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
         estimator.add(sample(100.0, 4.5, 5))
-        (1..8).forEach { km -> estimator.add(sample(100.0 - km * 0.4, 4.5 + km, 5 + km)) }
+
+        (1..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, 4.5 + km, 5 + km)) }
+        val afterSevenKm = estimator.estimate(97.2, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, afterSevenKm.source)
+        assertEquals(45.0, afterSevenKm.socPer100Km, 0.001)
+
+        estimator.add(sample(96.8, 12.5, 13))
         val result = estimator.estimate(96.8, 180.0)!!
         assertEquals(242.0, result.rangeKm, 0.001)
         assertEquals(40.0, result.socPer100Km, 0.001)
