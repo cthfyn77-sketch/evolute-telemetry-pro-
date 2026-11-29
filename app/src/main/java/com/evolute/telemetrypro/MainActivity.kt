@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -646,6 +647,11 @@ private fun HomeDashboard(
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     val statusColor = if (vehicleStatus == "В пути") Cyan else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B) else Color(0xFF62D69B)
+    val animatedSocValue = animateFloatAsState(
+        targetValue = socValue?.toFloat() ?: 0f,
+        animationSpec = tween(durationMillis = 650),
+        label = "dashboard-soc-position"
+    ).value
     val statusPulse = if (vehicleStatus == "В пути") {
         rememberInfiniteTransition(label = "vehicle-moving-status").animateFloat(
             initialValue = 0.35f,
@@ -681,7 +687,7 @@ private fun HomeDashboard(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
                     )
                     socValue?.let { currentSoc ->
-                        val currentY = size.height * (1f - currentSoc.toFloat() / 100f)
+                        val currentY = size.height * (1f - animatedSocValue / 100f)
                         drawLine(
                             color = Color.White,
                             start = androidx.compose.ui.geometry.Offset(-2f, currentY),
