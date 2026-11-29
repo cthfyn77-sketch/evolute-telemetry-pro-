@@ -36,17 +36,22 @@ class RangeEstimator {
         val last = samples.lastOrNull()
         if (last != null) {
             if (sample.capturedAtMillis <= last.capturedAtMillis) return
-            if (sample.odometerKm < last.odometerKm) return
-            val elapsed = sample.capturedAtMillis - last.capturedAtMillis
-            val distance = sample.odometerKm - last.odometerKm
-            // A large distance jump is accepted only after a telemetry outage;
-            // estimate() will restart the unfinished interval at this sample.
-            if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
-            // A large positive SOC jump can be a real charge completed while
-            // the app was closed. Keep it as a reset marker; the estimator
-            // will not count consumption across that rise. Large drops remain
-            // rejected as implausible telemetry.
-            if (sample.socPercent - last.socPercent < -MAX_SOC_DROP_PERCENT) return
+            // Offline rows are continuity markers, not measurement points.
+            // Their odometer/SOC values may be stale or discontinuous, and
+            // the first online point after them establishes a fresh baseline.
+            if (sample.online && last.online) {
+                if (sample.odometerKm < last.odometerKm) return
+                val elapsed = sample.capturedAtMillis - last.capturedAtMillis
+                val distance = sample.odometerKm - last.odometerKm
+                // A large distance jump is accepted only after a telemetry outage;
+                // estimate() will restart the unfinished interval at this sample.
+                if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
+                // A large positive SOC jump can be a real charge completed while
+                // the app is closed. Keep it as a reset marker; the estimator
+                // will not count consumption across that rise. Large drops remain
+                // rejected as implausible telemetry.
+                if (sample.socPercent - last.socPercent < -MAX_SOC_DROP_PERCENT) return
+            }
         }
 
         samples.add(sample)
