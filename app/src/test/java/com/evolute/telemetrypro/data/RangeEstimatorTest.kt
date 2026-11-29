@@ -136,6 +136,25 @@ class RangeEstimatorTest {
         assertEquals(41.25, result.socPer100Km, 0.001)
     }
 
+    @Test fun smallSocRiseBelowResetThresholdDoesNotCreateAChargeBoundary() {
+        val estimator = RangeEstimator()
+        (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
+
+        // A 0.19-point increase is within the estimator's noise/regen tolerance.
+        // It must not be mistaken for a confirmed charge/reset boundary.
+        estimator.add(sample(96.19, 8.0, 20))
+        (1..8).forEach { km ->
+            estimator.add(sample(96.19 - km * 0.4, 8.0 + km, 20 + km))
+        }
+
+        val result = estimator.estimate(92.99, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        // The first post-rise kilometre includes the tolerated 0.19-point rise;
+        // the rolling window then contains that interval and seven 0.4 intervals.
+        assertEquals(37.625, result.socPer100Km, 0.001)
+        assertEquals(92.99 / 0.37625, result.rangeKm, 0.001)
+    }
+
     @Test fun socRiseRestartsCurrentIntervalWithoutDiscardingValidHistory() {
         val estimator = RangeEstimator()
         (0..4).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
