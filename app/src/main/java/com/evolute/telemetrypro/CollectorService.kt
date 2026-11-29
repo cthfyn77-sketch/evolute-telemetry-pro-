@@ -95,6 +95,9 @@ class CollectorService : Service() {
                     } catch (e: Exception) {
                         val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(160) ?: e.javaClass.simpleName
                         CollectionDiagnostics.record(this@CollectorService, reason, false)
+                        // Persist a single offline boundary so range history
+                        // never interpolates across a failed telemetry request.
+                        runCatching { SnapshotDb.get(this@CollectorService).markOfflineIfNeeded() }
                         updateNotification("EVACONNECT: $reason")
                     }
                     delay(30_000)
