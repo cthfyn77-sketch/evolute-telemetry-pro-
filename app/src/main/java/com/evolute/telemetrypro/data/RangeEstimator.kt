@@ -52,21 +52,31 @@ class RangeEstimator {
     fun estimate(remainingSocPercent: Double, oemRangeKm: Double?): Estimate? {
         if (!remainingSocPercent.isFinite() || remainingSocPercent !in 0.0..100.0) return null
 
-        // A charging sample closes the previous discharge history. Only
-        // samples collected after the latest charging marker are considered.
-        val lastCharge = samples.indexOfLast { it.charging }
-        val segment = samples.drop(lastCharge + 1)
-        if (segment.size < 2) return oemFallback(oemRangeKm)
+        // Keep the rolling window of valid 1-km discharge intervals across
+        // app launches and charging sessions. Charging samples split the
+        // timeline: no interval may cross a plugged-in sample, but valid
+        // intervals recorded before charging remain useful historical data.
+        if (samples.size < 2) return oemFallback(oemRangeKm)
 
-        var baselineDistance = segment.first().odometerKm
-        var baselineSoc = segment.first().socPercent
+        var baselineDistance = samples.first().odometerKm
+        var baselineSoc = samples.first().socPercent
         var nextCheckpoint = baselineDistance + STEP_KM
         val validIntervals = mutableListOf<Double>()
 
-        for (index in 1 until segment.size) {
-            val previous = segment[index - 1]
-            val current = segment[index]
+        for (index in 1 until samples.size) {
+            val previous = samples[index - 1]
+            val current = samples[index]
             val distance = current.odometerKm - previous.odometerKm
+
+            // Never infer consumption across a charging session. Restart the
+            // unfinished interval after unplugging, but retain completed
+            // valid intervals from before the charge.
+            if (previous.charging || current.charging) {
+                baselineDistance = current.odometerKm
+                baselineSoc = current.socPercent
+                nextCheckpoint = baselineDistance + STEP_KM
+                continue
+            }
 
             // Do not infer consumption or distance across a telemetry outage.
             // Keep the last valid rolling window, but restart the unfinished
@@ -78,10 +88,10 @@ class RangeEstimator {
                 continue
             }
 
-            // A SOC rise indicates charging/regeneration or a sensor reset.
-            // Do not mix it with discharge consumption.
+            // A SOC rise indicates regeneration or a sensor reset. Discard
+            // only the unfinished interval; previously measured consumption
+            // remains part of the rolling historical window.
             if (current.socPercent - previous.socPercent >= SOC_RISE_RESET_PERCENT) {
-                validIntervals.clear()
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -89,7 +99,6 @@ class RangeEstimator {
             }
 
             if (distance < -EPSILON) {
-                validIntervals.clear()
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
