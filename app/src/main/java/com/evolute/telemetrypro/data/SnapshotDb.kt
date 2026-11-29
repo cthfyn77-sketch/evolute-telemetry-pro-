@@ -485,16 +485,24 @@ class SnapshotDb private constructor(context: Context) :
         val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toLong().coerceAtLeast(1L)
         return db.rawQuery(
             """SELECT s.captured_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
-                      (SELECT MAX(p.captured_ms) FROM samples p
-                       WHERE p.captured_ms < s.captured_ms AND p.captured_ms >= ?) AS previous_sample_ms
+                      (SELECT p.captured_ms FROM samples p
+                       WHERE p.id < s.id ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
+                      (SELECT p.online FROM samples p
+                       WHERE p.id < s.id ORDER BY p.id DESC LIMIT 1) AS previous_sample_online
                FROM samples s
                WHERE s.captured_ms >= ?
                  AND (s.id % ? = 0
                       OR s.id = (SELECT MIN(f.id) FROM samples f WHERE f.captured_ms >= ?)
-                      OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.captured_ms >= ?))
+                      OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.captured_ms >= ?)
+                      OR s.online = 0
+                      OR EXISTS (
+                          SELECT 1 FROM samples p
+                          WHERE p.id = (SELECT MAX(prev.id) FROM samples prev WHERE prev.id < s.id)
+                            AND p.online = 0
+                      ))
                ORDER BY s.captured_ms ASC""",
-            arrayOf(sinceMs.toString(), sinceMs.toString(), stride.toString(),
-                sinceMs.toString(), sinceMs.toString())
+            arrayOf(sinceMs.toString(), stride.toString(), sinceMs.toString(),
+                sinceMs.toString())
         ).use { c ->
             val result = ArrayList<SocSample>()
             while (c.moveToNext()) {
@@ -503,7 +511,10 @@ class SnapshotDb private constructor(context: Context) :
                 val temp = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
                     .firstNotNullOfOrNull { key -> sensors.optString(key).toDoubleOrNull()?.takeIf { it.isFinite() } }
                 val previousMs = if (c.isNull(7)) null else c.getLong(7)
-                val hasGap = previousMs != null && c.getLong(0) - previousMs > 90_000L
+                val previousOnline = if (c.isNull(8)) null else c.getInt(8) == 1
+                val hasGap = !c.getInt(3).let { it == 1 } ||
+                    previousOnline == false ||
+                    (previousMs != null && c.getLong(0) - previousMs > 90_000L)
                 result.add(SocSample(c.getLong(0), c.getDouble(1), c.getDouble(2),
                     c.getInt(3) == 1, c.getInt(4) == 1, c.getInt(5) == 1, temp, hasGap))
             }
