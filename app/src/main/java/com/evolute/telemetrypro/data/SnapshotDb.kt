@@ -51,12 +51,14 @@ class SnapshotDb private constructor(context: Context) :
             arrayOf(sinceMs.toString())
         ).use { c ->
             val total = c.count
-            val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toInt().coerceAtLeast(1)
-            val rows = ArrayList<SocSample>(minOf(total, limit))
+            val maxPoints = limit.coerceAtLeast(2)
+            val stride = if (total <= maxPoints) 1 else
+                kotlin.math.ceil((total - 1).toDouble() / (maxPoints - 1)).toInt().coerceAtLeast(1)
+            val rows = ArrayList<SocSample>(minOf(total, maxPoints))
             var index = 0
             var previousPlottedMs: Long? = null
             while (c.moveToNext()) {
-                if (index % stride == 0 || index == total - 1) {
+                if (index == 0 || index == total - 1 || index % stride == 0) {
                     val temp = findBatteryTemperature(c.getString(6))
                     val capturedMs = c.getLong(0)
                     rows.add(SocSample(
