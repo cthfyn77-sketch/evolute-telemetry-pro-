@@ -2,7 +2,7 @@ package com.evolute.telemetrypro
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,9 +88,12 @@ internal fun SocHistoryChart(
                                 abs(pointX - boundedX)
                             } ?: 0
                         }
-                        detectDragGestures(
+                        detectHorizontalDragGestures(
                             onDragStart = { onSelect(indexAt(it.x)) },
-                            onDrag = { change, _ -> onSelect(indexAt(change.position.x)); change.consume() }
+                            onHorizontalDrag = { change, _ ->
+                                onSelect(indexAt(change.position.x))
+                                change.consume()
+                            }
                         )
                     }
             ) {
