@@ -304,15 +304,7 @@ private fun TelemetryProApp(
                 val previouslySelectedAt = socSamples.getOrNull(selectedSocIndex)?.capturedAtMs
                 val updatedSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
                 socSamples = updatedSamples
-                selectedSocIndex = when {
-                    updatedSamples.isEmpty() -> 0
-                    previouslySelectedAt == null ||
-                        previouslySelectedAt < updatedSamples.first().capturedAtMs ||
-                        previouslySelectedAt > updatedSamples.last().capturedAtMs -> updatedSamples.lastIndex
-                    else -> updatedSamples.indices.minByOrNull { index ->
-                        kotlin.math.abs(updatedSamples[index].capturedAtMs - previouslySelectedAt)
-                    } ?: updatedSamples.lastIndex
-                }
+                selectedSocIndex = selectedSocHistoryIndex(updatedSamples, previouslySelectedAt)
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось загрузить график SOC"
             }
