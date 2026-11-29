@@ -20,6 +20,20 @@ import androidx.compose.ui.unit.sp
 import com.evolute.telemetrypro.data.SocSample
 import kotlin.math.abs
 
+internal fun selectedSocHistoryIndex(
+    samples: List<com.evolute.telemetrypro.data.SocSample>,
+    previouslySelectedAtMs: Long?
+): Int {
+    if (samples.isEmpty()) return 0
+    if (previouslySelectedAtMs == null ||
+        previouslySelectedAtMs < samples.first().capturedAtMs ||
+        previouslySelectedAtMs > samples.last().capturedAtMs
+    ) return samples.lastIndex
+    return samples.indices.minByOrNull { index ->
+        kotlin.math.abs(samples[index].capturedAtMs - previouslySelectedAtMs)
+    } ?: samples.lastIndex
+}
+
 internal fun socHistoryPointX(
     index: Int,
     capturedAtMs: Long,
