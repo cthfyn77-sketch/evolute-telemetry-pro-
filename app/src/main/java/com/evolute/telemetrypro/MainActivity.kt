@@ -764,7 +764,7 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 private fun VehicleIllustration(modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(id = R.drawable.vehicle_ijoy),
-        contentDescription = "Стилизованный белый Evolute i-JOY, вид сбоку",
+        contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
         modifier = modifier,
         contentScale = ContentScale.Fit
     )
