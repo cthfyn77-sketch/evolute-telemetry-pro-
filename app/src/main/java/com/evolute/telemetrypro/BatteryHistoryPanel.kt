@@ -19,6 +19,31 @@ private val BatteryPanel = Color(0xFF1B2933)
 private val BatteryAccent = Color(0xFF28D7D0)
 private val BatteryMuted = Color(0xFF9FB0BA)
 
+/** User-facing metric names; the original telemetry path remains visible as a source label. */
+private fun batteryMetricTitle(path: String): String {
+    val leaf = path.substringAfterLast('.').substringBefore('[')
+    val normalized = leaf.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+    val full = path.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+    return when {
+        normalized in setOf("soc", "stateofcharge", "chargelevel") ||
+            full.endsWith("stateofcharge") || full.endsWith("chargelevel") -> "Уровень заряда"
+        normalized.contains("12vbatteryvoltage") || normalized in setOf("auxiliaryvoltage", "lowvoltage") -> "Напряжение АКБ"
+        normalized.contains("auxiliarybattery") || normalized.contains("lowvoltagebattery") -> "Заряд АКБ"
+        normalized.contains("batteryhealth") || normalized.contains("stateofhealth") || normalized == "soh" -> "Состояние батареи (SOH)"
+        normalized.contains("tractionbatterytemp") || normalized.contains("batterytemp") || normalized.contains("packtemp") -> "Температура батареи"
+        normalized.contains("batteryvoltage") || normalized.contains("packvoltage") -> "Напряжение батареи"
+        normalized.contains("batterycurrent") || normalized.contains("packcurrent") -> "Ток батареи"
+        normalized.contains("batterypower") || normalized.contains("packpower") -> "Мощность батареи"
+        normalized.contains("outside") || normalized.contains("outdoor") || normalized.contains("ambient") -> "Температура снаружи"
+        normalized.contains("cabin") || normalized.contains("interior") || normalized.contains("salon") -> "Температура в салоне"
+        normalized.contains("coolant") -> "Температура охлаждающей жидкости"
+        normalized.contains("setpoint") || normalized.contains("targettemp") || normalized.contains("desiredtemp") -> "Установленная температура климата"
+        else -> leaf.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+            .replace('_', ' ').replace('-', ' ').replace(Regex("\\\\s+"), " ")
+            .trim().ifBlank { path }
+    }
+}
+
 @Composable
 internal fun BatteryHistoryPanel(
     report: BatteryHistoryAnalyzer.Report?,
@@ -45,7 +70,7 @@ internal fun BatteryHistoryPanel(
         }
         listOf(
             BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY to "Тяговая батарея",
-            BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY to "Вспомогательная батарея 12 В",
+            BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY to "АКБ",
             BatteryHistoryAnalyzer.MetricGroup.CLIMATE to "Температура и климат",
             BatteryHistoryAnalyzer.MetricGroup.OTHER to "Прочие датчики"
         ).forEach { (group, title) ->
@@ -59,7 +84,7 @@ internal fun BatteryHistoryPanel(
                         colors = CardDefaults.cardColors(containerColor = BatteryPanel)
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(metric.path, color = BatteryMuted, fontSize = 12.sp)
+                            Text(batteryMetricTitle(metric.path), color = Color.White, fontSize = 14.sp)\n                            Text("Источник: ${metric.path}", color = BatteryMuted, fontSize = 10.sp)
                             Text("Сейчас: ${"%.2f".format(metric.latest)}", color = Color.White, fontSize = 21.sp)
                             Text("Мин. ${"%.2f".format(metric.min)}  •  Макс. ${"%.2f".format(metric.max)}  •  ${metric.samples} замеров",
                                 color = BatteryMuted, fontSize = 11.sp)
