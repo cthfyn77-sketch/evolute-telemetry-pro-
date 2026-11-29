@@ -21,9 +21,21 @@ object TripHistoryAnalyzer {
         val endOdometerKm: Double,
         val distanceKm: Double,
         val startSocPercent: Double,
-        val endSocPercent: Double
+        val endSocPercent: Double,
+        /** Distance covered by intervals with trustworthy SOC deltas. */
+        val efficiencyDistanceKm: Double = 0.0,
+        /** Net SOC consumption across only the trustworthy intervals; regen offsets use. */
+        val efficiencySocConsumedPercent: Double = 0.0,
+        val efficiencyIntervalCount: Int = 0,
+        val efficiencyExcludedIntervalCount: Int = 0
     ) {
         val socUsedPercent: Double get() = (startSocPercent - endSocPercent).coerceAtLeast(0.0)
+        val socPer100Km: Double?
+            get() = if (efficiencyDistanceKm > 0.0 && efficiencySocConsumedPercent > 0.0)
+                efficiencySocConsumedPercent / efficiencyDistanceKm * 100.0 else null
+        val kmPerSocPercent: Double?
+            get() = if (efficiencySocConsumedPercent > 0.0)
+                efficiencyDistanceKm / efficiencySocConsumedPercent else null
         /** Observed timestamp span; may include short stationary pauses. */
         val observedDurationMs: Long get() = (endedAtMs - startedAtMs).coerceAtLeast(0L)
         /**
@@ -88,8 +100,18 @@ object TripHistoryAnalyzer {
             val first = start
             val last = lastMovement
             if (first != null && last != null && distance > 0.0) {
-                trips += Trip(first.capturedAtMs, last.capturedAtMs, first.odometerKm,
-                    last.odometerKm, distance, first.socPercent, last.socPercent)
+                val tripSamples = samples.filter {
+                    it.capturedAtMs in first.capturedAtMs..last.capturedAtMs
+                }
+                val efficiency = DrivingEfficiencyAnalyzer.analyze(tripSamples)
+                trips += Trip(
+                    first.capturedAtMs, last.capturedAtMs, first.odometerKm,
+                    last.odometerKm, distance, first.socPercent, last.socPercent,
+                    efficiencyDistanceKm = efficiency.distanceKm,
+                    efficiencySocConsumedPercent = efficiency.socConsumedPercent,
+                    efficiencyIntervalCount = efficiency.intervalCount,
+                    efficiencyExcludedIntervalCount = efficiency.excludedIntervalCount
+                )
             }
             start = null
             lastMovement = null
