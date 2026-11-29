@@ -206,13 +206,14 @@ class SnapshotDb private constructor(context: Context) :
     @Synchronized fun markOfflineIfNeeded(): Boolean {
         val now = System.currentTimeMillis()
         val values = readableDatabase.rawQuery(
-            "SELECT api_updated_at,soc,odometer,stock_range,ready,charging,sensors_json,online FROM samples ORDER BY id DESC LIMIT 1",
+            "SELECT api_updated_at,soc,odometer,stock_range,ready,charging,sensors_json,online,captured_ms FROM samples ORDER BY id DESC LIMIT 1",
             null
         ).use { c ->
             if (!c.moveToFirst() || c.getInt(7) != 1) return false
+            val capturedAt = maxOf(now, c.getLong(8) + 1L)
             ContentValues().apply {
-                put("captured_at", Instant.ofEpochMilli(now).toString())
-                put("captured_ms", now)
+                put("captured_at", Instant.ofEpochMilli(capturedAt).toString())
+                put("captured_ms", capturedAt)
                 if (c.isNull(0)) putNull("api_updated_at") else put("api_updated_at", c.getString(0))
                 put("soc", c.getDouble(1))
                 put("odometer", c.getDouble(2))
