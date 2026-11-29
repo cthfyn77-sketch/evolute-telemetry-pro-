@@ -701,7 +701,7 @@ private fun HomeDashboard(
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-                        Text(socValue?.let { it.toInt().toString() } ?: "—", color = Color.White, fontSize = 52.sp, lineHeight = 56.sp)
+                        Text(socValue?.let { value -> if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value) } ?: "—", color = Color.White, fontSize = 52.sp, lineHeight = 56.sp)
                         Text("%", color = Cyan, fontSize = 23.sp, modifier = Modifier.padding(start = 4.dp, bottom = 7.dp))
                     }
                     Text(
