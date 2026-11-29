@@ -557,11 +557,11 @@ class SnapshotDb private constructor(context: Context) :
     // historical samples to rebuild the rolling 1-km consumption window.
     fun recentSamples(limit: Int = 20_000): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(
-            "SELECT odometer,soc,captured_ms,charging FROM samples WHERE online=1 ORDER BY id DESC LIMIT ?",
+            "SELECT odometer,soc,captured_ms,charging,online FROM samples ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
             val result = ArrayList<RangeEstimator.Sample>()
-            while (c.moveToNext()) result.add(RangeEstimator.Sample(c.getDouble(0), c.getDouble(1), c.getLong(2), c.getInt(3) == 1))
+            while (c.moveToNext()) result.add(RangeEstimator.Sample(c.getDouble(0), c.getDouble(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1))
             result.reverse()
             result
         }
