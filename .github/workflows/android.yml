@@ -39,11 +39,11 @@ jobs:
 
       - name: Build debug APK
         id: build_debug
-        if: success() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true))
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload debug APK
-        if: always() && steps.build_debug.outcome == 'success' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true))
+        if: always() && steps.build_debug.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true
         uses: actions/upload-artifact@v4
         with:
           name: evolute-telemetry-pro-debug
