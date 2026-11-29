@@ -170,6 +170,37 @@ class RangeEstimatorTest {
         assertEquals(41.25, result.socPer100Km, 0.001)
     }
 
+    @Test fun recoversAfterConfirmedOdometerResetAndKeepsHistoricalWindow() {
+        val estimator = RangeEstimator()
+        (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, 10.0 + km, km)) }
+
+        // A lower counter is held until the following reading confirms
+        // that the new counter is progressing below the old value.
+        estimator.add(sample(95.8, 0.0, 9))
+        estimator.add(sample(95.3, 1.0, 10))
+        (1..8).forEach { km ->
+            estimator.add(sample(95.3 - km * 0.4, 1.0 + km, 10 + km))
+        }
+
+        val result = estimator.estimate(92.1, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(40.0, result.socPer100Km, 0.001)
+        assertEquals(92.1 / 0.4, result.rangeKm, 0.001)
+    }
+
+    @Test fun ignoresSingleRollbackGlitchWhenOdometerReturnsToPreviousRange() {
+        val estimator = RangeEstimator()
+        (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, 10.0 + km, km)) }
+
+        estimator.add(sample(95.9, 17.0, 9)) // transient bad odometer reading
+        estimator.add(sample(95.75, 18.5, 10)) // counter returns above its prior value
+        estimator.add(sample(95.25, 19.5, 11))
+
+        val result = estimator.estimate(95.25, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(50.0, result.socPer100Km, 0.001)
+    }
+
     @Test fun rejectsOdometerRollbackAndOutOfOrderSamples() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 10.0, 1))
