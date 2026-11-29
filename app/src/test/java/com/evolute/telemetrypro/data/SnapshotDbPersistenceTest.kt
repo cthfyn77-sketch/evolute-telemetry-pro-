@@ -197,4 +197,41 @@ class SnapshotDbPersistenceTest {
     }
 
 
+    @Test
+    fun socHistoryRespectsPointLimitAndKeepsBothEndpoints() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            repeat(4) { index ->
+                db.insert(TelemetrySnapshot(
+                    soc = 90.0 - index,
+                    odometer = 10.0 + index,
+                    stockRange = null,
+                    online = true,
+                    ready = true,
+                    updatedAt = null,
+                    sensors = emptyMap()
+                ))
+                Thread.sleep(2)
+            }
+
+            val limited = db.recentSocSamples(sinceMs = 0L, limit = 3)
+            assertEquals(3, limited.size)
+            assertEquals(90.0, limited.first().soc, 0.001)
+            assertEquals(87.0, limited.last().soc, 0.001)
+
+            val minimumLimit = db.recentSocSamples(sinceMs = 0L, limit = 0)
+            assertEquals(2, minimumLimit.size)
+            assertEquals(90.0, minimumLimit.first().soc, 0.001)
+            assertEquals(87.0, minimumLimit.last().soc, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+
+
 }
