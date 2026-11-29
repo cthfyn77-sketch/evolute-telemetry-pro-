@@ -234,6 +234,41 @@ class SnapshotDbPersistenceTest {
 
 
     @Test
+    fun socHistoryDownsamplesEvenlyToTheConfiguredMaximum() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            repeat(1501) { index ->
+                db.insert(TelemetrySnapshot(
+                    soc = 100.0 - index / 100.0,
+                    odometer = 10.0 + index / 1000.0,
+                    stockRange = null,
+                    online = true,
+                    ready = true,
+                    updatedAt = null,
+                    sensors = emptyMap()
+                ))
+            }
+            db.writableDatabase.execSQL(
+                "UPDATE samples SET captured_ms = id * 1000"
+            )
+
+            val points = db.recentSocSamples(sinceMs = 0L, limit = 1500)
+            assertEquals(1500, points.size)
+            assertEquals(100.0, points.first().soc, 0.001)
+            assertEquals(85.0, points.last().soc, 0.001)
+            assertTrue(points.zipWithNext().all { (a, b) ->
+                b.capturedAtMs > a.capturedAtMs && b.soc < a.soc
+            })
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun socHistoryUsesInclusiveTimeBoundaryAndRejectsOutOfRangeValues() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
