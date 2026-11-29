@@ -1,6 +1,9 @@
 name: Evolute unit tests only
 
 on:
+  push:
+    branches:
+      - test/graphs-trip-journal-from-apk294
   workflow_dispatch:
 
 permissions:
