@@ -47,18 +47,23 @@ class SnapshotDb private constructor(context: Context) :
             """SELECT captured_ms,soc,odometer,online,ready,charging,sensors_json
                FROM samples
                WHERE captured_ms >= ? AND online=1 AND soc BETWEEN 0 AND 100
-               ORDER BY captured_ms ASC""",
+               ORDER BY captured_ms ASC, id ASC""",
             arrayOf(sinceMs.toString())
         ).use { c ->
             val total = c.count
-            val maxPoints = limit.coerceAtLeast(2)
-            val stride = if (total <= maxPoints) 1 else
-                kotlin.math.ceil((total - 1).toDouble() / (maxPoints - 1)).toInt().coerceAtLeast(1)
-            val rows = ArrayList<SocSample>(minOf(total, maxPoints))
+            val pointCount = minOf(total, limit.coerceAtLeast(2))
+            val targetIndices = if (pointCount == total) {
+                null
+            } else {
+                (0 until pointCount).map { point ->
+                    (point.toLong() * (total - 1L) / (pointCount - 1L)).toInt()
+                }.toHashSet()
+            }
+            val rows = ArrayList<SocSample>(pointCount)
             var index = 0
             var previousPlottedMs: Long? = null
             while (c.moveToNext()) {
-                if (index == 0 || index == total - 1 || index % stride == 0) {
+                if (targetIndices == null || index in targetIndices) {
                     val temp = findBatteryTemperature(c.getString(6))
                     val capturedMs = c.getLong(0)
                     rows.add(SocSample(
