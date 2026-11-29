@@ -12,7 +12,8 @@ class RangeEstimator {
         val odometerKm: Double,
         val socPercent: Double,
         val capturedAtMillis: Long,
-        val charging: Boolean = false
+        val charging: Boolean = false,
+        val online: Boolean = true
     )
 
     data class Estimate(
@@ -71,6 +72,16 @@ class RangeEstimator {
             val previous = samples[index - 1]
             val current = samples[index]
             val distance = current.odometerKm - previous.odometerKm
+
+            // Offline snapshots are explicit continuity break markers. Do not
+            // bridge even a short API outage by interpolating between the
+            // surrounding online samples.
+            if (!previous.online || !current.online) {
+                baselineDistance = current.odometerKm
+                baselineSoc = current.socPercent
+                nextCheckpoint = baselineDistance + STEP_KM
+                continue
+            }
 
             // Never infer consumption across a charging session. Restart the
             // unfinished interval after unplugging, but retain completed
