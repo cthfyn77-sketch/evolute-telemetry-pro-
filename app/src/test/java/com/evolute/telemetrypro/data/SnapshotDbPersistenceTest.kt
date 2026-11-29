@@ -267,4 +267,59 @@ class SnapshotDbPersistenceTest {
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
+
+
+    @Test
+    fun upgradingVersionFiveDatabasePrunesHistoryToTwentyThousandRows() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val file = context.getDatabasePath("evolute_telemetry_pro.sqlite")
+        file.parentFile?.mkdirs()
+
+        val legacy = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)
+        try {
+            legacy.execSQL("""CREATE TABLE samples(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                captured_at TEXT NOT NULL,
+                captured_ms INTEGER NOT NULL,
+                api_updated_at TEXT,
+                soc REAL NOT NULL,
+                odometer REAL NOT NULL,
+                stock_range REAL,
+                online INTEGER NOT NULL,
+                ready INTEGER NOT NULL,
+                charging INTEGER NOT NULL,
+                sensors_json TEXT NOT NULL
+            )""")
+            legacy.beginTransaction()
+            try {
+                for (index in 0..20_004) {
+                    legacy.execSQL(
+                        "INSERT INTO samples(captured_at,captured_ms,soc,odometer,online,ready,charging,sensors_json) VALUES(?,?,?,?,?,?,?,?)",
+                        arrayOf("legacy-$index", index.toLong(), 80.0, index.toDouble(), 1, 0, 0, "{}")
+                    )
+                }
+                legacy.setTransactionSuccessful()
+            } finally {
+                legacy.endTransaction()
+            }
+            legacy.version = 5
+        } finally {
+            legacy.close()
+        }
+
+        val upgraded = SnapshotDb.get(context)
+        try {
+            assertEquals(20_000L, upgraded.count())
+            val retained = upgraded.recentSamples()
+            assertEquals(20_000, retained.size)
+            assertEquals(5.0, retained.first().odometerKm, 0.001)
+            assertEquals(20_004.0, retained.last().odometerKm, 0.001)
+        } finally {
+            upgraded.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
 }
