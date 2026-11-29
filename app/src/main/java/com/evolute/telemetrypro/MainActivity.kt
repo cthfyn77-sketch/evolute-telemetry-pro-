@@ -23,6 +23,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
@@ -759,52 +762,12 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 
 @Composable
 private fun VehicleIllustration(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val body = Path().apply {
-            moveTo(w * 0.08f, h * 0.66f)
-            lineTo(w * 0.13f, h * 0.49f)
-            lineTo(w * 0.28f, h * 0.43f)
-            lineTo(w * 0.39f, h * 0.20f)
-            quadraticTo(w * 0.43f, h * 0.13f, w * 0.53f, h * 0.14f)
-            lineTo(w * 0.70f, h * 0.20f)
-            lineTo(w * 0.83f, h * 0.43f)
-            lineTo(w * 0.93f, h * 0.52f)
-            lineTo(w * 0.96f, h * 0.68f)
-            quadraticTo(w * 0.95f, h * 0.77f, w * 0.84f, h * 0.78f)
-            lineTo(w * 0.16f, h * 0.78f)
-            quadraticTo(w * 0.07f, h * 0.77f, w * 0.08f, h * 0.66f)
-            close()
-        }
-        drawPath(body, Color(0xFFF4F7F8))
-        val glass = Path().apply {
-            moveTo(w * 0.32f, h * 0.42f)
-            lineTo(w * 0.42f, h * 0.23f)
-            quadraticTo(w * 0.45f, h * 0.19f, w * 0.52f, h * 0.20f)
-            lineTo(w * 0.65f, h * 0.24f)
-            lineTo(w * 0.75f, h * 0.42f)
-            close()
-        }
-        drawPath(glass, Color(0xFF344A57))
-        drawLine(Color(0xFF9FB0BA), androidx.compose.ui.geometry.Offset(w * 0.54f, h * 0.21f),
-            androidx.compose.ui.geometry.Offset(w * 0.55f, h * 0.43f), 2f)
-        drawRoundRect(Color(0xFF263640), topLeft = androidx.compose.ui.geometry.Offset(w * 0.08f, h * 0.64f),
-            size = androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.11f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f))
-        drawCircle(Color(0xFF111A20), radius = h * 0.15f, center = androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.75f))
-        drawCircle(Color(0xFF111A20), radius = h * 0.15f, center = androidx.compose.ui.geometry.Offset(w * 0.77f, h * 0.75f))
-        drawCircle(Color(0xFFB8C2C8), radius = h * 0.075f, center = androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.75f))
-        drawCircle(Color(0xFFB8C2C8), radius = h * 0.075f, center = androidx.compose.ui.geometry.Offset(w * 0.77f, h * 0.75f))
-        drawRoundRect(Color(0xFFFFF1C9), topLeft = androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.52f),
-            size = androidx.compose.ui.geometry.Size(w * 0.055f, h * 0.07f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f))
-        drawRoundRect(Color(0xFFFF6B6B), topLeft = androidx.compose.ui.geometry.Offset(w * 0.09f, h * 0.54f),
-            size = androidx.compose.ui.geometry.Size(w * 0.035f, h * 0.08f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f))
-        drawLine(Color(0xFFB9C4C9), androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.83f),
-            androidx.compose.ui.geometry.Offset(w * 0.93f, h * 0.83f), 1.5f)
-    }
+    Image(
+        painter = painterResource(id = R.drawable.vehicle_ijoy),
+        contentDescription = "Белый Evolute i-JOY, вид слева спереди",
+        modifier = modifier,
+        contentScale = ContentScale.Fit
+    )
 }
 
 private fun formatObservedDuration(durationMs: Long): String {
