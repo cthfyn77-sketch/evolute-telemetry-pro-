@@ -493,10 +493,13 @@ private fun TelemetryProApp(
                                 .format(java.util.Date(trip.startedAtMs))
                             val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
+                            val tripEfficiency = trip.socPer100Km?.let {
+                                "чистый расход SOC: ${"%.1f".format(it)} п.п./100 км по ${"%.1f".format(trip.efficiencyDistanceKm)} км достоверных интервалов"
+                            } ?: "расход SOC на 100 км: недостаточно достоверных данных"
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • снижение ${"%.1f".format(trip.socUsedPercent)} п.п."
+                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • снижение ${"%.1f".format(trip.socUsedPercent)} п.п. • $tripEfficiency"
                             )
                             val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
                                 it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs
