@@ -64,7 +64,7 @@ internal fun BatteryHistoryPanel(
                             Text("Мин. ${"%.2f".format(metric.min)}  •  Макс. ${"%.2f".format(metric.max)}  •  ${metric.samples} замеров",
                                 color = BatteryMuted, fontSize = 11.sp)
                             BatteryMetricGraph(metric.points, fixedVoltageScale =
-                                BatteryHistoryAnalyzer.groupForPath(metric.path) == BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY)
+                                metric.path.lowercase().replace(Regex("[^a-z0-9]"), "").contains("12vbatteryvoltage"))
                             if (BatteryHistoryAnalyzer.hasTelemetryGap(metric.points)) {
                                 Text("Есть пропуски телеметрии — линии на графике не соединяются через разрыв",
                                     color = BatteryMuted, fontSize = 10.sp)
