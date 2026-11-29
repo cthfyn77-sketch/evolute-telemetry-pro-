@@ -54,6 +54,7 @@ class BatteryHistoryAnalyzerTest {
         val metric = report.metrics.single { it.path == "batteryVoltage" }
         assertEquals(3, metric.samples)
         assertEquals(421.0, metric.latest, 0.001)
+        assertEquals(71.0, metric.change, 0.001)
         assertTrue(BatteryHistoryAnalyzer.hasTelemetryGap(metric.points))
         assertTrue(report.alerts.isEmpty())
     }
