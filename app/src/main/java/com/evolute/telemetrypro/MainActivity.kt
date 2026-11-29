@@ -713,7 +713,12 @@ private fun HomeDashboard(
                         fontSize = 12.sp
                     )
                     Spacer(Modifier.height(9.dp))
-                    Text("КОНТРОЛЬНАЯ ОТМЕТКА 15%", color = Color(0xFFFF7777), fontSize = 10.sp, letterSpacing = 0.6.sp)
+                    Text(
+                        if (socValue != null && socValue <= 15.0) "НИЗКИЙ УРОВЕНЬ ЗАРЯДА" else "КОНТРОЛЬНАЯ ОТМЕТКА 15%",
+                        color = if (socValue != null && socValue <= 15.0) Color(0xFFFF5757) else Color(0xFFFF7777),
+                        fontSize = 10.sp,
+                        letterSpacing = 0.6.sp
+                    )
                 }
             }
             Divider(color = Color.White.copy(alpha = 0.08f))
