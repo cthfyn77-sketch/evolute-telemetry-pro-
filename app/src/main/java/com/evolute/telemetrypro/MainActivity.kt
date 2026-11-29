@@ -8,6 +8,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -634,6 +639,14 @@ private fun HomeDashboard(
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     val statusColor = if (vehicleStatus == "В пути") Cyan else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B) else Color(0xFF62D69B)
+    val statusPulse = if (vehicleStatus == "В пути") {
+        rememberInfiniteTransition(label = "vehicle-moving-status").animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 850), repeatMode = RepeatMode.Reverse),
+            label = "vehicle-moving-pulse"
+        ).value
+    } else 1f
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
@@ -645,10 +658,10 @@ private fun HomeDashboard(
                 Text("i-JOY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.2.sp)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Canvas(Modifier.width(14.dp).height(142.dp)) {
+                Canvas(Modifier.width(8.dp).height(142.dp)) {
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            listOf(Color(0xFF35C978), Color(0xFFFFD34D), Color(0xFFE84D4D))
+                            listOf(Color(0xFFE84D4D), Color(0xFFFFD34D), Color(0xFF35C978))
                         ),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
                     )
@@ -682,7 +695,7 @@ private fun HomeDashboard(
                     Text(vehicleStatus, color = statusColor, fontSize = 17.sp)
                     Text(telemetryDetail, color = Muted, fontSize = 11.sp)
                 }
-                Text("●", color = statusColor, fontSize = 18.sp)
+                Text("●", color = statusColor.copy(alpha = statusPulse), fontSize = 18.sp)
             }
         }
     }
