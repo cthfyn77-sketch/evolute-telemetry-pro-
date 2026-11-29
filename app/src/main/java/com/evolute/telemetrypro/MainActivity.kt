@@ -658,7 +658,7 @@ private fun HomeDashboard(
                 Text("i-JOY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.2.sp)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Canvas(Modifier.width(8.dp).height(142.dp)) {
+                Canvas(Modifier.width(12.dp).height(142.dp)) {
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             listOf(Color(0xFFE84D4D), Color(0xFFFFD34D), Color(0xFF35C978))
