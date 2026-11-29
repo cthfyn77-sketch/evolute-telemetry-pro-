@@ -19,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -182,7 +184,6 @@ private fun TelemetryProApp(
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EVACONNECT сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
-    var showAdditional by rememberSaveable { mutableStateOf(true) }
     var showTechnicalSensors by rememberSaveable { mutableStateOf(true) }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
     var count by remember { mutableLongStateOf(0L) }
@@ -387,48 +388,41 @@ private fun TelemetryProApp(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                MetricCard(
-                    "Свежесть получения телеметрии",
-                    if (TelemetryFreshness.isStale(capturedAtMs, clockNowMs)) "Нет новых снимков" else "Снимки сохраняются",
-                    TelemetryFreshness.label(capturedAtMs, clockNowMs)
-                )
-                MetricCard(
-                    "Обновление состояния автомобиля",
-                    TelemetryFreshness.apiStateLabel(snapshot?.updatedAt, clockNowMs),
-                    "Время carStateUpdatedAt из API; отдельно от времени сохранения снимка"
-                )
+                if (tab != "Главная") {
+                    MetricCard(
+                        "Свежесть получения телеметрии",
+                        if (TelemetryFreshness.isStale(capturedAtMs, clockNowMs)) "Нет новых снимков" else "Снимки сохраняются",
+                        TelemetryFreshness.label(capturedAtMs, clockNowMs)
+                    )
+                    MetricCard(
+                        "Обновление состояния автомобиля",
+                        TelemetryFreshness.apiStateLabel(snapshot?.updatedAt, clockNowMs),
+                        "Время carStateUpdatedAt из API; отдельно от времени сохранения снимка"
+                    )
+                }
                 when (tab) {
                     "Главная" -> {
-                        MetricCard("Заряд батареи", snapshot?.let { "${it.soc.toInt()}%" } ?: "—", "Последний локальный снимок")
-                        MetricCard(
-                            "Запас хода",
-                            estimate?.let { "${it.rangeKm.toInt()} км" } ?: "— км",
-                            when (estimate?.source) {
-                                RangeEstimator.Source.MEASURED_1_KM -> "Расчёт по фактическому расходу SOC • среднее последних 8 км"
-                                RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз автомобиля • недостаточно истории"
-                                else -> "Ожидание данных"
-                            }
-                        )
-                        MetricCard("Одометр", snapshot?.let { "${"%.1f".format(it.odometer)} км" } ?: "—", "Штатный показатель автомобиля")
-                        MetricCard(
-                            "Интервалы получения снимков • 24 ч",
-                            "${telemetryGaps.sampleCount} снимков за 24 ч",
-                            TelemetryGapAnalyzer.dashboardDetail(telemetryGaps)
-                        )
-                        TextButton(onClick = { showAdditional = !showAdditional }) {
-                            Text(if (showAdditional) "Скрыть дополнительные показания" else "Показать дополнительные показания")
+                        val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
+                        val vehicleLabel = when {
+                            stale -> "Нет связи"
+                            vehicleState == VehicleMovementState.State.IN_TRANSIT -> "В пути"
+                            else -> "На связи"
                         }
-                        if (showAdditional) {
-                            MetricCard(
-                                "Состояние автомобиля",
-                                if (TelemetryFreshness.isStale(capturedAtMs, clockNowMs)) "Нет свежих данных" else when (vehicleState) {
-                                    VehicleMovementState.State.IN_TRANSIT -> "В пути"
-                                    VehicleMovementState.State.NOT_READY -> "Не готов к движению"
-                                    VehicleMovementState.State.UNKNOWN -> "Нет данных"
-                                },
-                                "Состояние определяется только флагом ready из телеметрии"
-                            )
+                        val rangeDescription = when (estimate?.source) {
+                            RangeEstimator.Source.MEASURED_1_KM -> "По фактическому расходу SOC • среднее последних 8 км"
+                            RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз автомобиля • собираем историю для точного расчёта"
+                            else -> "Ожидание достаточной истории поездок"
                         }
+                        HomeDashboard(
+                            soc = snapshot?.soc,
+                            rangeKm = estimate?.rangeKm,
+                            rangeDescription = rangeDescription,
+                            odometer = snapshot?.odometer,
+                            vehicleStatus = vehicleLabel,
+                            telemetryDetail = TelemetryFreshness.label(capturedAtMs, clockNowMs),
+                            sampleCount = telemetryGaps.sampleCount,
+                            gapDetail = TelemetryGapAnalyzer.dashboardDetail(telemetryGaps)
+                        )
                     }
                     "Батарея" -> {
                         MetricCard("История заряда SOC", "${socSamples.size} измерений", "Только сохранённые онлайн-снимки EVACONNECT; без интерполяции")
@@ -624,6 +618,179 @@ private fun TelemetryProApp(
             }
             Text("Только чтение через evaconnect-mcp • ключ зашифрован Android Keystore • снимки хранятся локально", color = Muted, fontSize = 11.sp)
         }
+    }
+}
+
+@Composable
+private fun HomeDashboard(
+    soc: Double?,
+    rangeKm: Double?,
+    rangeDescription: String,
+    odometer: Double?,
+    vehicleStatus: String,
+    telemetryDetail: String,
+    sampleCount: Int,
+    gapDetail: String
+) {
+    val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
+    val statusColor = if (vehicleStatus == "В пути") Cyan else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B) else Color(0xFF62D69B)
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("ЗАРЯД БАТАРЕИ", color = Muted, fontSize = 11.sp, letterSpacing = 1.4.sp)
+                Text("i-JOY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.2.sp)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Canvas(Modifier.width(14.dp).height(142.dp)) {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Color(0xFF35C978), Color(0xFFFFD34D), Color(0xFFE84D4D))
+                        ),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
+                    )
+                    val markerY = size.height * 0.85f
+                    drawLine(
+                        color = Color(0xFFFF5757),
+                        start = androidx.compose.ui.geometry.Offset(-3f, markerY),
+                        end = androidx.compose.ui.geometry.Offset(size.width + 5f, markerY),
+                        strokeWidth = 2.5f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
+                        Text(socValue?.let { it.toInt().toString() } ?: "—", color = Color.White, fontSize = 52.sp, lineHeight = 56.sp)
+                        Text("%", color = Cyan, fontSize = 23.sp, modifier = Modifier.padding(start = 4.dp, bottom = 7.dp))
+                    }
+                    Text(
+                        socValue?.let { "Текущий уровень заряда" } ?: "Ожидание данных аккумулятора",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(9.dp))
+                    Text("КОНТРОЛЬНАЯ ОТМЕТКА 15%", color = Color(0xFFFF7777), fontSize = 10.sp, letterSpacing = 0.6.sp)
+                }
+            }
+            Divider(color = Color.White.copy(alpha = 0.08f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(vehicleStatus, color = statusColor, fontSize = 17.sp)
+                    Text(telemetryDetail, color = Muted, fontSize = 11.sp)
+                }
+                Text("●", color = statusColor, fontSize = 18.sp)
+            }
+        }
+    }
+
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("EVOLUTE i-JOY", color = Color.White, fontSize = 13.sp)
+                Text("ELECTRIC", color = Cyan, fontSize = 10.sp, letterSpacing = 1.3.sp)
+            }
+            VehicleIllustration(Modifier.fillMaxWidth().height(132.dp))
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DashboardMetric(
+            title = "ЗАПАС ХОДА",
+            value = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${it.toInt()} км" } ?: "— км",
+            detail = rangeDescription,
+            modifier = Modifier.weight(1f)
+        )
+        DashboardMetric(
+            title = "ОДОМЕТР",
+            value = odometer?.takeIf { it.isFinite() }?.let { "${"%.1f".format(it)} км" } ?: "—",
+            detail = "Общий пробег автомобиля",
+            modifier = Modifier.weight(1f)
+        )
+    }
+
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("ТЕЛЕМЕТРИЯ ЗА 24 ЧАСА", color = Cyan, fontSize = 10.sp, letterSpacing = 1.1.sp)
+            Text("$sampleCount измерений", color = Color.White, fontSize = 20.sp)
+            Text(gapDetail, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun DashboardMetric(title: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
+            Text(value, color = Color.White, fontSize = 23.sp)
+            Text(detail, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun VehicleIllustration(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val body = Path().apply {
+            moveTo(w * 0.08f, h * 0.66f)
+            lineTo(w * 0.13f, h * 0.49f)
+            lineTo(w * 0.28f, h * 0.43f)
+            lineTo(w * 0.39f, h * 0.20f)
+            quadraticTo(w * 0.43f, h * 0.13f, w * 0.53f, h * 0.14f)
+            lineTo(w * 0.70f, h * 0.20f)
+            lineTo(w * 0.83f, h * 0.43f)
+            lineTo(w * 0.93f, h * 0.52f)
+            lineTo(w * 0.96f, h * 0.68f)
+            quadraticTo(w * 0.95f, h * 0.77f, w * 0.84f, h * 0.78f)
+            lineTo(w * 0.16f, h * 0.78f)
+            quadraticTo(w * 0.07f, h * 0.77f, w * 0.08f, h * 0.66f)
+            close()
+        }
+        drawPath(body, Color(0xFFF4F7F8))
+        val glass = Path().apply {
+            moveTo(w * 0.32f, h * 0.42f)
+            lineTo(w * 0.42f, h * 0.23f)
+            quadraticTo(w * 0.45f, h * 0.19f, w * 0.52f, h * 0.20f)
+            lineTo(w * 0.65f, h * 0.24f)
+            lineTo(w * 0.75f, h * 0.42f)
+            close()
+        }
+        drawPath(glass, Color(0xFF344A57))
+        drawLine(Color(0xFF9FB0BA), androidx.compose.ui.geometry.Offset(w * 0.54f, h * 0.21f),
+            androidx.compose.ui.geometry.Offset(w * 0.55f, h * 0.43f), 2f)
+        drawRoundRect(Color(0xFF263640), topLeft = androidx.compose.ui.geometry.Offset(w * 0.08f, h * 0.64f),
+            size = androidx.compose.ui.geometry.Size(w * 0.88f, h * 0.11f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f))
+        drawCircle(Color(0xFF111A20), radius = h * 0.15f, center = androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.75f))
+        drawCircle(Color(0xFF111A20), radius = h * 0.15f, center = androidx.compose.ui.geometry.Offset(w * 0.77f, h * 0.75f))
+        drawCircle(Color(0xFFB8C2C8), radius = h * 0.075f, center = androidx.compose.ui.geometry.Offset(w * 0.29f, h * 0.75f))
+        drawCircle(Color(0xFFB8C2C8), radius = h * 0.075f, center = androidx.compose.ui.geometry.Offset(w * 0.77f, h * 0.75f))
+        drawRoundRect(Color(0xFFFFF1C9), topLeft = androidx.compose.ui.geometry.Offset(w * 0.87f, h * 0.52f),
+            size = androidx.compose.ui.geometry.Size(w * 0.055f, h * 0.07f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f))
+        drawRoundRect(Color(0xFFFF6B6B), topLeft = androidx.compose.ui.geometry.Offset(w * 0.09f, h * 0.54f),
+            size = androidx.compose.ui.geometry.Size(w * 0.035f, h * 0.08f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f))
+        drawLine(Color(0xFFB9C4C9), androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.83f),
+            androidx.compose.ui.geometry.Offset(w * 0.93f, h * 0.83f), 1.5f)
     }
 }
 
