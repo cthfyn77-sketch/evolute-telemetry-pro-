@@ -19,6 +19,47 @@ class TripHistoryAnalyzerTest {
         assertEquals(30.0, report.trips.single().estimatedAverageSpeedKmh!!, 0.0001)
     }
 
+    @Test fun calculatesNetSocConsumptionForEachTripIncludingRegeneration() {
+        val trip = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 100.0, 80.0),
+            sample(31_000, 102.0, 79.0),
+            sample(61_000, 104.0, 80.0),
+            sample(91_000, 106.0, 78.0)
+        )).trips.single()
+
+        assertEquals(6.0, trip.distanceKm, 0.0001)
+        assertEquals(6.0, trip.efficiencyDistanceKm, 0.0001)
+        assertEquals(2.0, trip.efficiencySocConsumedPercent, 0.0001)
+        assertEquals(33.3333, trip.socPer100Km!!, 0.001)
+        assertEquals(3, trip.efficiencyIntervalCount)
+    }
+
+    @Test fun excludesUntrustworthySocJumpFromTripEfficiency() {
+        val trip = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 100.0, 80.0),
+            sample(31_000, 101.0, 70.0),
+            sample(61_000, 102.0, 69.0)
+        )).trips.single()
+
+        assertEquals(2.0, trip.distanceKm, 0.0001)
+        assertEquals(1.0, trip.efficiencyDistanceKm, 0.0001)
+        assertEquals(1.0, trip.efficiencySocConsumedPercent, 0.0001)
+        assertEquals(100.0, trip.socPer100Km!!, 0.0001)
+        assertEquals(1, trip.efficiencyIntervalCount)
+        assertEquals(1, trip.efficiencyExcludedIntervalCount)
+    }
+
+    @Test fun regenerativeSocGainDoesNotProduceNegativeConsumptionEstimate() {
+        val trip = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 100.0, 80.0),
+            sample(31_000, 102.0, 81.0)
+        )).trips.single()
+
+        assertEquals(null, trip.socPer100Km)
+        assertEquals(null, trip.kmPerSocPercent)
+        assertEquals(-1.0, trip.efficiencySocConsumedPercent, 0.0001)
+    }
+
     @Test fun estimatedAverageSpeedIsUnavailableWithoutPositiveObservedDuration() {
         val trip = TripHistoryAnalyzer.Trip(
             startedAtMs = 1_000,
