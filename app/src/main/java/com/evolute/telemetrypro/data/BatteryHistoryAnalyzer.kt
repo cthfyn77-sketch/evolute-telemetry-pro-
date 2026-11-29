@@ -71,6 +71,32 @@ internal object BatteryHistoryAnalyzer {
         return Report(metrics, alerts.take(8))
     }
 
+    enum class MetricGroup { TRACTION_BATTERY, AUXILIARY_BATTERY, CLIMATE, OTHER }
+
+    /** Classify by explicit sensor meaning; unknown signals stay separate instead of being guessed as battery data. */
+    fun groupForPath(path: String): MetricGroup {
+        val normalized = path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+        return when {
+            normalized.contains("12vbattery") || normalized.contains("auxiliarybattery") ||
+                normalized.contains("auxiliaryvoltage") || normalized.contains("lowvoltagebattery") ->
+                MetricGroup.AUXILIARY_BATTERY
+            isSocPath(path) || normalized.contains("tractionbattery") ||
+                normalized.contains("packvoltage") || normalized.contains("packcurrent") ||
+                normalized.contains("packtemp") || normalized.contains("batteryvoltage") ||
+                normalized.contains("batterycurrent") || normalized.contains("batterytemp") ||
+                normalized.contains("batteryhealth") || normalized.contains("stateofhealth") ||
+                normalized.contains("soh") -> MetricGroup.TRACTION_BATTERY
+            normalized.contains("cabin") || normalized.contains("interior") ||
+                normalized.contains("salon") || normalized.contains("ambient") ||
+                normalized.contains("outside") || normalized.contains("outdoor") ||
+                normalized.contains("climate") || normalized.contains("hvac") ||
+                normalized.contains("coolant") || normalized.contains("setpoint") ||
+                normalized.contains("targettemp") || normalized.contains("desiredtemp") ->
+                MetricGroup.CLIMATE
+            else -> MetricGroup.OTHER
+        }
+    }
+
     /** Keep high-value battery indicators visible before the UI display limit is applied. */
     private fun metricPriority(path: String): Int {
         val normalized = path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
