@@ -24,7 +24,9 @@ internal object BatteryHistoryAnalyzer {
         val min: Double,
         val max: Double,
         val samples: Int,
-        val points: List<Point>
+        val points: List<Point>,
+        /** Net change from the first trusted reading to the latest reading in this period. */
+        val change: Double
     )
     data class Report(val metrics: List<Metric>, val alerts: List<String>)
 
@@ -66,7 +68,8 @@ internal object BatteryHistoryAnalyzer {
             }
             val trusted = ordered.filterIndexed { i, _ -> i !in rejected }.ifEmpty { ordered }
             Metric(path, trusted.last().value, trusted.minOf { it.value },
-                trusted.maxOf { it.value }, trusted.size, trusted)
+                trusted.maxOf { it.value }, trusted.size, trusted,
+                trusted.last().value - trusted.first().value)
         }.sortedWith(compareBy<Metric>({ metricPriority(it.path) }, { it.path.lowercase(Locale.ROOT) }))
         return Report(metrics, alerts.take(8))
     }
