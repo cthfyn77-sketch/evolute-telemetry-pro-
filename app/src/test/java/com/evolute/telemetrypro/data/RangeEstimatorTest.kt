@@ -201,6 +201,41 @@ class RangeEstimatorTest {
         assertEquals(50.0, result.socPer100Km, 0.001)
     }
 
+
+    @Test fun restoresPendingOdometerResetCandidateWhenHistoryIsReplayedAfterRestart() {
+        // SQLite persists every raw sample, including the first lower reading.
+        // The in-memory estimator is deliberately discarded before confirmation.
+        val persisted = mutableListOf<RangeEstimator.Sample>()
+        val firstProcess = RangeEstimator()
+        (0..8).forEach { km ->
+            val point = sample(100.0 - km * 0.5, 10.0 + km, km)
+            persisted.add(point)
+            firstProcess.add(point)
+        }
+        val resetCandidate = sample(95.8, 0.0, 9)
+        persisted.add(resetCandidate)
+        firstProcess.add(resetCandidate)
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, firstProcess.estimate(95.8, 180.0)?.source)
+
+        // On app restart the estimator replays persisted points, rebuilding
+        // its pending rollback state before the next live sample arrives.
+        val restored = RangeEstimator()
+        persisted.forEach(restored::add)
+        val confirmation = sample(95.3, 1.0, 10)
+        persisted.add(confirmation)
+        restored.add(confirmation)
+        (1..8).forEach { km ->
+            val point = sample(95.3 - km * 0.4, 1.0 + km, 10 + km)
+            persisted.add(point)
+            restored.add(point)
+        }
+
+        val result = restored.estimate(92.1, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(40.0, result.socPer100Km, 0.001)
+        assertEquals(92.1 / 0.4, result.rangeKm, 0.001)
+    }
+
     @Test fun rejectsOdometerRollbackAndOutOfOrderSamples() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 10.0, 1))
