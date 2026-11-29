@@ -142,9 +142,9 @@ class RangeEstimatorTest {
 
         // A 0.19-point increase is within the estimator's noise/regen tolerance.
         // It must not be mistaken for a confirmed charge/reset boundary.
-        estimator.add(sample(96.19, 8.0, 20))
+        estimator.add(sample(96.19, 8.0, 9))
         (1..8).forEach { km ->
-            estimator.add(sample(96.19 - km * 0.4, 8.0 + km, 20 + km))
+            estimator.add(sample(96.19 - km * 0.4, 8.0 + km, 9 + km))
         }
 
         val result = estimator.estimate(92.99, 180.0)!!
