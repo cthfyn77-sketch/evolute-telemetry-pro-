@@ -629,7 +629,7 @@ private fun HomeDashboard(
     odometer: Double?,
     vehicleStatus: String,
     telemetryDetail: String,
-    sampleCount: Int,
+    sampleCount: Number,
     gapDetail: String
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
