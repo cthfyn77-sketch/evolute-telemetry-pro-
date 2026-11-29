@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 5) {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,6 +24,7 @@ class SnapshotDb private constructor(context: Context) :
         )""")
         db.execSQL("CREATE INDEX idx_samples_time ON samples(captured_ms)")
         db.execSQL("CREATE INDEX idx_samples_odo ON samples(odometer)")
+        createSampleRetentionTrigger(db)
         createTripsTable(db)
         createChargingSessionsTable(db)
     }
@@ -39,6 +40,41 @@ class SnapshotDb private constructor(context: Context) :
         }
         if (oldVersion < 4) createChargingSessionsTable(db)
         if (oldVersion < 5) upgradeChargingSessions(db)
+        if (oldVersion < 6) {
+            createSampleRetentionTrigger(db)
+            pruneSampleHistory(db)
+        }
+    }
+
+    /**
+     * Keep only the newest 20,000 telemetry snapshots (about one week at the
+     * normal 30-second polling interval). Derived trip and charging records
+     * live in their own tables and are not removed by this retention rule.
+     */
+    private fun createSampleRetentionTrigger(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TRIGGER IF NOT EXISTS trim_samples_after_insert
+            AFTER INSERT ON samples
+            BEGIN
+                DELETE FROM samples
+                WHERE id NOT IN (
+                    SELECT id FROM samples
+                    ORDER BY captured_ms DESC, id DESC
+                    LIMIT $MAX_SAMPLE_HISTORY
+                );
+            END
+        """.trimIndent())
+    }
+
+    private fun pruneSampleHistory(db: SQLiteDatabase) {
+        db.execSQL("""
+            DELETE FROM samples
+            WHERE id NOT IN (
+                SELECT id FROM samples
+                ORDER BY captured_ms DESC, id DESC
+                LIMIT $MAX_SAMPLE_HISTORY
+            )
+        """.trimIndent())
     }
 
     private fun createChargingSessionsTable(db: SQLiteDatabase) {
@@ -585,7 +621,7 @@ class SnapshotDb private constructor(context: Context) :
 
     // Match RangeEstimator's replay capacity so app restarts restore enough
     // historical samples to rebuild the rolling 1-km consumption window.
-    fun recentSamples(limit: Int = 20_000): List<RangeEstimator.Sample> =
+    fun recentSamples(limit: Int = MAX_SAMPLE_HISTORY): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(
             "SELECT odometer,soc,captured_ms,charging,online FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
@@ -597,6 +633,7 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     companion object {
+        private const val MAX_SAMPLE_HISTORY = 20_000
         @Volatile private var instance: SnapshotDb? = null
 
         /** Close and discard the cached helper so Robolectric tests can isolate on-disk databases. */
