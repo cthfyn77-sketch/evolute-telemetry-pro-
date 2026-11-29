@@ -54,6 +54,7 @@ class RangeEstimator {
 
         val pending = pendingRollback
         if (pending != null) {
+            if (sample.capturedAtMillis <= pending.capturedAtMillis) return
             when {
                 // Consecutive lower readings move the candidate forward until
                 // the restarted odometer begins increasing.
