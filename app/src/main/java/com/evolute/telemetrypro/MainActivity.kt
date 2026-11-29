@@ -192,6 +192,7 @@ private fun TelemetryProApp(
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
+    var socLoading by remember { mutableStateOf(false) }
     var socPeriodDays by rememberSaveable { mutableIntStateOf(1) }
     var selectedSocIndex by remember { mutableIntStateOf(0) }
     var tripReport by remember { mutableStateOf<TripHistoryAnalyzer.Report?>(null) }
@@ -300,6 +301,7 @@ private fun TelemetryProApp(
     LaunchedEffect(session, tab, socPeriodDays, count) {
         if (session && tab == "Батарея") {
             val cutoff = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+            socLoading = true
             try {
                 val previouslySelected = socSamples.getOrNull(selectedSocIndex)
                 val updatedSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
@@ -307,7 +309,11 @@ private fun TelemetryProApp(
                 selectedSocIndex = selectedSocHistoryIndex(updatedSamples, previouslySelected)
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось загрузить график SOC"
+            } finally {
+                socLoading = false
             }
+        } else {
+            socLoading = false
         }
     }
 
@@ -428,7 +434,7 @@ private fun TelemetryProApp(
                                 FilterChip(selected = socPeriodDays == days, onClick = { socPeriodDays = days }, label = { Text(if (days == 1) "24 ч" else "$days д") })
                             }
                         }
-                        SocHistoryChart(samples = socSamples, selectedIndex = selectedSocIndex, onSelect = { selectedSocIndex = it })
+                        SocHistoryChart(samples = socSamples, selectedIndex = selectedSocIndex, loading = socLoading, onSelect = { selectedSocIndex = it })
                         socSamples.getOrNull(selectedSocIndex)?.let { point ->
                             val stamp = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(point.capturedAtMs))
                             MetricCard("Выбранное измерение", "${"%.1f".format(point.soc)}%", "$stamp • одометр ${"%.1f".format(point.odometer)} км • ${if (point.online) "онлайн" else "офлайн"} • READY ${point.ready?.let { if (it) "ON" else "OFF" } ?: "нет данных"} • ${if (point.charging) "кабель/зарядка по флагу" else "флаг зарядки выключен"} • температура ${point.batteryTemp?.let { "${"%.1f".format(it)} °C" } ?: "нет данных"}")
