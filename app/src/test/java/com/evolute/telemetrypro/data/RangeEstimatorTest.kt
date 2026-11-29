@@ -152,6 +152,22 @@ class RangeEstimatorTest {
         assertEquals(40.0, result.socPer100Km, 0.001)
     }
 
+    @Test fun offlineMarkerBreaksShortOutageWithoutDiscardingEarlierValidIntervals() {
+        val estimator = RangeEstimator()
+        (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
+
+        // A brief outage is shorter than the generic 3-minute gap threshold,
+        // but the explicit offline marker must still break continuity.
+        estimator.add(RangeEstimator.Sample(8.0, 96.0, 9 * 60_000L, online = false))
+        estimator.add(sample(96.0, 8.0, 10))
+        (1..7).forEach { km -> estimator.add(sample(96.0 - km * 0.4, 8.0 + km, 10 + km)) }
+
+        val result = estimator.estimate(93.2, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        // Seven post-outage intervals plus the latest valid pre-outage interval.
+        assertEquals(41.25, result.socPer100Km, 0.001)
+    }
+
     @Test fun rejectsOdometerRollbackAndOutOfOrderSamples() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 10.0, 1))
