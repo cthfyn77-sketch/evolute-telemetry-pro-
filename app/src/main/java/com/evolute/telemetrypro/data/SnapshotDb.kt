@@ -198,6 +198,35 @@ class SnapshotDb private constructor(context: Context) :
         writableDatabase.insertOrThrow("samples", null, values)
     }
 
+    /**
+     * Record a single continuity break when a telemetry poll fails. Copy the
+     * last known values as stale context, but do not update charging-session
+     * state or create repeated offline rows for every failed retry.
+     */
+    @Synchronized fun markOfflineIfNeeded(): Boolean {
+        val now = System.currentTimeMillis()
+        val values = readableDatabase.rawQuery(
+            "SELECT api_updated_at,soc,odometer,stock_range,ready,charging,sensors_json,online FROM samples ORDER BY id DESC LIMIT 1",
+            null
+        ).use { c ->
+            if (!c.moveToFirst() || c.getInt(7) != 1) return false
+            ContentValues().apply {
+                put("captured_at", Instant.ofEpochMilli(now).toString())
+                put("captured_ms", now)
+                if (c.isNull(0)) putNull("api_updated_at") else put("api_updated_at", c.getString(0))
+                put("soc", c.getDouble(1))
+                put("odometer", c.getDouble(2))
+                if (c.isNull(3)) putNull("stock_range") else put("stock_range", c.getDouble(3))
+                put("online", 0)
+                put("ready", c.getInt(4))
+                put("charging", c.getInt(5))
+                put("sensors_json", c.getString(6))
+            }
+        }
+        writableDatabase.insertOrThrow("samples", null, values)
+        return true
+    }
+
 
     private fun createChargingIntervalsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS charging_intervals(
