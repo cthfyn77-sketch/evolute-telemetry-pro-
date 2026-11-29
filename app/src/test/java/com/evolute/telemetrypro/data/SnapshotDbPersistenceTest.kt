@@ -26,9 +26,17 @@ class SnapshotDbPersistenceTest {
             assertEquals(3L, db.count())
             assertEquals(3, db.batteryHistory().size)
             val rangeSamples = db.recentSamples()
-            assertEquals(2, rangeSamples.size)
+            assertEquals(3, rangeSamples.size)
             assertEquals(1.0, rangeSamples.first().odometerKm, 0.001)
+            assertEquals(false, rangeSamples[1].online)
             assertEquals(3.0, rangeSamples.last().odometerKm, 0.001)
+
+            // The offline row is a break marker: a short outage must not be
+            // interpolated as if the two online readings were continuous.
+            val estimator = RangeEstimator()
+            rangeSamples.forEach(estimator::add)
+            assertEquals(RangeEstimator.Source.OEM_FALLBACK,
+                estimator.estimate(98.0, 170.0)?.source)
         } finally {
             db.close()
             SnapshotDb.resetForTests()
