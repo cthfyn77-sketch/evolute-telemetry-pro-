@@ -95,6 +95,41 @@ class SnapshotDbPersistenceTest {
     }
 
     @Test
+    fun downsampledSocHistoryKeepsOfflineBoundaryAndRecoveryPoint() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(99.0, 1.0, 180.0, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            db.insert(TelemetrySnapshot(98.8, 1.0, 180.0, false, false, null, emptyMap()))
+            Thread.sleep(2)
+            db.insert(TelemetrySnapshot(98.7, 1.1, 180.0, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            db.insert(TelemetrySnapshot(98.6, 1.2, 180.0, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            db.insert(TelemetrySnapshot(98.5, 1.3, 180.0, true, true, null, emptyMap()))
+
+            // With five rows and a limit of two, ordinary stride sampling
+            // would keep ids 1, 3 and 5, dropping the offline marker at id 2.
+            val points = db.recentSocSamples(sinceMs = 0L, limit = 2)
+            assertEquals(4, points.size)
+            assertEquals(true, points[0].online)
+            assertEquals(false, points[1].online)
+            assertEquals(true, points[2].online)
+            assertEquals(true, points[3].online)
+            assertEquals(false, points[0].gapBefore)
+            assertEquals(true, points[1].gapBefore)
+            assertEquals(true, points[2].gapBefore)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun telemetryHistoryAndRangeEstimatorInputsSurviveDatabaseReopen() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
