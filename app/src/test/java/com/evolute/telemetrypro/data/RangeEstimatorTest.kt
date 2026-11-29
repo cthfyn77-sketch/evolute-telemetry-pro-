@@ -124,6 +124,18 @@ class RangeEstimatorTest {
         assertEquals(242.0, result.rangeKm, 0.001)
     }
 
+    @Test fun pluggedInSamplesBreakIntervalsButKeepEarlierValidConsumption() {
+        val estimator = RangeEstimator()
+        (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
+        estimator.add(sample(96.0, 8.0, 20, charging = true))
+        estimator.add(sample(100.0, 8.0, 21))
+        (1..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, 8.0 + km, 21 + km)) }
+
+        val result = estimator.estimate(97.2, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(41.25, result.socPer100Km, 0.001)
+    }
+
     @Test fun socRiseRestartsCurrentIntervalWithoutDiscardingValidHistory() {
         val estimator = RangeEstimator()
         (0..4).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
