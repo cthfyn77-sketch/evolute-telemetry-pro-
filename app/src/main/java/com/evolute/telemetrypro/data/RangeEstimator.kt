@@ -27,6 +27,10 @@ class RangeEstimator {
 
     private val samples = ArrayList<Sample>()
     private val maxSamples = 20_000
+    // A lower odometer reading is held until the next sample confirms that
+    // the counter really restarted. This prevents one bad reading from
+    // creating a false long-distance interval.
+    private var pendingRollback: Sample? = null
 
     @Synchronized
     fun add(sample: Sample) {
@@ -34,26 +38,65 @@ class RangeEstimator {
         if (sample.socPercent !in 0.0..100.0 || sample.odometerKm < 0.0) return
 
         val last = samples.lastOrNull()
-        if (last != null) {
-            if (sample.capturedAtMillis <= last.capturedAtMillis) return
-            // Offline rows are continuity markers, not measurement points.
-            // Their odometer/SOC values may be stale or discontinuous, and
-            // the first online point after them establishes a fresh baseline.
-            if (sample.online && last.online) {
-                if (sample.odometerKm < last.odometerKm) return
-                val elapsed = sample.capturedAtMillis - last.capturedAtMillis
-                val distance = sample.odometerKm - last.odometerKm
-                // A large distance jump is accepted only after a telemetry outage;
-                // estimate() will restart the unfinished interval at this sample.
-                if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
-                // A large positive SOC jump can be a real charge completed while
-                // the app is closed. Keep it as a reset marker; the estimator
-                // will not count consumption across that rise. Large drops remain
-                // rejected as implausible telemetry.
-                if (sample.socPercent - last.socPercent < -MAX_SOC_DROP_PERCENT) return
+        if (last == null) {
+            append(sample)
+            return
+        }
+        if (sample.capturedAtMillis <= last.capturedAtMillis) return
+
+        // Offline rows are continuity markers, not measurement points. They
+        // also cancel any unconfirmed odometer-reset candidate.
+        if (!sample.online || !last.online) {
+            pendingRollback = null
+            append(sample)
+            return
+        }
+
+        val pending = pendingRollback
+        if (pending != null) {
+            when {
+                // Consecutive lower readings move the candidate forward until
+                // the restarted odometer begins increasing.
+                sample.odometerKm < pending.odometerKm - EPSILON -> {
+                    pendingRollback = sample
+                    return
+                }
+                // Confirm only while the new counter is still below the old
+                // counter and is progressing plausibly from the candidate.
+                sample.odometerKm < last.odometerKm - EPSILON &&
+                    sample.odometerKm >= pending.odometerKm - EPSILON &&
+                    sample.odometerKm - pending.odometerKm <= MAX_SAMPLE_DISTANCE_KM &&
+                    sample.socPercent - pending.socPercent >= -MAX_SOC_DROP_PERCENT -> {
+                    pendingRollback = null
+                    append(pending) // negative distance makes estimate() restart its baseline
+                    append(sample)
+                    return
+                }
+                else -> pendingRollback = null // the first rollback was a transient bad reading
             }
         }
 
+        val currentLast = samples.last()
+        if (sample.odometerKm < currentLast.odometerKm - EPSILON) {
+            pendingRollback = sample
+            return
+        }
+
+        val elapsed = sample.capturedAtMillis - currentLast.capturedAtMillis
+        val distance = sample.odometerKm - currentLast.odometerKm
+        // A large distance jump is accepted only after a telemetry outage;
+        // estimate() will restart the unfinished interval at this sample.
+        if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
+        // A large positive SOC jump can be a real charge completed while
+        // the app is closed. Keep it as a reset marker; the estimator
+        // will not count consumption across that rise. Large drops remain
+        // rejected as implausible telemetry.
+        if (sample.socPercent - currentLast.socPercent < -MAX_SOC_DROP_PERCENT) return
+
+        append(sample)
+    }
+
+    private fun append(sample: Sample) {
         samples.add(sample)
         if (samples.size > maxSamples) samples.removeAt(0)
     }
