@@ -39,22 +39,6 @@ internal fun BatteryHistoryPanel(
                 }
         }
         if (loading) Text("Загружаем историю…", color = BatteryMuted)
-        report?.socConsumption?.let { consumption ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BatteryPanel)
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Расход заряда на движение", color = BatteryAccent, fontSize = 14.sp)
-                    Text("%.2f%% на 100 км".format(consumption.percentPer100Km),
-                        color = Color.White, fontSize = 21.sp)
-                    Text("Учтено: %.2f км и %.2f%% снижения SOC".format(
-                        consumption.distanceKm, consumption.consumedPercent
-                    ), color = BatteryMuted, fontSize = 11.sp)
-                }
-            }
-        }
         val metrics = report?.metrics.orEmpty()
         if (metrics.isEmpty() && !loading) {
             Text("Пока недостаточно сохранённых числовых показаний батареи для графиков.", color = BatteryMuted)
