@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
                     val estimator = RangeEstimator()
                     val rangeSamples = db.recentSamples()
                     rangeSamples.forEach(estimator::add)
-                    val rangeSoc = if (latest?.online == true) latest.soc else rangeSamples.lastOrNull()?.socPercent
+                    val rangeSoc = if (latest?.online == true) latest.soc else rangeSamples.lastOrNull { it.online }?.socPercent
                     val rangeFallback = latest?.takeIf { it.online }?.stockRange
                     val rangeEstimate = rangeSoc?.let { estimator.estimate(it, rangeFallback) }
                     val nowMs = System.currentTimeMillis()
