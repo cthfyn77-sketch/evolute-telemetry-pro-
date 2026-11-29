@@ -646,12 +646,22 @@ private fun HomeDashboard(
     gapDetail: String
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
-    val statusColor = if (vehicleStatus == "В пути") Cyan else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B) else Color(0xFF62D69B)
-    val animatedSocValue = animateFloatAsState(
-        targetValue = socValue?.toFloat() ?: 0f,
+    val rangeValue = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }
+    val socProgress = socValue?.div(100.0)?.toFloat() ?: 0f
+    val rangeProgress = rangeValue?.div(120.0)?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f
+    val animatedSocProgress = animateFloatAsState(
+        targetValue = socProgress,
         animationSpec = tween(durationMillis = 650),
-        label = "dashboard-soc-position"
+        label = "dashboard-soc-progress"
     ).value
+    val animatedRangeProgress = animateFloatAsState(
+        targetValue = rangeProgress,
+        animationSpec = tween(durationMillis = 650),
+        label = "dashboard-range-progress"
+    ).value
+    val statusColor = if (vehicleStatus == "В пути") Cyan
+        else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B)
+        else Color(0xFF62D69B)
     val statusPulse = if (vehicleStatus == "В пути") {
         rememberInfiniteTransition(label = "vehicle-moving-status").animateFloat(
             initialValue = 0.35f,
@@ -660,120 +670,132 @@ private fun HomeDashboard(
             label = "vehicle-moving-pulse"
         ).value
     } else 1f
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Panel)
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ЗАРЯД БАТАРЕИ", color = Muted, fontSize = 11.sp, letterSpacing = 1.4.sp)
-                Text("i-JOY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.2.sp)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Canvas(Modifier.width(12.dp).height(142.dp)) {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            listOf(Color(0xFFE84D4D), Color(0xFFFFD34D), Color(0xFF35C978))
-                        ),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
-                    )
-                    val warningY = size.height * 0.85f
-                    drawLine(
-                        color = Color(0xFFFF5757),
-                        start = androidx.compose.ui.geometry.Offset(-3f, warningY),
-                        end = androidx.compose.ui.geometry.Offset(size.width + 5f, warningY),
-                        strokeWidth = 2.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
-                    )
-                    socValue?.let { currentSoc ->
-                        val currentY = (size.height * (1f - animatedSocValue / 100f))
-                            .coerceIn(2f, size.height - 2f)
-                        drawLine(
-                            color = Color.White,
-                            start = androidx.compose.ui.geometry.Offset(-2f, currentY),
-                            end = androidx.compose.ui.geometry.Offset(size.width + 3f, currentY),
-                            strokeWidth = 4f,
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round
-                        )
-                    }
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.Bottom) {
-                        Text(socValue?.let { value -> if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value) } ?: "—", color = if (socValue != null && socValue <= 15.0) Color(0xFFFF5757) else Color.White, fontSize = 52.sp, lineHeight = 56.sp)
-                        Text("%", color = Cyan, fontSize = 23.sp, modifier = Modifier.padding(start = 4.dp, bottom = 7.dp))
-                    }
-                    Text(
-                        socValue?.let {
-                            if (vehicleStatus == "Нет связи") "Последний полученный уровень заряда"
-                            else "Текущий уровень заряда"
-                        } ?: "Ожидание данных аккумулятора",
-                        color = Muted,
-                        fontSize = 12.sp
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    Text(
-                        if (socValue != null && socValue <= 15.0) "НИЗКИЙ УРОВЕНЬ ЗАРЯДА" else "КОНТРОЛЬНАЯ ОТМЕТКА 15%",
-                        color = if (socValue != null && socValue <= 15.0) Color(0xFFFF5757) else Color(0xFFFF7777),
-                        fontSize = 10.sp,
-                        letterSpacing = 0.6.sp
-                    )
-                }
-            }
-            Divider(color = Color.White.copy(alpha = 0.08f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(vehicleStatus, color = statusColor, fontSize = 17.sp)
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+            Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+        }
+        VehicleIllustration(
+            Modifier.fillMaxWidth().height(174.dp),
+            moving = vehicleStatus == "В пути"
+        )
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardRangeTile(
+                title = "ЗАРЯД БАТАРЕИ",
+                value = socValue?.let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "${"%.1f".format(it)}%" } ?: "—",
+                detail = if (socValue == null) "Ожидание данных" else if (vehicleStatus == "Нет связи") "Последнее значение" else "Текущий заряд",
+                progress = animatedSocProgress,
+                modifier = Modifier.weight(1f),
+                aboveMaximum = false
+            )
+            DashboardRangeTile(
+                title = "ЗАПАС ХОДА",
+                value = rangeValue?.let { "${it.toInt()} км" } ?: "— км",
+                detail = if (rangeValue == null) "Ожидание расчёта" else rangeDescription,
+                progress = animatedRangeProgress,
+                modifier = Modifier.weight(1f),
+                aboveMaximum = rangeValue != null && rangeValue > 120.0
+            )
+        }
+
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Panel)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(vehicleStatus, color = statusColor, fontSize = 16.sp)
                     Text(telemetryDetail, color = Muted, fontSize = 11.sp)
                 }
                 Text("●", color = statusColor.copy(alpha = statusPulse), fontSize = 18.sp)
             }
         }
-    }
 
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Panel)
-    ) {
-        Column(Modifier.padding(top = 14.dp, start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("EVOLUTE i-JOY", color = Color.White, fontSize = 13.sp)
-                    Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.7.sp)
-                }
-                Text("ELECTRIC", color = Cyan, fontSize = 10.sp, letterSpacing = 1.3.sp)
-            }
-            VehicleIllustration(Modifier.fillMaxWidth().height(150.dp), moving = vehicleStatus == "В пути")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardMetric(
+                title = "ОДОМЕТР",
+                value = odometer?.takeIf { it.isFinite() }?.let { "${"%.1f".format(it)} км" } ?: "—",
+                detail = if (vehicleStatus == "Нет связи") "Последнее полученное значение" else "Общий пробег автомобиля",
+                modifier = Modifier.weight(1f)
+            )
+            DashboardMetric(
+                title = "ТЕЛЕМЕТРИЯ ЗА 24 ЧАСА",
+                value = "$sampleCount измерений",
+                detail = gapDetail,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
+}
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DashboardMetric(
-            title = "ЗАПАС ХОДА",
-            value = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${it.toInt()} км" } ?: "— км",
-            detail = if (vehicleStatus == "Нет связи") "Последняя оценка • $rangeDescription" else rangeDescription,
-            modifier = Modifier.weight(1f)
-        )
-        DashboardMetric(
-            title = "ОДОМЕТР",
-            value = odometer?.takeIf { it.isFinite() }?.let { "${"%.1f".format(it)} км" } ?: "—",
-            detail = if (vehicleStatus == "Нет связи") "Последнее полученное значение одометра" else "Общий пробег автомобиля",
-            modifier = Modifier.weight(1f)
-        )
-    }
-
+@Composable
+private fun DashboardRangeTile(
+    title: String,
+    value: String,
+    detail: String,
+    progress: Float,
+    modifier: Modifier = Modifier,
+    aboveMaximum: Boolean
+) {
     Card(
-        Modifier.fillMaxWidth(),
+        modifier,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("ТЕЛЕМЕТРИЯ ЗА 24 ЧАСА", color = Cyan, fontSize = 10.sp, letterSpacing = 1.1.sp)
-            Text("$sampleCount измерений", color = Color.White, fontSize = 20.sp)
-            Text(gapDetail, color = Muted, fontSize = 11.sp)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.65.sp, maxLines = 1)
+            Text(value, color = Color.White, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
+            Canvas(Modifier.fillMaxWidth().height(5.dp)) {
+                val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                drawRoundRect(
+                    color = Color(0xFF35434B),
+                    cornerRadius = radius
+                )
+                val fraction = progress.coerceIn(0f, 1f)
+                if (fraction > 0f) {
+                    val fillWidth = size.width * fraction
+                    val fillBrush = if (aboveMaximum) {
+                        Brush.horizontalGradient(
+                            colors = listOf(Color(0xFF35C978), Color(0xFF35C978)),
+                            startX = 0f,
+                            endX = size.width
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFFE84D4D),
+                                Color(0xFFFFA33D),
+                                Color(0xFFFFD34D),
+                                Color(0xFF9BD64B),
+                                Color(0xFF35C978)
+                            ),
+                            startX = 0f,
+                            endX = size.width
+                        )
+                    }
+                    drawRoundRect(
+                        brush = fillBrush,
+                        size = androidx.compose.ui.geometry.Size(fillWidth, size.height),
+                        cornerRadius = radius
+                    )
+                }
+            }
+            Text(
+                detail,
+                color = Muted,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                maxLines = 2
+            )
         }
     }
 }
