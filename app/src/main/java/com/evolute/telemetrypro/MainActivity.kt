@@ -708,12 +708,16 @@ private fun HomeDashboard(
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
-        Column(Modifier.padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("EVOLUTE i-JOY", color = Color.White, fontSize = 13.sp)
+        Column(Modifier.padding(top = 14.dp, start = 16.dp, end = 16.dp, bottom = 10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("EVOLUTE i-JOY", color = Color.White, fontSize = 13.sp)
+                    Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                }
                 Text("ELECTRIC", color = Cyan, fontSize = 10.sp, letterSpacing = 1.3.sp)
             }
-            VehicleIllustration(Modifier.fillMaxWidth().height(132.dp))
+            VehicleIllustration(Modifier.fillMaxWidth().height(150.dp))
         }
     }
 
@@ -752,10 +756,11 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 122.dp).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
             Text(value, color = Color.White, fontSize = 23.sp)
-            Text(detail, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+            Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
     }
 }
