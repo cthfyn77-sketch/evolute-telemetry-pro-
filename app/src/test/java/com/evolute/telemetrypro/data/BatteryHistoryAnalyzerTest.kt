@@ -42,6 +42,7 @@ class BatteryHistoryAnalyzerTest {
         val metric = report.metrics.single { it.path == "batteryVoltage" }
         assertEquals(2, metric.samples)
         assertEquals(351.0, metric.max, 0.001)
+        assertEquals(1.0, metric.change, 0.001)
         assertTrue(report.alerts.any { it.contains("одиночный скачок") })
     }
 
@@ -66,6 +67,13 @@ class BatteryHistoryAnalyzerTest {
         ))
         assertEquals(1, report.metrics.count { it.path.equals("soc", true) })
         assertEquals(2, report.metrics.single { it.path == "soc" }.samples)
+    }
+
+    @Test fun reportsZeroNetChangeForSingleTrustedMeasurement() {
+        val report = BatteryHistoryAnalyzer.analyze(listOf(
+            row(0, """{"batteryVoltage":350}""")
+        ))
+        assertEquals(0.0, report.metrics.single { it.path == "batteryVoltage" }.change, 0.001)
     }
 
     @Test fun ignoresMalformedTimestampsAndInvalidSoc() {
