@@ -45,7 +45,7 @@ class RangeEstimator {
             // the app was closed. Keep it as a reset marker; the estimator
             // will not count consumption across that rise. Large drops remain
             // rejected as implausible telemetry.
-            if (sample.socPercent - last.socPercent < -MAX_SOC_CHANGE_PERCENT) return
+            if (sample.socPercent - last.socPercent < -MAX_SOC_DROP_PERCENT) return
         }
 
         samples.add(sample)
@@ -168,6 +168,6 @@ class RangeEstimator {
         const val SOC_RISE_RESET_PERCENT = 0.2
         const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
         const val MAX_SAMPLE_DISTANCE_KM = 5.0
-        const val MAX_SOC_CHANGE_PERCENT = 20.0
+        const val MAX_SOC_DROP_PERCENT = 20.0
     }
 }
