@@ -32,5 +32,6 @@ data class TripSample(
     val charging: Boolean,
     val lat: Double?,
     val lon: Double?,
+    /** False for persisted continuity markers copied from stale telemetry. */
     val online: Boolean = true
 )
