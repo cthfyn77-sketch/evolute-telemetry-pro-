@@ -499,7 +499,7 @@ private fun TelemetryProApp(
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • снижение ${"%.1f".format(trip.socUsedPercent)} п.п. • $tripEfficiency"
+                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • изменение ${if (trip.endSocPercent - trip.startSocPercent >= 0.0) "+" else ""}${"%.1f".format(trip.endSocPercent - trip.startSocPercent)} п.п. • $tripEfficiency"
                             )
                             val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
                                 it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs
