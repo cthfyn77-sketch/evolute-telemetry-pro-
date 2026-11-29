@@ -92,7 +92,7 @@ class RangeEstimatorTest {
         assertEquals(80.0, result.socPer100Km, 0.001)
     }
 
-    @Test fun doesNotReusePreGapIntervalsUntilEightNewIntervalsExist() {
+    @Test fun doesNotEstimateFromFewerThanEightValidIntervalsAcrossTelemetryGap() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
         estimator.add(sample(99.5, 1.0, 1))
