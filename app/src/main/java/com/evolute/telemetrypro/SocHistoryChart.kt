@@ -3,6 +3,7 @@ package com.evolute.telemetrypro
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -62,17 +63,36 @@ internal fun SocHistoryChart(
         )
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Canvas(
-                Modifier.weight(1f).fillMaxWidth().pointerInput(samples) {
-                    fun indexAt(xPosition: Float): Int = samples.indices.minByOrNull { index ->
-                        val pointX = if (samples.size == 1) 0f
-                            else (samples[index].capturedAtMs - firstTime).toFloat() / span * size.width
-                        abs(pointX - xPosition)
-                    } ?: 0
-                    detectDragGestures(
-                        onDragStart = { onSelect(indexAt(it.x)) },
-                        onDrag = { change, _ -> onSelect(indexAt(change.position.x)); change.consume() }
-                    )
-                }
+                Modifier.weight(1f).fillMaxWidth()
+                    .pointerInput(samples) {
+                        fun indexAt(xPosition: Float): Int {
+                            val left = 2f
+                            val right = (size.width - 3f).coerceAtLeast(left)
+                            val boundedX = xPosition.coerceIn(left, right)
+                            return samples.indices.minByOrNull { index ->
+                                val pointX = if (samples.size == 1) left else
+                                    left + (samples[index].capturedAtMs - firstTime).toFloat() / span * (right - left)
+                                abs(pointX - boundedX)
+                            } ?: 0
+                        }
+                        detectTapGestures { onSelect(indexAt(it.x)) }
+                    }
+                    .pointerInput(samples) {
+                        fun indexAt(xPosition: Float): Int {
+                            val left = 2f
+                            val right = (size.width - 3f).coerceAtLeast(left)
+                            val boundedX = xPosition.coerceIn(left, right)
+                            return samples.indices.minByOrNull { index ->
+                                val pointX = if (samples.size == 1) left else
+                                    left + (samples[index].capturedAtMs - firstTime).toFloat() / span * (right - left)
+                                abs(pointX - boundedX)
+                            } ?: 0
+                        }
+                        detectDragGestures(
+                            onDragStart = { onSelect(indexAt(it.x)) },
+                            onDrag = { change, _ -> onSelect(indexAt(change.position.x)); change.consume() }
+                        )
+                    }
             ) {
                 val left = 2f
                 val right = size.width - 3f
