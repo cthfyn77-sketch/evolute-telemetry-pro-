@@ -671,14 +671,24 @@ private fun HomeDashboard(
                         ),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
                     )
-                    val markerY = size.height * 0.85f
+                    val warningY = size.height * 0.85f
                     drawLine(
                         color = Color(0xFFFF5757),
-                        start = androidx.compose.ui.geometry.Offset(-3f, markerY),
-                        end = androidx.compose.ui.geometry.Offset(size.width + 5f, markerY),
+                        start = androidx.compose.ui.geometry.Offset(-3f, warningY),
+                        end = androidx.compose.ui.geometry.Offset(size.width + 5f, warningY),
                         strokeWidth = 2.5f,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
                     )
+                    socValue?.let { currentSoc ->
+                        val currentY = size.height * (1f - currentSoc.toFloat() / 100f)
+                        drawLine(
+                            color = Color.White,
+                            start = androidx.compose.ui.geometry.Offset(-2f, currentY),
+                            end = androidx.compose.ui.geometry.Offset(size.width + 3f, currentY),
+                            strokeWidth = 4f,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                        )
+                    }
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
