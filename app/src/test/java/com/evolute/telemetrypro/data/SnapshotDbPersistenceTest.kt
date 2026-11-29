@@ -262,6 +262,8 @@ class SnapshotDbPersistenceTest {
             assertTrue(points.zipWithNext().all { (a, b) ->
                 b.capturedAtMs > a.capturedAtMs && b.soc < a.soc
             })
+            assertTrue("Regular one-second samples must not become artificial gaps when downsampled",
+                points.none { it.gapBefore })
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
