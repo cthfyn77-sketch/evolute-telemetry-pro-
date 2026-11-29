@@ -486,9 +486,9 @@ class SnapshotDb private constructor(context: Context) :
         return db.rawQuery(
             """SELECT s.captured_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
                       (SELECT p.captured_ms FROM samples p
-                       WHERE p.id < s.id ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
+                       WHERE p.id < s.id AND p.captured_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
                       (SELECT p.online FROM samples p
-                       WHERE p.id < s.id ORDER BY p.id DESC LIMIT 1) AS previous_sample_online
+                       WHERE p.id < s.id AND p.captured_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_online
                FROM samples s
                WHERE s.captured_ms >= ?
                  AND (s.id % ? = 0
@@ -501,8 +501,8 @@ class SnapshotDb private constructor(context: Context) :
                             AND p.online = 0
                       ))
                ORDER BY s.captured_ms ASC""",
-            arrayOf(sinceMs.toString(), stride.toString(), sinceMs.toString(),
-                sinceMs.toString())
+            arrayOf(sinceMs.toString(), sinceMs.toString(), sinceMs.toString(), stride.toString(),
+                sinceMs.toString(), sinceMs.toString())
         ).use { c ->
             val result = ArrayList<SocSample>()
             while (c.moveToNext()) {
