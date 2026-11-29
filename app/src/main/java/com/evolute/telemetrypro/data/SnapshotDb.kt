@@ -55,6 +55,7 @@ class SnapshotDb private constructor(context: Context) :
         db.execSQL("""
             CREATE TRIGGER IF NOT EXISTS trim_samples_after_insert
             AFTER INSERT ON samples
+            WHEN NEW.id > $MAX_SAMPLE_HISTORY
             BEGIN
                 DELETE FROM samples
                 WHERE id NOT IN (
