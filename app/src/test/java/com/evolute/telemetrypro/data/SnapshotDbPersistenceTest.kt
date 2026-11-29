@@ -11,7 +11,7 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SnapshotDbPersistenceTest {
     @Test
-    fun offlineSnapshotsRemainInHistoryButAreExcludedFromRangeInputs() {
+    fun offlineSnapshotsRemainInHistoryAndBreakRangeContinuity() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
