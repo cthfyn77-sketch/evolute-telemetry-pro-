@@ -687,7 +687,8 @@ private fun HomeDashboard(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
                     )
                     socValue?.let { currentSoc ->
-                        val currentY = size.height * (1f - animatedSocValue / 100f)
+                        val currentY = (size.height * (1f - animatedSocValue / 100f))
+                            .coerceIn(2f, size.height - 2f)
                         drawLine(
                             color = Color.White,
                             start = androidx.compose.ui.geometry.Offset(-2f, currentY),
