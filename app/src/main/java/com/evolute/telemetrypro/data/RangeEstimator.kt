@@ -4,15 +4,16 @@ import kotlin.math.abs
 
 /**
  * Estimates driving range from measured SOC consumption at whole-kilometre
- * odometer checkpoints. The latest eight valid 1-km intervals form the
- * rolling consumption window; OEM range is used until that window is ready.
+ * odometer checkpoints. Up to the latest twenty valid 1-km intervals form the
+ * rolling consumption window. No OEM range is returned while data is insufficient.
  */
 class RangeEstimator {
     data class Sample(
         val odometerKm: Double,
         val socPercent: Double,
         val capturedAtMillis: Long,
-        val charging: Boolean = false
+        val charging: Boolean = false,
+        val online: Boolean = true
     )
 
     data class Estimate(
@@ -22,10 +23,14 @@ class RangeEstimator {
         val source: Source
     )
 
-    enum class Source { MEASURED_1_KM, OEM_FALLBACK }
+    enum class Source { MEASURED_1_KM }
 
     private val samples = ArrayList<Sample>()
     private val maxSamples = 20_000
+    // A lower odometer reading is held until the next sample confirms that
+    // the counter really restarted. This prevents one bad reading from
+    // creating a false long-distance interval.
+    private var pendingRollback: Sample? = null
 
     @Synchronized
     fun add(sample: Sample) {
@@ -33,17 +38,66 @@ class RangeEstimator {
         if (sample.socPercent !in 0.0..100.0 || sample.odometerKm < 0.0) return
 
         val last = samples.lastOrNull()
-        if (last != null) {
-            if (sample.capturedAtMillis <= last.capturedAtMillis) return
-            if (sample.odometerKm < last.odometerKm) return
-            val elapsed = sample.capturedAtMillis - last.capturedAtMillis
-            val distance = sample.odometerKm - last.odometerKm
-            // A large distance jump is accepted only after a telemetry outage;
-            // estimate() will restart the unfinished interval at this sample.
-            if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
-            if (abs(sample.socPercent - last.socPercent) > MAX_SOC_CHANGE_PERCENT) return
+        if (last == null) {
+            append(sample)
+            return
+        }
+        if (sample.capturedAtMillis <= last.capturedAtMillis) return
+
+        // Offline rows are continuity markers, not measurement points. They
+        // also cancel any unconfirmed odometer-reset candidate.
+        if (!sample.online || !last.online) {
+            pendingRollback = null
+            append(sample)
+            return
         }
 
+        val pending = pendingRollback
+        if (pending != null) {
+            if (sample.capturedAtMillis <= pending.capturedAtMillis) return
+            when {
+                // Consecutive lower readings move the candidate forward until
+                // the restarted odometer begins increasing.
+                sample.odometerKm < pending.odometerKm - EPSILON -> {
+                    pendingRollback = sample
+                    return
+                }
+                // Confirm only while the new counter is still below the old
+                // counter and is progressing plausibly from the candidate.
+                sample.odometerKm < last.odometerKm - EPSILON &&
+                    sample.odometerKm >= pending.odometerKm - EPSILON &&
+                    sample.odometerKm - pending.odometerKm <= MAX_SAMPLE_DISTANCE_KM &&
+                    sample.socPercent - pending.socPercent >= -MAX_SOC_DROP_PERCENT -> {
+                    pendingRollback = null
+                    append(pending) // negative distance makes estimate() restart its baseline
+                    append(sample)
+                    return
+                }
+                else -> pendingRollback = null // the first rollback was a transient bad reading
+            }
+        }
+
+        val currentLast = samples.last()
+        if (sample.odometerKm < currentLast.odometerKm - EPSILON) {
+            pendingRollback = sample
+            return
+        }
+
+        val elapsed = sample.capturedAtMillis - currentLast.capturedAtMillis
+        val distance = sample.odometerKm - currentLast.odometerKm
+        // A large distance jump is accepted only after a telemetry outage;
+        // estimate() will restart the unfinished interval at this sample.
+        if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= TELEMETRY_GAP_MILLIS) return
+        // A large positive SOC jump can be a real charge completed while
+        // the app is closed. Keep it as a reset marker; the estimator
+        // will not count consumption across that rise. Large drops remain
+        // rejected as implausible telemetry.
+        if (sample.socPercent - currentLast.socPercent < -MAX_SOC_DROP_PERCENT) return
+
+        append(sample)
+    }
+
+    private fun append(sample: Sample) {
         samples.add(sample)
         if (samples.size > maxSamples) samples.removeAt(0)
     }
@@ -52,21 +106,41 @@ class RangeEstimator {
     fun estimate(remainingSocPercent: Double, oemRangeKm: Double?): Estimate? {
         if (!remainingSocPercent.isFinite() || remainingSocPercent !in 0.0..100.0) return null
 
-        // A charging sample closes the previous discharge history. Only
-        // samples collected after the latest charging marker are considered.
-        val lastCharge = samples.indexOfLast { it.charging }
-        val segment = samples.drop(lastCharge + 1)
-        if (segment.size < 2) return oemFallback(oemRangeKm)
+        // Keep the rolling window of valid 1-km discharge intervals across
+        // app launches and charging sessions. Charging samples split the
+        // timeline: no interval may cross a plugged-in sample, but valid
+        // intervals recorded before charging remain useful historical data.
+        if (samples.size < 2) return null
 
-        var baselineDistance = segment.first().odometerKm
-        var baselineSoc = segment.first().socPercent
+        var baselineDistance = samples.first().odometerKm
+        var baselineSoc = samples.first().socPercent
         var nextCheckpoint = baselineDistance + STEP_KM
         val validIntervals = mutableListOf<Double>()
 
-        for (index in 1 until segment.size) {
-            val previous = segment[index - 1]
-            val current = segment[index]
+        for (index in 1 until samples.size) {
+            val previous = samples[index - 1]
+            val current = samples[index]
             val distance = current.odometerKm - previous.odometerKm
+
+            // Offline snapshots are explicit continuity break markers. Do not
+            // bridge even a short API outage by interpolating between the
+            // surrounding online samples.
+            if (!previous.online || !current.online) {
+                baselineDistance = current.odometerKm
+                baselineSoc = current.socPercent
+                nextCheckpoint = baselineDistance + STEP_KM
+                continue
+            }
+
+            // Never infer consumption across a charging session. Restart the
+            // unfinished interval after unplugging, but retain completed
+            // valid intervals from before the charge.
+            if (previous.charging || current.charging) {
+                baselineDistance = current.odometerKm
+                baselineSoc = current.socPercent
+                nextCheckpoint = baselineDistance + STEP_KM
+                continue
+            }
 
             // Do not infer consumption or distance across a telemetry outage.
             // Keep the last valid rolling window, but restart the unfinished
@@ -78,10 +152,10 @@ class RangeEstimator {
                 continue
             }
 
-            // A SOC rise indicates charging/regeneration or a sensor reset.
-            // Do not mix it with discharge consumption.
+            // A SOC rise indicates regeneration or a sensor reset. Discard
+            // only the unfinished interval; previously measured consumption
+            // remains part of the rolling historical window.
             if (current.socPercent - previous.socPercent >= SOC_RISE_RESET_PERCENT) {
-                validIntervals.clear()
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -89,13 +163,16 @@ class RangeEstimator {
             }
 
             if (distance < -EPSILON) {
-                validIntervals.clear()
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
                 continue
             }
-            if (distance <= EPSILON) continue
+            if (distance <= EPSILON) {
+                // Exclude SOC loss while parked from driving consumption.
+                baselineSoc = current.socPercent
+                continue
+            }
 
             while (nextCheckpoint <= current.odometerKm + EPSILON) {
                 if (nextCheckpoint > previous.odometerKm + EPSILON) {
@@ -106,11 +183,12 @@ class RangeEstimator {
 
                     // Invalid intervals are discarded; they are never joined
                     // with a later interval to manufacture a longer sample.
-                    if (consumed > EPSILON && consumed.isFinite() &&
+                    if (consumed >= -EPSILON && consumed.isFinite() &&
                         baselineSoc in 0.0..100.0 && checkpointSoc in 0.0..100.0
                     ) {
-                        validIntervals.add(consumed / STEP_KM)
-                        if (validIntervals.size > MAX_VALID_INTERVALS) {
+                        // An unchanged SOC is a valid zero-consumption kilometre.
+                        validIntervals.add(consumed.coerceAtLeast(0.0) / STEP_KM)
+                        if (validIntervals.size > MAX_WINDOW_INTERVALS) {
                             validIntervals.removeAt(0)
                         }
                     }
@@ -121,40 +199,40 @@ class RangeEstimator {
             }
         }
 
-        if (validIntervals.size < MAX_VALID_INTERVALS) return oemFallback(oemRangeKm)
+        if (validIntervals.size < MIN_VALID_INTERVALS) return null
 
         val averagePerKm = validIntervals.average()
-        if (!averagePerKm.isFinite() || averagePerKm <= EPSILON) return oemFallback(oemRangeKm)
+        if (!averagePerKm.isFinite() || averagePerKm <= EPSILON) return null
 
         val range = remainingSocPercent / averagePerKm
         val consumptionPer100Km = averagePerKm * 100.0
         if (!range.isFinite() || range < 0.0 || !consumptionPer100Km.isFinite()) {
-            return oemFallback(oemRangeKm)
+            return null
         }
 
         return Estimate(
             rangeKm = range,
             socPer100Km = consumptionPer100Km,
-            distanceWindowKm = MAX_VALID_INTERVALS.toDouble(),
+            distanceWindowKm = validIntervals.size * STEP_KM,
             source = Source.MEASURED_1_KM
         )
     }
 
-    private fun oemFallback(oemRangeKm: Double?): Estimate? =
-        oemRangeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let {
-            Estimate(it, Double.NaN, 0.0, Source.OEM_FALLBACK)
-        }
 
     @Synchronized
-    fun clear() = samples.clear()
+    fun clear() {
+        samples.clear()
+        pendingRollback = null
+    }
 
     private companion object {
         const val STEP_KM = 1.0
-        const val MAX_VALID_INTERVALS = 8
+        const val MIN_VALID_INTERVALS = 8
+        const val MAX_WINDOW_INTERVALS = 20
         const val EPSILON = 0.0001
         const val SOC_RISE_RESET_PERCENT = 0.2
         const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
         const val MAX_SAMPLE_DISTANCE_KM = 5.0
-        const val MAX_SOC_CHANGE_PERCENT = 20.0
+        const val MAX_SOC_DROP_PERCENT = 20.0
     }
 }
