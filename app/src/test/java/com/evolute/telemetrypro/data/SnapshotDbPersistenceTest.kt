@@ -11,6 +11,29 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SnapshotDbPersistenceTest {
     @Test
+    fun usesVehicleTimestampOffsetInsteadOfPhoneWallClock() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(
+                soc = 92.0, odometer = 37523.0, stockRange = null,
+                online = true, ready = true,
+                updatedAt = "2026-11-30T09:29:00+03:00",
+                sensors = emptyMap()
+            ))
+
+            val expected = java.time.Instant.parse("2026-11-30T06:29:00Z").toEpochMilli()
+            assertEquals(expected, db.latestCapturedAtMs())
+            assertEquals("2026-11-30T06:29:00Z", db.batteryHistory().single().capturedAt)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun offlineSnapshotsRemainInHistoryButAreExcludedFromRangeInputs() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
@@ -76,13 +99,12 @@ class SnapshotDbPersistenceTest {
                         stockRange = 180.0,
                         online = true,
                         ready = false,
-                        updatedAt = "2026-11-27T12:00:00Z",
+                        updatedAt = "2026-11-27T12:" + km.toString().padStart(2, '0') + ":00Z",
                         sensors = mapOf("12VBatteryVoltage" to (12.0 + km * 0.1).toString())
                     )
                 )
-                // SnapshotDb timestamps rows with the wall clock. Keep each
-                // synthetic sample distinct so RangeEstimator can replay them
-                // in strictly increasing capture-time order.
+                // Telemetry timestamps advance with each synthetic kilometre,
+                // so RangeEstimator replays samples in event-time order.
                 Thread.sleep(2)
             }
 
