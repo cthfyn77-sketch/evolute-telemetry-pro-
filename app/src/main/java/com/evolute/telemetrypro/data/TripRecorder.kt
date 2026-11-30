@@ -44,7 +44,8 @@ class TripRecorder {
                 confirmedGpsDisplacement(history, current, gpsBaseline.lat, gpsBaseline.lon)
             val start = if (odometerMoved) odometerBaseline else if (gpsMoved) gpsBaseline else null
             if (start != null) {
-                db.startTrip(start.capturedAtMs, start.odometerKm, start.soc, start.lat, start.lon)
+                db.startTrip(start.capturedAtMs, start.odometerKm, start.soc, start.lat, start.lon,
+                    TelemetryTimestamp.parse(telemetry.updatedAt)?.zoneId ?: "UTC")
             }
             return
         }
