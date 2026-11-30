@@ -185,7 +185,7 @@ class RangeEstimatorTest {
         val result = estimator.estimate(76.8, null, sessionStartedAtMillis = 0L)!!
         val expectedAverage = (7.0 * 0.5 - 0.3) / 8.0
         assertEquals(expectedAverage * 100.0, result.socPer100Km, 0.001)
-        assertEquals(76.2 / expectedAverage, result.rangeKm, 0.001)
+        assertEquals(76.8 / expectedAverage, result.rangeKm, 0.001)
     }
 
     @Test
