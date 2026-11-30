@@ -128,3 +128,50 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
     payload["access_token"] = store.access_token or ""
     payload["refresh_token"] = store.refresh_token or ""
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+def fetch_trip_history(access_token: str, refresh_token: str) -> str:
+    """Read-only one-shot diagnostics for EVACONNECT server trip history."""
+    store = TokenStore(path=None)
+    store.access_token = access_token or None
+    store.refresh_token = refresh_token or None
+    payload = {"ok": False}
+    try:
+        with EvoluteClient(token_store=store) as client:
+            car_id = client.default_car_id()
+            filters = client.list_trip_filters()
+            page = client.list_trips(car_id, limit=5, offset=0)
+            rows = list(getattr(page, "rows", None) or [])
+            def model_data(item):
+                return dict(vars(item)) if hasattr(item, "__dict__") else item
+            detail = None
+            detail_error = None
+            if rows:
+                first = rows[0]
+                raw = model_data(first)
+                travel_id = raw.get("travelId", raw.get("travel_id"))
+                start_time = raw.get("segment_start_time", raw.get("segmentStartTime"))
+                if travel_id is not None and start_time is not None:
+                    try:
+                        detail = model_data(client.get_trip(car_id, int(travel_id), int(start_time)))
+                    except Exception as exc:
+                        detail_error = _error_payload(exc).get("error")
+                else:
+                    detail_error = "В первой записи нет travelId или segmentStartTime"
+            payload = {
+                "ok": True,
+                "filters": [model_data(item) for item in filters],
+                "page": {
+                    "total": getattr(page, "total", None),
+                    "offset": getattr(page, "offset", None),
+                    "limit": getattr(page, "limit", None),
+                    "rows": [model_data(item) for item in rows],
+                },
+                "first_trip_details": detail,
+                "details_error": detail_error,
+            }
+    except Exception as exc:
+        payload = _error_payload(exc)
+    payload["access_token"] = store.access_token or ""
+    payload["refresh_token"] = store.refresh_token or ""
+    return json.dumps(_redact_api_value(payload), ensure_ascii=False, separators=(",", ":"), default=str)
+
