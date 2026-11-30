@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        RangeEstimator.beginSession()
         // Returning to the foreground resets Android's dataSync FGS quota.
         // Restart collection if Android stopped it after the background limit.
         val hasSession = runCatching { tokenStore.get() != null }.getOrDefault(false)
@@ -430,8 +431,11 @@ private fun TelemetryProApp(
                             else -> "На связи"
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по SOC • окно последних до 20 км"
-                            else -> "Ожидание достаточной истории поездок"
+                            RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по SOC • последние 8 км"
+                            RangeEstimator.Source.RECOVERED_GAP -> "Расчёт восстановлен после обрыва связи"
+                            RangeEstimator.Source.DEFAULT_3_5_KM_PER_PERCENT -> "Базовая оценка • 3,5 км на 1% SOC"
+                            RangeEstimator.Source.LAST_VALID -> "Последний достоверный прогноз"
+                            null -> "Ожидание собственного расчёта"
                         }
                         HomeDashboard(
                             soc = snapshot?.soc,
