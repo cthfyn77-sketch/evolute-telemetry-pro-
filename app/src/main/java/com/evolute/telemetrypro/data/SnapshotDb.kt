@@ -7,12 +7,13 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 6) {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             captured_at TEXT NOT NULL,
             captured_ms INTEGER NOT NULL,
+            vehicle_updated_ms INTEGER NOT NULL DEFAULT 0,
             api_updated_at TEXT,
             soc REAL NOT NULL,
             odometer REAL NOT NULL,
@@ -43,6 +44,10 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 6) {
             createSampleRetentionTrigger(db)
             pruneSampleHistory(db)
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE samples ADD COLUMN vehicle_updated_ms INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE samples SET vehicle_updated_ms=captured_ms WHERE vehicle_updated_ms=0")
         }
     }
 
@@ -192,7 +197,7 @@ class SnapshotDb private constructor(context: Context) :
 
     fun recentTripSamples(limit: Int = 25): List<TripSample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,soc,odometer,ready,charging,sensors_json,online FROM samples ORDER BY id DESC LIMIT ?",
+            "SELECT vehicle_updated_ms,soc,odometer,ready,charging,sensors_json,online FROM samples ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
             val result = ArrayList<TripSample>()
@@ -232,11 +237,13 @@ class SnapshotDb private constructor(context: Context) :
     )
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean = false) {
-        val now = System.currentTimeMillis()
-        recordChargingSession(now, t, charging)
+        val polledAt = System.currentTimeMillis()
+        val vehicleAt = TelemetryTimestamp.epochMillis(t.updatedAt, polledAt)
+        recordChargingSession(vehicleAt, t, charging)
         val values = ContentValues().apply {
-            put("captured_at", Instant.ofEpochMilli(now).toString())
-            put("captured_ms", now)
+            put("captured_at", Instant.ofEpochMilli(vehicleAt).toString())
+            put("captured_ms", polledAt)
+            put("vehicle_updated_ms", vehicleAt)
             put("api_updated_at", t.updatedAt)
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
@@ -254,14 +261,16 @@ class SnapshotDb private constructor(context: Context) :
     @Synchronized fun markOfflineIfNeeded(): Boolean {
         val now = System.currentTimeMillis()
         val values = readableDatabase.rawQuery(
-            "SELECT api_updated_at,soc,odometer,stock_range,ready,charging,sensors_json,online,captured_ms FROM samples ORDER BY id DESC LIMIT 1",
+            "SELECT api_updated_at,soc,odometer,stock_range,ready,charging,sensors_json,online,captured_ms,vehicle_updated_ms FROM samples ORDER BY id DESC LIMIT 1",
             null
         ).use { c ->
             if (!c.moveToFirst() || c.getInt(7) != 1) return false
             val capturedAt = maxOf(now, c.getLong(8) + 1L)
+            val vehicleAt = c.getLong(9) + 1L
             ContentValues().apply {
-                put("captured_at", Instant.ofEpochMilli(capturedAt).toString())
+                put("captured_at", Instant.ofEpochMilli(vehicleAt).toString())
                 put("captured_ms", capturedAt)
+                put("vehicle_updated_ms", vehicleAt)
                 if (c.isNull(0)) putNull("api_updated_at") else put("api_updated_at", c.getString(0))
                 put("soc", c.getDouble(1))
                 put("odometer", c.getDouble(2))
@@ -489,29 +498,29 @@ class SnapshotDb private constructor(context: Context) :
     @Synchronized fun recentSocSamples(sinceMs: Long, limit: Int = 1500): List<SocSample> {
         val db = readableDatabase
         val total = db.rawQuery(
-            "SELECT COUNT(*) FROM samples WHERE captured_ms >= ?", arrayOf(sinceMs.toString())
+            "SELECT COUNT(*) FROM samples WHERE vehicle_updated_ms >= ?", arrayOf(sinceMs.toString())
         ).use { c -> c.moveToFirst(); c.getLong(0) }
         if (total == 0L) return emptyList()
         // Keep the chart light even for a full month, while retaining the first and latest samples.
         val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toLong().coerceAtLeast(1L)
         return db.rawQuery(
-            """SELECT s.captured_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
+            """SELECT s.vehicle_updated_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
                       (SELECT p.captured_ms FROM samples p
                        WHERE p.id < s.id AND p.captured_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
                       (SELECT p.online FROM samples p
                        WHERE p.id < s.id AND p.captured_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_online
                FROM samples s
-               WHERE s.captured_ms >= ?
+               WHERE s.vehicle_updated_ms >= ?
                  AND (s.id % ? = 0
-                      OR s.id = (SELECT MIN(f.id) FROM samples f WHERE f.captured_ms >= ?)
-                      OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.captured_ms >= ?)
+                      OR s.id = (SELECT MIN(f.id) FROM samples f WHERE f.vehicle_updated_ms >= ?)
+                      OR s.id = (SELECT MAX(l.id) FROM samples l WHERE l.vehicle_updated_ms >= ?)
                       OR s.online = 0
                       OR EXISTS (
                           SELECT 1 FROM samples p
                           WHERE p.id = (SELECT MAX(prev.id) FROM samples prev WHERE prev.id < s.id)
                             AND p.online = 0
                       ))
-               ORDER BY s.captured_ms ASC""",
+               ORDER BY s.vehicle_updated_ms ASC""",
             arrayOf(sinceMs.toString(), sinceMs.toString(), sinceMs.toString(), stride.toString(),
                 sinceMs.toString(), sinceMs.toString())
         ).use { c ->
@@ -536,9 +545,9 @@ class SnapshotDb private constructor(context: Context) :
     /** Chronological battery history for the selected period; raw sensor JSON is read unchanged. */
     fun batteryHistory(capturedAfterMs: Long? = null): List<BatteryHistorySample> {
         val sql = if (capturedAfterMs == null) {
-            "SELECT captured_at,soc,odometer,sensors_json FROM samples ORDER BY captured_ms ASC"
+            "SELECT captured_at,soc,odometer,sensors_json FROM samples ORDER BY vehicle_updated_ms ASC"
         } else {
-            "SELECT captured_at,soc,odometer,sensors_json FROM samples WHERE captured_ms >= ? ORDER BY captured_ms ASC"
+            "SELECT captured_at,soc,odometer,sensors_json FROM samples WHERE vehicle_updated_ms >= ? ORDER BY vehicle_updated_ms ASC"
         }
         val args = capturedAfterMs?.let { arrayOf(it.toString()) }
         return readableDatabase.rawQuery(sql, args).use { cursor ->
@@ -562,6 +571,11 @@ class SnapshotDb private constructor(context: Context) :
         if (cursor.moveToFirst()) cursor.getLong(0) else null
     }
 
+    /** Latest EVACONNECT vehicle timestamp used by analytics and period cutoffs. */
+    fun latestVehicleUpdatedAtMs(): Long? = readableDatabase.rawQuery(
+        "SELECT vehicle_updated_ms FROM samples WHERE online=1 ORDER BY id DESC LIMIT 1", null
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
+
     /** Capture timestamps for collection-gap diagnostics; includes online and offline API snapshots. */
     fun captureTimesSince(sinceMs: Long): List<Long> =
         readableDatabase.rawQuery(
@@ -577,7 +591,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT vehicle_updated_ms,odometer,soc,online,charging,sensors_json FROM samples ORDER BY vehicle_updated_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
@@ -613,7 +627,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Full local snapshots for trip-level battery comparisons; raw sensor JSON is preserved. */
     fun tripBatterySamples(limit: Int = 20_000): List<TripBatterySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,soc,online,charging,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT vehicle_updated_ms,soc,online,charging,sensors_json FROM samples ORDER BY vehicle_updated_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
@@ -629,7 +643,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Vehicle state samples: only online and API ready flag are used. */
     fun vehicleMovementSamples(limit: Int = 20_000): List<VehicleMovementState.Sample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,online,ready FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT vehicle_updated_ms,online,ready FROM samples ORDER BY vehicle_updated_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
@@ -663,7 +677,7 @@ class SnapshotDb private constructor(context: Context) :
     // historical samples to rebuild the rolling 1-km consumption window.
     fun recentSamples(limit: Int = MAX_SAMPLE_HISTORY): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(
-            "SELECT odometer,soc,captured_ms,charging,online FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
+            "SELECT odometer,soc,vehicle_updated_ms,charging,online FROM samples ORDER BY vehicle_updated_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
             val result = ArrayList<RangeEstimator.Sample>()
@@ -672,106 +686,6 @@ class SnapshotDb private constructor(context: Context) :
             result
         }
 
-
-    /**
-     * Privacy-filtered vehicle clock diagnostics. Coordinates are used locally
-     * to resolve an IANA zone and are never included in the returned report.
-     */
-    fun timezoneDiagnostics(
-        zoneForCoordinates: (latitude: Double, longitude: Double) -> java.time.ZoneId? = VehicleTimeZoneResolver::zoneForCoordinates
-    ): String {
-        val row = readableDatabase.rawQuery(
-            "SELECT api_updated_at,sensors_json FROM samples WHERE online=1 ORDER BY id DESC LIMIT 1",
-            null
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) null else Pair(
-                if (cursor.isNull(0)) null else cursor.getString(0),
-                cursor.getString(1)
-            )
-        } ?: return "Нет сохранённой онлайн-телеметрии. Обновите данные автомобиля."
-
-        val lines = mutableListOf<String>()
-        val rawUpdatedAt = row.first?.trim()?.takeIf { it.isNotEmpty() }
-        lines += "carStateUpdatedAt: ${rawUpdatedAt ?: "(пусто)"}"
-
-        val updatedInstant = rawUpdatedAt?.let { raw ->
-            raw.toLongOrNull()?.let { numeric ->
-                runCatching {
-                    when {
-                        kotlin.math.abs(numeric) >= 1_000_000_000_000L -> java.time.Instant.ofEpochMilli(numeric)
-                        kotlin.math.abs(numeric) >= 1_000_000_000L -> java.time.Instant.ofEpochSecond(numeric)
-                        else -> null
-                    }
-                }.getOrNull()
-            } ?: runCatching { java.time.Instant.parse(raw) }.getOrNull()
-              ?: runCatching { java.time.OffsetDateTime.parse(raw).toInstant() }.getOrNull()
-        }
-        if (updatedInstant != null) {
-            lines += "Время обновления автомобиля (UTC): $updatedInstant"
-            val ageSeconds = java.time.Duration.between(updatedInstant, java.time.Instant.now()).seconds
-            lines += if (ageSeconds >= 0) "Возраст отметки: $ageSeconds сек."
-                else "Отметка времени опережает текущее UTC-время на ${-ageSeconds} сек."
-        } else {
-            lines += "Формат carStateUpdatedAt не распознан как Unix seconds, Unix milliseconds или ISO-8601."
-        }
-
-        val sensors = runCatching { org.json.JSONObject(row.second) }.getOrNull()
-        val sensorObjects = sensors?.let { root ->
-            listOfNotNull(root.optJSONObject("sensors_raw"), root.optJSONObject("sensors"), root)
-        }.orEmpty()
-        val latitude = sensorObjects.firstNotNullOfOrNull { obj ->
-            obj.optString("lat").toDoubleOrNull() ?: obj.optString("latitude").toDoubleOrNull()
-        }
-        val longitude = sensorObjects.firstNotNullOfOrNull { obj ->
-            obj.optString("lon").toDoubleOrNull() ?: obj.optString("lng").toDoubleOrNull()
-                ?: obj.optString("longitude").toDoubleOrNull()
-        }
-        val vehicleZone = if (latitude != null && longitude != null &&
-            latitude.isFinite() && latitude in -90.0..90.0 &&
-            longitude.isFinite() && longitude in -180.0..180.0
-        ) zoneForCoordinates(latitude, longitude) else null
-
-        if (vehicleZone != null) {
-            lines += "GPS автомобиля: координаты получены (сами координаты скрыты)."
-            lines += "Часовой пояс автомобиля: ${vehicleZone.id} (определён по GPS автомобиля)."
-        } else {
-            lines += "GPS автомобиля: корректные координаты lat/lon не найдены в последнем онлайн-снимке."
-            lines += "Резервный часовой пояс: Europe/Moscow."
-        }
-
-        val timeKey = Regex("(?i)(time.?zone|timezone|utc.?offset|offset|timestamp|date.?time|local.?time|updated.?at)")
-        val blockedKey = Regex("(?i)(token|password|secret|imei|vin|phone|user.?id|car.?id|vehicle.?id|latitude|longitude|(^|_)id$)")
-        var found = 0
-        fun scan(value: org.json.JSONObject, prefix: String, depth: Int) {
-            if (depth > 5 || found >= 20) return
-            val keys = value.keys()
-            while (keys.hasNext() && found < 20) {
-                val key = keys.next()
-                val item = value.opt(key)
-                val path = if (prefix.isEmpty()) key else "$prefix.$key"
-                if (!blockedKey.containsMatchIn(key) && timeKey.containsMatchIn(key) &&
-                    item != null && item !== org.json.JSONObject.NULL &&
-                    item !is org.json.JSONObject && item !is org.json.JSONArray) {
-                    lines += "$path: $item"
-                    found++
-                }
-                when (item) {
-                    is org.json.JSONObject -> scan(item, path, depth + 1)
-                    is org.json.JSONArray -> {
-                        for (i in 0 until minOf(item.length(), 5)) {
-                            val nested = item.opt(i)
-                            if (nested is org.json.JSONObject) scan(nested, "$path[$i]", depth + 1)
-                            if (found >= 20) break
-                        }
-                    }
-                }
-            }
-        }
-        if (sensorObjects.isNotEmpty()) runCatching { sensorObjects.forEach { scan(it, "", 0) } }
-        if (found == 0) lines += "Дополнительные поля времени/часового пояса в телеметрии не найдены."
-        lines += "Локальный снимок получен: " + latestCapturedAtMs()?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty()
-        return lines.joinToString("\n")
-    }
 
     companion object {
         private const val MAX_SAMPLE_HISTORY = 20_000
