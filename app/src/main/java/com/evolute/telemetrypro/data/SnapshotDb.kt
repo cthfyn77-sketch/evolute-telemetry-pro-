@@ -5,6 +5,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
+import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
 
 class SnapshotDb private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 1) {
@@ -39,6 +42,44 @@ class SnapshotDb private constructor(context: Context) :
             put("sensors_json", t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString())
         }
         writableDatabase.insertOrThrow("samples", null, values)
+    }
+
+    /**
+     * Writes every locally stored telemetry snapshot to a UTF-8 CSV file.
+     * The complete sanitized sensor response is preserved as one escaped CSV cell.
+     */
+    @Synchronized fun writeCsv(outputStream: OutputStream): Int {
+        val writer = OutputStreamWriter(outputStream, StandardCharsets.UTF_8)
+        writer.write("\uFEFF")
+        writer.write("captured_at,captured_at_unix_ms,car_state_updated_at,soc_percent,odometer_km,stock_range_km,online,ready,charging,sensors_json\\r\\n")
+        var exportedRows = 0
+        readableDatabase.rawQuery(
+            """SELECT captured_at,captured_ms,api_updated_at,soc,odometer,stock_range,online,ready,charging,sensors_json
+               FROM samples ORDER BY captured_ms ASC, id ASC""",
+            null
+        ).use { cursor ->
+            fun csvText(value: String?): String =
+                value?.let { "\"" + it.replace("\"", "\"\"") + "\"" } ?: ""
+            while (cursor.moveToNext()) {
+                val row = listOf(
+                    csvText(cursor.getString(0)),
+                    cursor.getLong(1).toString(),
+                    csvText(if (cursor.isNull(2)) null else cursor.getString(2)),
+                    cursor.getDouble(3).toString(),
+                    cursor.getDouble(4).toString(),
+                    if (cursor.isNull(5)) "" else cursor.getDouble(5).toString(),
+                    (cursor.getInt(6) == 1).toString(),
+                    cursor.getInt(7).let { if (it < 0) "" else (it == 1).toString() },
+                    (cursor.getInt(8) == 1).toString(),
+                    csvText(cursor.getString(9))
+                )
+                writer.write(row.joinToString(","))
+                writer.write("\\r\\n")
+                exportedRows++
+            }
+        }
+        writer.flush()
+        return exportedRows
     }
 
     /** Chronological SOC samples for the interactive battery graph. Only measured online values are plotted. */
