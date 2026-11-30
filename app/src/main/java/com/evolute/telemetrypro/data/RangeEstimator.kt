@@ -23,7 +23,7 @@ class RangeEstimator {
         val source: Source
     )
 
-    enum class Source { MEASURED_1_KM, OEM_FALLBACK }
+    enum class Source { MEASURED_1_KM }
 
     private val samples = ArrayList<Sample>()
     private val maxSamples = 20_000
@@ -202,7 +202,7 @@ class RangeEstimator {
         val range = remainingSocPercent / averagePerKm
         val consumptionPer100Km = averagePerKm * 100.0
         if (!range.isFinite() || range < 0.0 || !consumptionPer100Km.isFinite()) {
-            return oemFallback(oemRangeKm)
+            return null
         }
 
         return Estimate(
