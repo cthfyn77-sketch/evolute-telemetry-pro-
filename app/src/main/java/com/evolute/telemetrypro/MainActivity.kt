@@ -71,6 +71,7 @@ private data class RefreshState(
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
     val batteryTempC: Double?,
+    val outsideTempC: Double?,
     val dailyMileageKm: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.dailyMileageKm(), db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -210,6 +211,7 @@ private fun TelemetryProApp(
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
+    var outsideTempC by remember { mutableStateOf<Double?>(null) }
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
@@ -237,6 +239,7 @@ private fun TelemetryProApp(
                 count = result.count
                 estimate = result.estimate
                 batteryTempC = result.batteryTempC
+                outsideTempC = result.outsideTempC
                 dailyMileageKm = result.dailyMileageKm
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
@@ -427,9 +430,16 @@ private fun TelemetryProApp(
                     "Главная" -> {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
                         val vehicleLabel = when {
-                            stale -> "Нет связи"
+                            stale || snapshot?.online == false -> "Нет связи"
                             vehicleState == VehicleMovementState.State.IN_TRANSIT -> "В пути"
                             else -> "На связи"
+                        }
+                        val vehicleDetail = when {
+                            stale || snapshot?.online == false -> TelemetryFreshness.label(capturedAtMs, clockNowMs)
+                            vehicleState == VehicleMovementState.State.IN_TRANSIT -> "Движение подтверждено одометром"
+                            vehicleState == VehicleMovementState.State.READY_TO_DRIVE -> "Готов к поездке"
+                            vehicleState == VehicleMovementState.State.PARKED -> "На стоянке"
+                            else -> "Состояние автомобиля неизвестно"
                         }
                         val rangeDescription = when (estimate?.source) {
                             RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по SOC • последние 8 км"
@@ -441,13 +451,14 @@ private fun TelemetryProApp(
                         HomeDashboard(
                             soc = snapshot?.soc,
                             batteryTempC = batteryTempC,
+                            outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             rangeKm = estimate?.rangeKm,
                             stockRangeKm = snapshot?.stockRange,
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
-                            telemetryDetail = TelemetryFreshness.label(capturedAtMs, clockNowMs),
+                            telemetryDetail = vehicleDetail,
                             sampleCount = telemetryGaps.sampleCount,
                             gapDetail = TelemetryGapAnalyzer.dashboardDetail(telemetryGaps)
                         )
@@ -653,6 +664,7 @@ private fun TelemetryProApp(
 private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
+    outsideTempC: Double?,
     dailyMileageKm: Double?,
     rangeKm: Double?,
     stockRangeKm: Double?,
@@ -698,11 +710,29 @@ private fun HomeDashboard(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
             Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+            Text(
+                outsideTempC?.takeIf { it.isFinite() }?.let {
+                    "${if (it > 0.0) "+" else ""}${it.roundToInt()} °C"
+                } ?: "— °C",
+                color = Color.White,
+                fontSize = 14.sp,
+                lineHeight = 18.sp
+            )
         }
-        VehicleIllustration(
-            Modifier.fillMaxWidth().height(174.dp),
-            moving = vehicleStatus == "В пути"
-        )
+        Box(Modifier.fillMaxWidth().height(174.dp)) {
+            VehicleIllustration(
+                Modifier.fillMaxSize(),
+                moving = vehicleStatus == "В пути"
+            )
+            Column(
+                Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 4.dp, end = 2.dp),
+                horizontalAlignment = androidx.compose.ui.Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(vehicleStatus, color = statusColor.copy(alpha = statusPulse), fontSize = 14.sp)
+                Text(telemetryDetail, color = Muted, fontSize = 9.sp, maxLines = 2)
+            }
+        }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DashboardRangeTile(
@@ -738,23 +768,6 @@ private fun HomeDashboard(
         )
 
         DashboardDailyMileageTile(dailyMileageKm = dailyMileageKm)
-
-        Card(
-            Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Panel)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(vehicleStatus, color = statusColor, fontSize = 16.sp)
-                    Text(telemetryDetail, color = Muted, fontSize = 11.sp)
-                }
-                Text("●", color = statusColor.copy(alpha = statusPulse), fontSize = 18.sp)
-            }
-        }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DashboardMetric(
