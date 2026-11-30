@@ -17,7 +17,8 @@ data class TripRecord(
     val readyOffSinceMs: Long? = null,
     val chargingUnpluggedMs: Long? = null,
     val gpsReferenceLat: Double? = null,
-    val gpsReferenceLon: Double? = null
+    val gpsReferenceLon: Double? = null,
+    val timeZoneId: String = "UTC"
 ) {
     val distanceKm: Double get() = (endOdometer - startOdometer).coerceAtLeast(0.0)
     val socUsed: Double get() = startSoc - endSoc
