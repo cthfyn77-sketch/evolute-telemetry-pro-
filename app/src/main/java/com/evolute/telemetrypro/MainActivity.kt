@@ -146,7 +146,8 @@ class MainActivity : ComponentActivity() {
                 },
                 onRecordedTrips = { SnapshotDb.get(this).recentTrips(30) },
                 onRecordedChargingSessions = { SnapshotDb.get(this).recentChargingSessions(30) },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) }
+                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onTimezoneDiagnostics = { SnapshotDb.get(this).timezoneDiagnostics() }
             )
         }
     }
@@ -176,7 +177,8 @@ private fun TelemetryProApp(
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onRecordedTrips: suspend () -> List<TripRecord>,
     onRecordedChargingSessions: suspend () -> List<ChargingSession>,
-    onSocSamples: suspend (Long) -> List<SocSample>
+    onSocSamples: suspend (Long) -> List<SocSample>,
+    onTimezoneDiagnostics: suspend () -> String
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -382,7 +384,7 @@ private fun TelemetryProApp(
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Главная", "Батарея", "Поездки", "Зарядки", "Аналитика", "Техника").forEach {
+                    listOf("Главная", "Батарея", "Поездки", "Зарядки", "Аналитика", "Техника", "Время API").forEach {
                         FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it, fontSize = 10.sp) })
                     }
                 }
@@ -398,6 +400,35 @@ private fun TelemetryProApp(
                     "Время carStateUpdatedAt из API; отдельно от времени сохранения снимка"
                 )
                 when (tab) {
+                    "Время API" -> {
+                        var timezoneReport by remember { mutableStateOf("Нажмите «Обновить», чтобы прочитать временные поля последней телеметрии.") }
+                        var timezoneBusy by remember { mutableStateOf(false) }
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Panel)
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Диагностика времени автомобиля", color = Cyan, fontSize = 17.sp)
+                                Text(
+                                    "Показываются только carStateUpdatedAt и найденные поля времени/часового пояса. Полный ответ API, координаты и идентификаторы не выводятся.",
+                                    color = Muted, fontSize = 12.sp
+                                )
+                                Button(enabled = !timezoneBusy, onClick = {
+                                    timezoneBusy = true
+                                    scope.launch {
+                                        timezoneReport = try {
+                                            withContext(Dispatchers.IO) { onTimezoneDiagnostics() }
+                                        } catch (e: Exception) {
+                                            e.message ?: "Не удалось прочитать диагностику"
+                                        }
+                                        timezoneBusy = false
+                                    }
+                                }) { Text(if (timezoneBusy) "Чтение…" else "Обновить") }
+                                Text(timezoneReport, color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    }
                     "Главная" -> {
                         MetricCard("Заряд батареи", snapshot?.let { "${it.soc.toInt()}%" } ?: "—", "Последний локальный снимок")
                         MetricCard(
