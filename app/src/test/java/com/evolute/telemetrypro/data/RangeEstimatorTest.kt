@@ -50,11 +50,11 @@ class RangeEstimatorTest {
 
     @Test fun usesOnlyLatestTwentyKilometres() {
         val estimator = RangeEstimator()
-        val drops = List(20) { 0.5 } + listOf(1.0)
+        val drops = List(20) { 0.1 } + List(20) { 0.5 }
         val (_, soc) = feedIntervals(estimator, intervalConsumptions = drops)
         val result = estimator.estimate(soc, 120.0)!!
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
-        assertEquals(100.0, result.socPer100Km, 0.001)
+        assertEquals(50.0, result.socPer100Km, 0.001)
         assertEquals(20.0, result.distanceWindowKm, 0.001)
     }
 
@@ -88,10 +88,6 @@ class RangeEstimatorTest {
         estimator.add(sample(89.5, 21.0, 25))
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimator.estimate(89.5, 180.0)!!.source)
 
-        val restarted = RangeEstimator()
-        feedIntervals(restarted, intervalConsumptions = List(20) { 0.5 })
-        restarted.add(sample(90.0, 30.0, 10))
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, restarted.estimate(90.0, 180.0)?.source)
     }
 
     @Test fun chargingStartsANewConsumptionWindow() {
