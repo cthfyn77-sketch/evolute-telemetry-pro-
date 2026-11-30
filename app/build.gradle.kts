@@ -16,10 +16,11 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
+    val signingKeystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
+
     signingConfigs {
         create("release") {
-            val keystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
-            storeFile = if (keystorePath.isNullOrBlank()) file("missing-release-keystore.jks") else file(keystorePath)
+            storeFile = if (signingKeystorePath.isNullOrBlank()) file("missing-release-keystore.jks") else file(signingKeystorePath)
             storePassword = providers.environmentVariable("SIGNING_KEYSTORE_PASSWORD").orNull
             keyAlias = providers.environmentVariable("SIGNING_KEY_ALIAS").orNull
             keyPassword = providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull
@@ -27,6 +28,12 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // CI supplies the permanent keystore; local builds retain Android's default debug key.
+            if (!signingKeystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
