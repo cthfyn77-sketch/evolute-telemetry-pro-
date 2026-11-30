@@ -50,6 +50,7 @@ class SnapshotDb private constructor(context: Context) :
             db.execSQL("UPDATE samples SET vehicle_updated_ms=captured_ms WHERE vehicle_updated_ms=0")
         }
         if (oldVersion < 8) {
+            createTripsTable(db)
             val hasTripTimeZone = db.rawQuery("PRAGMA table_info(trips)", null).use { c ->
                 var found = false
                 while (c.moveToNext()) if (c.getString(1) == "start_time_zone_id") found = true
