@@ -11,6 +11,12 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SnapshotDbPersistenceTest {
     @Test
+    fun parsesVehicleWallTimeWithoutApplyingPhoneTimezone() {
+        val expected = java.time.Instant.parse("2026-11-30T09:29:00Z").toEpochMilli()
+        assertEquals(expected, SnapshotDb.parseTelemetryTimestampMillis("2026-11-30T09:29:00"))
+    }
+
+    @Test
     fun usesVehicleTimestampOffsetInsteadOfPhoneWallClock() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
