@@ -4,46 +4,88 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class VehicleMovementStateTest {
-    private fun sample(time: Long, ready: Boolean, online: Boolean = true) =
-        VehicleMovementState.Sample(time, online, ready)
+    private fun sample(
+        time: Long,
+        odometer: Double,
+        ready: Boolean? = true,
+        online: Boolean = true,
+        charging: Boolean = false
+    ) = VehicleMovementState.Sample(time, online, ready, odometer, charging)
 
-    @Test fun readyTrueMeansInTransit() {
+    @Test fun readyAloneMeansReadyToDriveNotInTransit() {
+        assertEquals(VehicleMovementState.State.READY_TO_DRIVE,
+            VehicleMovementState.analyze(listOf(sample(1_000, 100.0))))
+    }
+
+    @Test fun movementRequiresOdometerIncreaseAcrossReadySamples() {
         assertEquals(VehicleMovementState.State.IN_TRANSIT,
-            VehicleMovementState.analyze(listOf(sample(1_000, true))))
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(31_000, 100.1)
+            )))
     }
 
-    @Test fun readyFalseMeansNotReady() {
-        assertEquals(VehicleMovementState.State.NOT_READY,
-            VehicleMovementState.analyze(listOf(sample(1_000, false))))
+    @Test fun movementIsHeldBrieflyAfterLastConfirmedIncrease() {
+        assertEquals(VehicleMovementState.State.IN_TRANSIT,
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(31_000, 100.1),
+                sample(61_000, 100.1),
+                sample(91_000, 100.1)
+            )))
     }
 
-    @Test fun latestOnlineReadyValueDeterminesState() {
-        assertEquals(VehicleMovementState.State.NOT_READY, VehicleMovementState.analyze(listOf(
-            sample(1_000, true),
-            sample(31_000, false)
-        )))
-        assertEquals(VehicleMovementState.State.IN_TRANSIT, VehicleMovementState.analyze(listOf(
-            sample(1_000, false),
-            sample(31_000, true)
-        )))
+    @Test fun afterMovementHoldExpiresVehicleIsReadyToDrive() {
+        assertEquals(VehicleMovementState.State.READY_TO_DRIVE,
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(31_000, 100.1),
+                sample(61_000, 100.1),
+                sample(91_000, 100.1),
+                sample(151_001, 100.1)
+            )))
     }
 
-    @Test fun offlineSamplesAreIgnored() {
-        assertEquals(VehicleMovementState.State.IN_TRANSIT, VehicleMovementState.analyze(listOf(
-            sample(1_000, true),
-            sample(31_000, false, online = false)
-        )))
+    @Test fun readyOffMeansParked() {
+        assertEquals(VehicleMovementState.State.PARKED,
+            VehicleMovementState.analyze(listOf(sample(1_000, 100.0, ready = false))))
     }
 
-    @Test fun noOnlineSamplesMeansUnknown() {
+    @Test fun unknownReadyMeansUnknown() {
         assertEquals(VehicleMovementState.State.UNKNOWN,
-            VehicleMovementState.analyze(listOf(sample(1_000, true, online = false))))
+            VehicleMovementState.analyze(listOf(sample(1_000, 100.0, ready = null))))
     }
 
-    @Test fun latestTimestampWinsEvenWhenInputIsUnordered() {
-        assertEquals(VehicleMovementState.State.NOT_READY, VehicleMovementState.analyze(listOf(
-            sample(31_000, false),
-            sample(1_000, true)
-        )))
+    @Test fun chargingIntervalsDoNotConfirmMovement() {
+        assertEquals(VehicleMovementState.State.READY_TO_DRIVE,
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(31_000, 100.1, charging = true)
+            )))
+    }
+
+    @Test fun implausibleJumpsDoNotConfirmMovement() {
+        assertEquals(VehicleMovementState.State.READY_TO_DRIVE,
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(31_000, 110.0)
+            )))
+    }
+
+    @Test fun largeSamplingGapsDoNotConfirmMovement() {
+        assertEquals(VehicleMovementState.State.READY_TO_DRIVE,
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(121_001, 100.1)
+            )))
+    }
+
+    @Test fun offlineSamplesBreakMovementConfirmation() {
+        assertEquals(VehicleMovementState.State.READY_TO_DRIVE,
+            VehicleMovementState.analyze(listOf(
+                sample(1_000, 100.0),
+                sample(31_000, 100.1, online = false),
+                sample(61_000, 100.1)
+            )))
     }
 }
