@@ -136,6 +136,39 @@ class SnapshotDb private constructor(context: Context) :
         if (cursor.moveToFirst()) findBatteryTemperature(cursor.getString(0)) else null
     }
 
+    /** Outdoor air temperature only; cabin and climate setpoint sensors are deliberately excluded. */
+    fun latestOutsideTemperature(): Double? = readableDatabase.rawQuery(
+        "SELECT sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) findOutsideTemperature(cursor.getString(0)) else null
+    }
+
+    private fun findOutsideTemperature(rawJson: String): Double? {
+        fun parseNumber(value: Any?): Double? {
+            val text = value?.toString()?.trim()?.replace("°", "")?.replace(Regex("(?i)\\s*(c|°c)$"), "")
+            return text?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        }
+        fun search(value: Any?): Double? = when (value) {
+            is org.json.JSONObject -> {
+                val keys = value.keys().asSequence().toList()
+                keys.firstNotNullOfOrNull { key ->
+                    val normalized = key.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                    val isOutside = normalized.contains("outside") ||
+                        normalized.contains("outdoor") || normalized.contains("ambient")
+                    val isCabinOrSetpoint = normalized.contains("cabin") ||
+                        normalized.contains("interior") || normalized.contains("salon") ||
+                        normalized.contains("climate") || normalized.contains("setpoint") ||
+                        normalized.contains("targettemp") || normalized.contains("desiredtemp")
+                    if (isOutside && !isCabinOrSetpoint) parseNumber(value.opt(key)) else null
+                } ?: keys.asSequence().mapNotNull { key -> search(value.opt(key)) }.firstOrNull()
+            }
+            is org.json.JSONArray -> (0 until value.length())
+                .asSequence().mapNotNull { index -> search(value.opt(index)) }.firstOrNull()
+            else -> null
+        }
+        return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
+    }
+
     /** Wall-clock capture time of the newest locally persisted telemetry sample. */
     fun latestCapturedAtMs(): Long? = readableDatabase.rawQuery(
         "SELECT captured_ms FROM samples ORDER BY id DESC LIMIT 1", null
@@ -211,17 +244,19 @@ class SnapshotDb private constructor(context: Context) :
                 ))
             }.asReversed()
         }
-    /** Vehicle state samples: only online and API ready flag are used. */
+    /** Vehicle state samples: movement is verified from consecutive online odometer readings. */
     fun vehicleMovementSamples(limit: Int = 20_000): List<VehicleMovementState.Sample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,online,ready FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,online,ready,odometer,charging FROM samples ORDER BY captured_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(VehicleMovementState.Sample(
                     capturedAtMs = cursor.getLong(0),
                     online = cursor.getInt(1) == 1,
-                    ready = cursor.getInt(2).let { if (it < 0) null else it == 1 }
+                    ready = cursor.getInt(2).let { if (it < 0) null else it == 1 },
+                    odometerKm = cursor.getDouble(3),
+                    charging = cursor.getInt(4) == 1
                 ))
             }
         }
