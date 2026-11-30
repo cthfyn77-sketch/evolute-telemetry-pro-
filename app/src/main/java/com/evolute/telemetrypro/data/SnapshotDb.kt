@@ -198,9 +198,20 @@ class SnapshotDb private constructor(context: Context) :
             val result = ArrayList<TripSample>()
             while (c.moveToNext()) {
                 val fullSensors = org.json.JSONObject(c.getString(5))
-                val sensors = fullSensors.optJSONObject("sensors") ?: fullSensors
-                val lat = sensors.optString("lat").toDoubleOrNull()?.takeIf { it.isFinite() && it in -90.0..90.0 }
-                val lon = sensors.optString("lon").toDoubleOrNull()?.takeIf { it.isFinite() && it in -180.0..180.0 }
+                val sensorObjects = listOfNotNull(
+                    fullSensors.optJSONObject("sensors_raw"),
+                    fullSensors.optJSONObject("sensors"),
+                    fullSensors
+                )
+                val lat = sensorObjects.firstNotNullOfOrNull { obj ->
+                    (obj.optString("lat").toDoubleOrNull() ?: obj.optString("latitude").toDoubleOrNull())
+                        ?.takeIf { it.isFinite() && it in -90.0..90.0 }
+                }
+                val lon = sensorObjects.firstNotNullOfOrNull { obj ->
+                    (obj.optString("lon").toDoubleOrNull() ?: obj.optString("lng").toDoubleOrNull()
+                        ?: obj.optString("longitude").toDoubleOrNull())
+                        ?.takeIf { it.isFinite() && it in -180.0..180.0 }
+                }
                 result.add(TripSample(c.getLong(0), c.getDouble(1), c.getDouble(2),
                     c.getInt(3) == 1, c.getInt(4) == 1, lat, lon, c.getInt(6) == 1))
             }
@@ -686,11 +697,16 @@ class SnapshotDb private constructor(context: Context) :
         }
 
         val sensors = runCatching { org.json.JSONObject(row.second) }.getOrNull()
-        val latitude = sensors?.optString("lat")?.toDoubleOrNull()
-            ?: sensors?.optString("latitude")?.toDoubleOrNull()
-        val longitude = sensors?.optString("lon")?.toDoubleOrNull()
-            ?: sensors?.optString("lng")?.toDoubleOrNull()
-            ?: sensors?.optString("longitude")?.toDoubleOrNull()
+        val sensorObjects = sensors?.let { root ->
+            listOfNotNull(root.optJSONObject("sensors_raw"), root.optJSONObject("sensors"), root)
+        }.orEmpty()
+        val latitude = sensorObjects.firstNotNullOfOrNull { obj ->
+            obj.optString("lat").toDoubleOrNull() ?: obj.optString("latitude").toDoubleOrNull()
+        }
+        val longitude = sensorObjects.firstNotNullOfOrNull { obj ->
+            obj.optString("lon").toDoubleOrNull() ?: obj.optString("lng").toDoubleOrNull()
+                ?: obj.optString("longitude").toDoubleOrNull()
+        }
         val vehicleZone = if (latitude != null && longitude != null &&
             latitude.isFinite() && latitude in -90.0..90.0 &&
             longitude.isFinite() && longitude in -180.0..180.0
@@ -732,7 +748,7 @@ class SnapshotDb private constructor(context: Context) :
                 }
             }
         }
-        if (sensors != null) runCatching { scan(sensors, "", 0) }
+        if (sensorObjects.isNotEmpty()) runCatching { sensorObjects.forEach { scan(it, "", 0) } }
         if (found == 0) lines += "Дополнительные поля времени/часового пояса в телеметрии не найдены."
         lines += "Локальный снимок получен: " + latestCapturedAtMs()?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty()
         return lines.joinToString("\\n")
