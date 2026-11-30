@@ -646,8 +646,8 @@ class SnapshotDb private constructor(context: Context) :
 
 
     /**
-     * Minimal, privacy-filtered view of time-related EVACONNECT fields.
-     * Never returns the full sensor payload or unrelated vehicle data.
+     * Privacy-filtered vehicle clock diagnostics. Coordinates are used locally
+     * to resolve an IANA zone and are never included in the returned report.
      */
     fun timezoneDiagnostics(): String {
         val row = readableDatabase.rawQuery(
@@ -661,7 +661,49 @@ class SnapshotDb private constructor(context: Context) :
         } ?: return "Нет сохранённой онлайн-телеметрии. Обновите данные автомобиля."
 
         val lines = mutableListOf<String>()
-        lines += "carStateUpdatedAt: ${row.first ?: "(пусто)"}"
+        val rawUpdatedAt = row.first?.trim()?.takeIf { it.isNotEmpty() }
+        lines += "carStateUpdatedAt: ${rawUpdatedAt ?: "(пусто)"}"
+
+        val updatedInstant = rawUpdatedAt?.let { raw ->
+            raw.toLongOrNull()?.let { numeric ->
+                runCatching {
+                    when {
+                        kotlin.math.abs(numeric) >= 1_000_000_000_000L -> java.time.Instant.ofEpochMilli(numeric)
+                        kotlin.math.abs(numeric) >= 1_000_000_000L -> java.time.Instant.ofEpochSecond(numeric)
+                        else -> null
+                    }
+                }.getOrNull()
+            } ?: runCatching { java.time.Instant.parse(raw) }.getOrNull()
+              ?: runCatching { java.time.OffsetDateTime.parse(raw).toInstant() }.getOrNull()
+        }
+        if (updatedInstant != null) {
+            lines += "Время обновления автомобиля (UTC): $updatedInstant"
+            val ageSeconds = java.time.Duration.between(updatedInstant, java.time.Instant.now()).seconds
+            lines += if (ageSeconds >= 0) "Возраст отметки: $ageSeconds сек."
+                else "Отметка времени опережает текущее UTC-время на ${-ageSeconds} сек."
+        } else {
+            lines += "Формат carStateUpdatedAt не распознан как Unix seconds, Unix milliseconds или ISO-8601."
+        }
+
+        val sensors = runCatching { org.json.JSONObject(row.second) }.getOrNull()
+        val latitude = sensors?.optString("lat")?.toDoubleOrNull()
+            ?: sensors?.optString("latitude")?.toDoubleOrNull()
+        val longitude = sensors?.optString("lon")?.toDoubleOrNull()
+            ?: sensors?.optString("lng")?.toDoubleOrNull()
+            ?: sensors?.optString("longitude")?.toDoubleOrNull()
+        val vehicleZone = if (latitude != null && longitude != null &&
+            latitude.isFinite() && latitude in -90.0..90.0 &&
+            longitude.isFinite() && longitude in -180.0..180.0
+        ) VehicleTimeZoneResolver.zoneForCoordinates(latitude, longitude) else null
+
+        if (vehicleZone != null) {
+            lines += "GPS автомобиля: координаты получены (сами координаты скрыты)."
+            lines += "Часовой пояс автомобиля: ${vehicleZone.id} (определён по GPS автомобиля)."
+        } else {
+            lines += "GPS автомобиля: корректные координаты lat/lon не найдены в последнем онлайн-снимке."
+            lines += "Резервный часовой пояс: Europe/Moscow."
+        }
+
         val timeKey = Regex("(?i)(time.?zone|timezone|utc.?offset|offset|timestamp|date.?time|local.?time|updated.?at)")
         val blockedKey = Regex("(?i)(token|password|secret|imei|vin|phone|user.?id|car.?id|vehicle.?id|latitude|longitude|(^|_)id$)")
         var found = 0
@@ -690,10 +732,10 @@ class SnapshotDb private constructor(context: Context) :
                 }
             }
         }
-        runCatching { scan(org.json.JSONObject(row.second), "", 0) }
-        if (found == 0) lines += "В исходном ответе не найдено дополнительных полей часового пояса/времени."
-        lines += "Снимок сохранён: " + latestCapturedAtMs()?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty()
-        return lines.joinToString("\n")
+        if (sensors != null) runCatching { scan(sensors, "", 0) }
+        if (found == 0) lines += "Дополнительные поля времени/часового пояса в телеметрии не найдены."
+        lines += "Локальный снимок получен: " + latestCapturedAtMs()?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty()
+        return lines.joinToString("\\n")
     }
 
     companion object {
