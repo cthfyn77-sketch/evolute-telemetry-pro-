@@ -4,8 +4,8 @@ import kotlin.math.abs
 
 /**
  * Estimates driving range from measured SOC consumption at whole-kilometre
- * odometer checkpoints. The latest eight valid 1-km intervals form the
- * rolling consumption window; OEM range is used until that window is ready.
+ * odometer checkpoints. Up to the latest twenty valid 1-km intervals form the
+ * rolling consumption window. No OEM range is returned while data is insufficient.
  */
 class RangeEstimator {
     data class Sample(
@@ -110,7 +110,7 @@ class RangeEstimator {
         // app launches and charging sessions. Charging samples split the
         // timeline: no interval may cross a plugged-in sample, but valid
         // intervals recorded before charging remain useful historical data.
-        if (samples.size < 2) return oemFallback(oemRangeKm)
+        if (samples.size < 2) return null
 
         var baselineDistance = samples.first().odometerKm
         var baselineSoc = samples.first().socPercent
@@ -183,7 +183,7 @@ class RangeEstimator {
                         baselineSoc in 0.0..100.0 && checkpointSoc in 0.0..100.0
                     ) {
                         validIntervals.add(consumed / STEP_KM)
-                        if (validIntervals.size > MAX_VALID_INTERVALS) {
+                        if (validIntervals.size > MAX_WINDOW_INTERVALS) {
                             validIntervals.removeAt(0)
                         }
                     }
@@ -194,10 +194,10 @@ class RangeEstimator {
             }
         }
 
-        if (validIntervals.size < MAX_VALID_INTERVALS) return oemFallback(oemRangeKm)
+        if (validIntervals.size < MIN_VALID_INTERVALS) return null
 
         val averagePerKm = validIntervals.average()
-        if (!averagePerKm.isFinite() || averagePerKm <= EPSILON) return oemFallback(oemRangeKm)
+        if (!averagePerKm.isFinite() || averagePerKm <= EPSILON) return null
 
         val range = remainingSocPercent / averagePerKm
         val consumptionPer100Km = averagePerKm * 100.0
@@ -208,15 +208,11 @@ class RangeEstimator {
         return Estimate(
             rangeKm = range,
             socPer100Km = consumptionPer100Km,
-            distanceWindowKm = MAX_VALID_INTERVALS.toDouble(),
+            distanceWindowKm = validIntervals.size * STEP_KM,
             source = Source.MEASURED_1_KM
         )
     }
 
-    private fun oemFallback(oemRangeKm: Double?): Estimate? =
-        oemRangeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let {
-            Estimate(it, Double.NaN, 0.0, Source.OEM_FALLBACK)
-        }
 
     @Synchronized
     fun clear() {
@@ -226,7 +222,8 @@ class RangeEstimator {
 
     private companion object {
         const val STEP_KM = 1.0
-        const val MAX_VALID_INTERVALS = 8
+        const val MIN_VALID_INTERVALS = 8
+        const val MAX_WINDOW_INTERVALS = 20
         const val EPSILON = 0.0001
         const val SOC_RISE_RESET_PERCENT = 0.2
         const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
