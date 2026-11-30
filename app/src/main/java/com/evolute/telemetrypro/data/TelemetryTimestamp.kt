@@ -31,13 +31,13 @@ object TelemetryTimestamp {
             }.getOrNull()
         }
 
-        runCatching { Instant.parse(value) }.getOrNull()?.let {
+        val normalized = value.replace(' ', 'T')
+        runCatching { Instant.parse(normalized) }.getOrNull()?.let {
             return Parsed(it.toEpochMilli(), ZoneOffset.UTC.id)
         }
-        runCatching { OffsetDateTime.parse(value).let { Parsed(it.toInstant().toEpochMilli(), it.offset.id) } }
+        runCatching { OffsetDateTime.parse(normalized).let { Parsed(it.toInstant().toEpochMilli(), it.offset.id) } }
             .getOrNull()?.let { return it }
 
-        val normalized = value.replace(' ', 'T')
         val local = runCatching {
             LocalDateTime.parse(normalized, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         }.getOrNull() ?: return null
