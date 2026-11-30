@@ -11,7 +11,7 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SnapshotDbPersistenceTest {
     @Test
-    fun offlineSnapshotsRemainInHistoryButAreExcludedFromRangeInputs() {
+    fun offlineSnapshotsRemainInHistoryAsRangeContinuityMarkers() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         val db = SnapshotDb.get(context)
@@ -25,8 +25,10 @@ class SnapshotDbPersistenceTest {
             assertEquals(3L, db.count())
             assertEquals(3, db.batteryHistory().size)
             val rangeSamples = db.recentSamples()
-            assertEquals(2, rangeSamples.size)
+            assertEquals(3, rangeSamples.size)
             assertEquals(1.0, rangeSamples.first().odometerKm, 0.001)
+            assertEquals(false, rangeSamples[1].online)
+            assertEquals(2.0, rangeSamples[1].odometerKm, 0.001)
             assertEquals(3.0, rangeSamples.last().odometerKm, 0.001)
         } finally {
             db.close()
