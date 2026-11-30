@@ -46,6 +46,48 @@ class TripRecorderTest {
         }
     }
 
+    @Test fun activeTripIsRestoredAndContinuesAfterDatabaseReopen() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        var db = SnapshotDb.get(context)
+        try {
+            val firstRecorder = TripRecorder()
+            val baseline = TelemetrySnapshot(90.0, 100.0, null, true, true, null,
+                mapOf("lat" to "55.75", "lon" to "37.61"))
+            db.insert(baseline, false)
+
+            val moving = TelemetrySnapshot(89.9, 100.1, null, true, true, null,
+                mapOf("lat" to "55.751", "lon" to "37.61"))
+            firstRecorder.record(db, moving, false, System.currentTimeMillis() + 30_000L)
+            db.insert(moving, false)
+            val originalTripId = db.activeTrip()?.id
+            assertNotNull(originalTripId)
+
+            // Simulate process death: the recorder instance is discarded and
+            // the SQLite connection is reopened from the same persisted file.
+            db.close()
+            SnapshotDb.resetForTests()
+            db = SnapshotDb.get(context)
+            val restoredRecorder = TripRecorder()
+            val resumed = TelemetrySnapshot(89.8, 100.2, null, true, true, null,
+                mapOf("lat" to "55.752", "lon" to "37.61"))
+            restoredRecorder.record(db, resumed, false, System.currentTimeMillis() + 60_000L)
+            db.insert(resumed, false)
+
+            val restoredTrip = db.activeTrip()
+            assertNotNull(restoredTrip)
+            assertEquals(originalTripId, restoredTrip?.id)
+            assertEquals("active", restoredTrip?.status)
+            assertEquals(100.2, restoredTrip?.endOdometer ?: -1.0, 0.001)
+            assertEquals(1, db.recentTrips().count { it.endedAtMs == null })
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
     @Test fun resumesSameTripAfterReadyOffAndDelayedChargingSession() {
         val context = RuntimeEnvironment.getApplication()
         val db = SnapshotDb.get(context)
