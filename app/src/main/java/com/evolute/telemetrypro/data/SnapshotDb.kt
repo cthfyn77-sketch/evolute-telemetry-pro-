@@ -143,31 +143,8 @@ class SnapshotDb private constructor(context: Context) :
         if (cursor.moveToFirst()) findOutsideTemperature(cursor.getString(0)) else null
     }
 
-    private fun findOutsideTemperature(rawJson: String): Double? {
-        fun parseNumber(value: Any?): Double? {
-            val text = value?.toString()?.trim()?.replace("°", "")?.replace(Regex("(?i)\\s*(c|°c)$"), "")
-            return text?.toDoubleOrNull()?.takeIf { it.isFinite() }
-        }
-        fun search(value: Any?): Double? = when (value) {
-            is org.json.JSONObject -> {
-                val keys = value.keys().asSequence().toList()
-                keys.firstNotNullOfOrNull { key ->
-                    val normalized = key.lowercase(java.util.Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-                    val isOutside = normalized.contains("outside") ||
-                        normalized.contains("outdoor") || normalized.contains("ambient")
-                    val isCabinOrSetpoint = normalized.contains("cabin") ||
-                        normalized.contains("interior") || normalized.contains("salon") ||
-                        normalized.contains("climate") || normalized.contains("setpoint") ||
-                        normalized.contains("targettemp") || normalized.contains("desiredtemp")
-                    if (isOutside && !isCabinOrSetpoint) parseNumber(value.opt(key)) else null
-                } ?: keys.asSequence().mapNotNull { key -> search(value.opt(key)) }.firstOrNull()
-            }
-            is org.json.JSONArray -> (0 until value.length())
-                .asSequence().mapNotNull { index -> search(value.opt(index)) }.firstOrNull()
-            else -> null
-        }
-        return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
-    }
+    private fun findOutsideTemperature(rawJson: String): Double? =
+        OutsideTemperatureParser.parse(rawJson)
 
     /** Wall-clock capture time of the newest locally persisted telemetry sample. */
     fun latestCapturedAtMs(): Long? = readableDatabase.rawQuery(
