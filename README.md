@@ -37,3 +37,5 @@ polling-gap diagnostics. If the vehicle timestamp is absent or unparseable, the
 poll timestamp is used as a fallback.
 
 The local capture clock is intentionally retained only for collector health indicators.
+
+Trip history no longer infers a vehicle time zone from GPS; it follows the timestamp supplied by EVACONNECT.
