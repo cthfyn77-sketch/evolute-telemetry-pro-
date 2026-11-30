@@ -8,5 +8,6 @@ data class SocSample(
     val ready: Boolean,
     val charging: Boolean,
     val batteryTemp: Double?,
-    val gapBefore: Boolean = false
+    val gapBefore: Boolean = false,
+    val timeZoneId: String = "UTC"
 )
