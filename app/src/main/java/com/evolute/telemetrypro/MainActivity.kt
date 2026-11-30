@@ -708,7 +708,19 @@ private fun HomeDashboard(
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.Top
+            ) {
+                Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+                Text(
+                    vehicleStatus,
+                    color = statusColor.copy(alpha = statusPulse),
+                    fontSize = 14.sp,
+                    maxLines = 1
+                )
+            }
             Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
             Text(
                 outsideTempC?.takeIf { it.isFinite() }?.let {
@@ -724,14 +736,13 @@ private fun HomeDashboard(
                 Modifier.fillMaxSize(),
                 moving = vehicleStatus == "В пути"
             )
-            Column(
+            Text(
+                telemetryDetail,
                 Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 4.dp, end = 2.dp),
-                horizontalAlignment = androidx.compose.ui.Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(vehicleStatus, color = statusColor.copy(alpha = statusPulse), fontSize = 14.sp)
-                Text(telemetryDetail, color = Muted, fontSize = 9.sp, maxLines = 2)
-            }
+                color = Muted,
+                fontSize = 9.sp,
+                maxLines = 2
+            )
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
