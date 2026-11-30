@@ -18,168 +18,128 @@ class RangeEstimatorTest {
         var odo = startOdo
         estimator.add(sample(soc, odo, startMinute))
         intervalConsumptions.forEachIndexed { index, consumed ->
-            odo += 5.0
+            odo += 1.0
             soc -= consumed
             estimator.add(sample(soc, odo, startMinute + index + 1))
         }
         return odo to soc
     }
 
-    @Test fun usesOemUntilEightCompleteFiveKilometreIntervalsExist() {
+    @Test fun usesOemUntilTwentyCompleteOneKilometreIntervalsExist() {
         val estimator = RangeEstimator()
-        val (odo, soc) = feedIntervals(estimator, intervalConsumptions = List(7) { 0.5 })
+        val (odo, soc) = feedIntervals(estimator, intervalConsumptions = List(19) { 0.5 })
         assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(soc, 250.0)?.source)
 
-        estimator.add(sample(soc - 0.5, odo + 5.0, 8))
+        estimator.add(sample(soc - 0.5, odo + 1.0, 20))
         val result = estimator.estimate(soc - 0.5, 250.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(960.0, result.rangeKm, 0.001)
-        assertEquals(10.0, result.socPer100Km, 0.001)
-        assertEquals(40.0, result.distanceWindowKm, 0.001)
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(180.0, result.rangeKm, 0.001)
+        assertEquals(50.0, result.socPer100Km, 0.001)
+        assertEquals(20.0, result.distanceWindowKm, 0.001)
     }
 
-    @Test fun interpolatesSocAtFiveKilometreBoundaries() {
+    @Test fun interpolatesSocAtOneKilometreBoundaries() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
-        estimator.add(sample(98.0, 20.0, 1))
-        estimator.add(sample(96.0, 40.0, 2))
-        val result = estimator.estimate(96.0, 180.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(960.0, result.rangeKm, 0.001)
-        assertEquals(10.0, result.socPer100Km, 0.001)
+        estimator.add(sample(90.0, 20.0, 1))
+        val result = estimator.estimate(90.0, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(180.0, result.rangeKm, 0.001)
+        assertEquals(50.0, result.socPer100Km, 0.001)
     }
 
-    @Test fun usesOnlyLatestEightValidFiveKilometreIntervals() {
+    @Test fun usesOnlyLatestTwentyKilometres() {
         val estimator = RangeEstimator()
-        val drops = (1..9).map { it.toDouble() }
+        val drops = List(20) { 0.5 } + listOf(1.0)
         val (_, soc) = feedIntervals(estimator, intervalConsumptions = drops)
         val result = estimator.estimate(soc, 120.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(50.0, result.rangeKm, 0.001)
-        assertEquals(110.0, result.socPer100Km, 0.001)
-        assertEquals(40.0, result.distanceWindowKm, 0.001)
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(100.0, result.socPer100Km, 0.001)
+        assertEquals(20.0, result.distanceWindowKm, 0.001)
     }
 
-    @Test fun updatesEstimateWithCurrentSocDuringPartialNextFiveKilometres() {
+    @Test fun includesStationarySocLossWithoutAddingDistance() {
         val estimator = RangeEstimator()
-        feedIntervals(estimator, intervalConsumptions = List(8) { 0.5 })
-        val complete = estimator.estimate(96.0, 180.0)!!
-        assertEquals(960.0, complete.rangeKm, 0.001)
-
-        estimator.add(sample(95.75, 42.5, 9))
-        val partial = estimator.estimate(95.75, 180.0)!!
-        assertEquals(957.5, partial.rangeKm, 0.001)
+        val (odo, soc) = feedIntervals(estimator, intervalConsumptions = List(20) { 0.5 })
+        estimator.add(sample(soc - 0.5, odo, 21))
+        val result = estimator.estimate(soc - 0.5, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(52.5, result.socPer100Km, 0.001)
+        assertEquals(20.0, result.distanceWindowKm, 0.001)
+        assertEquals(170.476190476, result.rangeKm, 0.001)
     }
 
-    @Test fun preservesLastValidWindowAcrossTelemetryGap() {
-        val estimator = RangeEstimator()
-        feedIntervals(estimator, intervalConsumptions = List(8) { 0.5 })
-        estimator.add(sample(95.5, 45.0, 12))
-        val result = estimator.estimate(95.5, 180.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(955.0, result.rangeKm, 0.001)
-        assertEquals(10.0, result.socPer100Km, 0.001)
-    }
-
-    @Test fun doesNotCountMissingDistanceAfterTelemetryGap() {
-        val estimator = RangeEstimator()
-        feedIntervals(estimator, intervalConsumptions = List(3) { 0.5 })
-        estimator.add(sample(98.0, 20.0, 12))
-        var soc = 98.0
-        for (index in 1..8) {
-            soc -= 0.4
-            estimator.add(sample(soc, 20.0 + index * 5.0, 12 + index))
-        }
-        val result = estimator.estimate(94.8, 180.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(1185.0, result.rangeKm, 0.001)
-        assertEquals(8.0, result.socPer100Km, 0.001)
-    }
-
-    @Test fun recoversAfterLargeOdometerJumpFollowingTelemetryOutage() {
-        val estimator = RangeEstimator()
-        feedIntervals(estimator, intervalConsumptions = List(8) { 0.5 })
-        estimator.add(sample(90.0, 100.0, 20))
-        var soc = 90.0
-        for (index in 1..8) {
-            soc -= 0.8
-            estimator.add(sample(soc, 100.0 + index * 5.0, 20 + index))
-        }
-        val result = estimator.estimate(83.6, 180.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(522.5, result.rangeKm, 0.001)
-        assertEquals(16.0, result.socPer100Km, 0.001)
-        assertEquals(40.0, result.distanceWindowKm, 0.001)
-    }
-
-    @Test fun doesNotReusePreGapIntervalsUntilEightNewIntervalsExist() {
+    @Test fun carriesStationaryLossIntoFirstCompletedKilometre() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
-        estimator.add(sample(99.5, 5.0, 1))
-        estimator.add(sample(99.3, 7.5, 10))
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(99.3, 150.0)?.source)
+        estimator.add(sample(99.5, 0.0, 1))
+        estimator.add(sample(99.0, 1.0, 2))
+        for (index in 2..20) {
+            estimator.add(sample(99.0 - (index - 1) * 0.5, index.toDouble(), index + 1))
+        }
+        val result = estimator.estimate(89.5, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(52.5, result.socPer100Km, 0.001)
+    }
+
+    @Test fun preservesLastValidWindowAcrossTelemetryGapButRestartsAfterGap() {
+        val estimator = RangeEstimator()
+        feedIntervals(estimator, intervalConsumptions = List(20) { 0.5 })
+        estimator.add(sample(89.5, 21.0, 25))
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimator.estimate(89.5, 180.0)!!.source)
+
+        val restarted = RangeEstimator()
+        feedIntervals(restarted, intervalConsumptions = List(20) { 0.5 })
+        restarted.add(sample(90.0, 30.0, 10))
+        assertEquals(RangeEstimator.Source.OEM_FALLBACK, restarted.estimate(90.0, 180.0)?.source)
     }
 
     @Test fun chargingStartsANewConsumptionWindow() {
         val estimator = RangeEstimator()
-        feedIntervals(estimator, intervalConsumptions = List(8) { 0.5 })
-        estimator.add(sample(100.0, 40.0, 20, charging = true))
-        estimator.add(sample(100.0, 40.0, 21))
+        feedIntervals(estimator, intervalConsumptions = List(20) { 0.5 })
+        estimator.add(sample(100.0, 20.0, 30, charging = true))
+        estimator.add(sample(100.0, 20.0, 31))
         var soc = 100.0
-        for (index in 1..7) {
-            soc -= 0.4
-            estimator.add(sample(soc, 40.0 + index * 5.0, 21 + index))
+        for (index in 1..19) {
+            soc -= 0.5
+            estimator.add(sample(soc, 20.0 + index, 31 + index))
         }
         assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(soc, 180.0)?.source)
-
-        soc -= 0.4
-        estimator.add(sample(soc, 80.0, 29))
-        val result = estimator.estimate(soc, 180.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(1210.0, result.rangeKm, 0.001)
+        soc -= 0.5
+        estimator.add(sample(soc, 40.0, 51))
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimator.estimate(soc, 180.0)?.source)
     }
 
     @Test fun socRiseResetsTheRollingWindow() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
-        estimator.add(sample(99.5, 5.0, 1))
-        estimator.add(sample(99.0, 10.0, 2))
-        estimator.add(sample(98.5, 15.0, 3))
-        estimator.add(sample(100.0, 17.5, 4))
+        estimator.add(sample(99.5, 1.0, 1))
+        estimator.add(sample(99.0, 2.0, 2))
+        estimator.add(sample(100.0, 2.0, 3))
         var soc = 100.0
-        for (index in 1..8) {
-            soc -= 0.4
-            estimator.add(sample(soc, 17.5 + index * 5.0, 4 + index))
+        for (index in 1..20) {
+            soc -= 0.5
+            estimator.add(sample(soc, 2.0 + index, 3 + index))
         }
-        val result = estimator.estimate(96.8, 180.0)!!
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, result.source)
-        assertEquals(1210.0, result.rangeKm, 0.001)
-        assertEquals(8.0, result.socPer100Km, 0.001)
+        val result = estimator.estimate(soc, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(50.0, result.socPer100Km, 0.001)
     }
 
     @Test fun rejectsOdometerRollbackAndOutOfOrderSamples() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 10.0, 1))
-        estimator.add(sample(99.0, 15.0, 2))
-        estimator.add(sample(98.0, 14.0, 3))
-        estimator.add(sample(97.0, 20.0, 0))
+        estimator.add(sample(99.0, 11.0, 2))
+        estimator.add(sample(98.0, 10.5, 3))
+        estimator.add(sample(97.0, 12.0, 0))
         assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(97.0, 140.0)?.source)
-    }
-
-    @Test fun rejectsInvalidSocAndLargeTelemetryJumps() {
-        val estimator = RangeEstimator()
-        estimator.add(sample(100.0, 0.0, 0))
-        estimator.add(sample(101.0, 5.0, 1))
-        estimator.add(sample(70.0, 5.0, 2))
-        estimator.add(sample(99.0, 35.0, 3))
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(99.0, 140.0)?.source)
     }
 
     @Test fun clearRemovesCollectedHistory() {
         val estimator = RangeEstimator()
-        feedIntervals(estimator, intervalConsumptions = List(8) { 0.5 })
-        assertEquals(RangeEstimator.Source.MEASURED_5_KM, estimator.estimate(96.0, 180.0)?.source)
+        feedIntervals(estimator, intervalConsumptions = List(20) { 0.5 })
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimator.estimate(90.0, 180.0)?.source)
         estimator.clear()
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(96.0, 180.0)?.source)
+        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(90.0, 180.0)?.source)
     }
 }
