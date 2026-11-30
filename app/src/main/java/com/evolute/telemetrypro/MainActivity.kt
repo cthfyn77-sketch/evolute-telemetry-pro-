@@ -37,6 +37,7 @@ import org.json.JSONObject
 import java.io.IOException
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
+import com.evolute.telemetrypro.data.VehicleTimeZoneResolver
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.VehicleMovementState
@@ -126,11 +127,17 @@ class MainActivity : ComponentActivity() {
                         CollectionDiagnostics.summary(this))
                 },
                 onTripHistory = {
-                    TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    TripHistoryAnalyzer.analyze(
+                        SnapshotDb.get(this).tripHistorySamples(),
+                        zoneForCoordinates = VehicleTimeZoneResolver::zoneForCoordinates
+                    )
                 },
                 onTripBatteryComparison = {
                     val db = SnapshotDb.get(this)
-                    val trips = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).trips
+                    val trips = TripHistoryAnalyzer.analyze(
+                        db.tripHistorySamples(),
+                        zoneForCoordinates = VehicleTimeZoneResolver::zoneForCoordinates
+                    ).trips
                     TripBatteryComparisonAnalyzer.analyze(trips, db.tripBatterySamples())
                 },
                 onChargingHistory = {
@@ -670,7 +677,7 @@ private fun TelemetryProApp(
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 // Diagnostic only: reads persisted timestamp metadata; does not change telemetry collection.\n                                Text("Часовой пояс автомобиля", color = Cyan, fontSize = 17.sp)
                                 Text(
-                                    "Проверка покажет carStateUpdatedAt и найденные поля времени/часового пояса. Полный ответ API, координаты и идентификаторы не выводятся.",
+                                    "Проверка использует GPS-координаты автомобиля из EVACONNECT, определяет часовой пояс офлайн и проверяет carStateUpdatedAt. Координаты и идентификаторы не выводятся.",
                                     color = Muted, fontSize = 12.sp
                                 )
                                 Button(enabled = !timezoneBusy, onClick = {
