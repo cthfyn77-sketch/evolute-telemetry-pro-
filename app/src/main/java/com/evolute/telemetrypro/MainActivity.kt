@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                     val estimator = RangeEstimator()
                     val rangeSamples = db.recentSamples()
                     rangeSamples.forEach(estimator::add)
-                    val rangeSoc = if (latest?.online == true) latest.soc else rangeSamples.lastOrNull { it.online }?.socPercent
+                    val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
                     val rangeEstimate = rangeSoc?.let { estimator.estimate(it, null) }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
