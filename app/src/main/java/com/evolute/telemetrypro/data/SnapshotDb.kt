@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 class SnapshotDb private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 1) {
@@ -243,6 +245,9 @@ class SnapshotDb private constructor(context: Context) :
             }
             return runCatching { Instant.parse(timestamp).toEpochMilli() }
                 .recoverCatching { OffsetDateTime.parse(timestamp).toInstant().toEpochMilli() }
+                // Offset-free vehicle wall time is kept on a neutral UTC timeline;
+                // this preserves elapsed intervals without using the phone timezone.
+                .recoverCatching { LocalDateTime.parse(timestamp).toInstant(ZoneOffset.UTC).toEpochMilli() }
                 .getOrNull()
         }
 
