@@ -25,3 +25,13 @@ Android-приложение для мониторинга Evolute i-JOY. Packag
 ## Проверки и сборка
 
 Push в feature-ветку запускает Unit-тесты и сборку Debug APK; CI устанавливает Python 3.12 для Chaquopy. Release APK не собирается автоматически; для него требуется отдельный ручной запуск workflow.
+
+## Telemetry time source
+
+EVACONNECT `carStateUpdatedAt` is the canonical timestamp for trip, charging,
+SOC-history, battery-history, movement-state, and range calculations. Explicit
+UTC offsets are preserved; timestamps without an offset are interpreted as
+floating vehicle wall-clock values without consulting the phone time zone.
+Local poll time remains separate and is used only for collection freshness and
+polling-gap diagnostics. If the vehicle timestamp is absent or unparseable, the
+poll timestamp is used as a fallback.
