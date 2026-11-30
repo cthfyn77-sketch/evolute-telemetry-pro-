@@ -10,7 +10,7 @@ class RangeEstimatorTest {
     @Test fun usesOemUntilEightCompleteKilometreIntervalsExist() {
         val estimator = RangeEstimator()
         (0..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, km.toDouble(), km)) }
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(97.2, 250.0)?.source)
+        assertNull(estimator.estimate(97.2, 250.0))
 
         estimator.add(sample(96.8, 8.0, 8))
         val result = estimator.estimate(96.8, 250.0)!!
@@ -31,18 +31,19 @@ class RangeEstimatorTest {
         assertEquals(40.0, result.socPer100Km, 0.001)
     }
 
-    @Test fun usesOnlyLatestEightValidIntervals() {
+    @Test fun keepsOnlyLatestTwentyValidKilometreIntervals() {
         val estimator = RangeEstimator()
         var soc = 100.0
         estimator.add(sample(soc, 0.0, 0))
-        (1..9).forEach { km ->
-            soc -= km.toDouble()
+        (1..21).forEach { km ->
+            soc -= km * 0.1
             estimator.add(sample(soc, km.toDouble(), km))
         }
-        // The first 1% interval falls out; the latest eight average 5.5%/km.
-        val result = estimator.estimate(55.0, 120.0)!!
-        assertEquals(10.0, result.rangeKm, 0.001)
-        assertEquals(550.0, result.socPer100Km, 0.001)
+        // The oldest 0.1% interval falls out; the latest twenty average 1.15%/km.
+        val result = estimator.estimate(soc, 120.0)!!
+        assertEquals(soc / 1.15, result.rangeKm, 0.001)
+        assertEquals(115.0, result.socPer100Km, 0.001)
+        assertEquals(20.0, result.distanceWindowKm, 0.001)
     }
 
     @Test fun updatesEstimateWithCurrentSocDuringPartialNextInterval() {
@@ -97,7 +98,7 @@ class RangeEstimatorTest {
         estimator.add(sample(100.0, 0.0, 0))
         estimator.add(sample(99.5, 1.0, 1))
         estimator.add(sample(99.3, 1.5, 10))
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(99.3, 150.0)?.source)
+        assertNull(estimator.estimate(99.3, 150.0))
     }
 
     @Test fun preservesRollingWindowAcrossChargingSessionsIncludingLargeChargeWhileAppWasClosed() {
@@ -274,7 +275,7 @@ class RangeEstimatorTest {
         estimator.add(sample(100.0, 10.0, 1))
         estimator.add(sample(99.0, 9.0, 2))
         estimator.add(sample(98.0, 11.0, 0))
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(98.0, 140.0)?.source)
+        assertNull(estimator.estimate(98.0, 140.0))
     }
 
     @Test fun rejectsInvalidSocAndLargeTelemetryJumps() {
@@ -283,7 +284,7 @@ class RangeEstimatorTest {
         estimator.add(sample(101.0, 1.0, 1))
         estimator.add(sample(70.0, 1.0, 2))
         estimator.add(sample(99.0, 7.0, 3))
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(99.0, 140.0)?.source)
+        assertNull(estimator.estimate(99.0, 140.0))
     }
 
     @Test fun clearRemovesCollectedHistory() {
@@ -291,6 +292,6 @@ class RangeEstimatorTest {
         (0..8).forEach { km -> estimator.add(sample(100.0 - km * 0.5, km.toDouble(), km)) }
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimator.estimate(96.0, 180.0)?.source)
         estimator.clear()
-        assertEquals(RangeEstimator.Source.OEM_FALLBACK, estimator.estimate(96.0, 180.0)?.source)
+        assertNull(estimator.estimate(96.0, 180.0))
     }
 }
