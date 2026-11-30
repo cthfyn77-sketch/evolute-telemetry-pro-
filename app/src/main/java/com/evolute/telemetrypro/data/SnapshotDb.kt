@@ -129,6 +129,13 @@ class SnapshotDb private constructor(context: Context) :
         }
     }
 
+    /** Temperature from the newest raw EVACONNECT snapshot; null when that snapshot has no measured value. */
+    fun latestBatteryTemperature(): Double? = readableDatabase.rawQuery(
+        "SELECT sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) findBatteryTemperature(cursor.getString(0)) else null
+    }
+
     /** Wall-clock capture time of the newest locally persisted telemetry sample. */
     fun latestCapturedAtMs(): Long? = readableDatabase.rawQuery(
         "SELECT captured_ms FROM samples ORDER BY id DESC LIMIT 1", null

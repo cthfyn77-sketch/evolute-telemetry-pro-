@@ -66,6 +66,7 @@ private data class RefreshState(
     val snapshot: TelemetrySnapshot?,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
+    val batteryTempC: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
     val vehicleState: VehicleMovementState.State,
@@ -133,7 +134,7 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    RefreshState(latest, db.count(), rangeEstimate, db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -202,6 +203,7 @@ private fun TelemetryProApp(
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
+    var batteryTempC by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
@@ -227,6 +229,7 @@ private fun TelemetryProApp(
                 snapshot = result.snapshot
                 count = result.count
                 estimate = result.estimate
+                batteryTempC = result.batteryTempC
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
                 vehicleState = result.vehicleState
@@ -426,6 +429,7 @@ private fun TelemetryProApp(
                         }
                         HomeDashboard(
                             soc = snapshot?.soc,
+                            batteryTempC = batteryTempC,
                             rangeKm = estimate?.rangeKm,
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
@@ -635,6 +639,7 @@ private fun TelemetryProApp(
 @Composable
 private fun HomeDashboard(
     soc: Double?,
+    batteryTempC: Double?,
     rangeKm: Double?,
     rangeDescription: String,
     odometer: Double?,
@@ -685,18 +690,30 @@ private fun HomeDashboard(
                 value = socValue?.let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "${"%.1f".format(it)}%" } ?: "—",
                 detail = if (socValue == null) "Ожидание данных" else if (vehicleStatus == "Нет связи") "Последнее значение" else "Текущий заряд",
                 progress = animatedSocProgress,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false
             )
+            val temperatureValue = batteryTempC?.takeIf { it.isFinite() }
             DashboardRangeTile(
-                title = "ЗАПАС ХОДА",
-                value = rangeValue?.let { "${it.toInt()} км" } ?: "— км",
-                detail = if (rangeValue == null) "Ожидание расчёта" else rangeDescription,
-                progress = animatedRangeProgress,
-                modifier = Modifier.weight(1f),
-                aboveMaximum = rangeValue != null && rangeValue > 120.0
+                title = "ТЕМПЕРАТУРА БАТАРЕИ",
+                value = temperatureValue?.let {
+                    "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
+                } ?: "— °C",
+                detail = if (temperatureValue == null) "Нет данных датчика" else "Тяговая батарея",
+                progress = 1f,
+                modifier = Modifier.weight(1f).height(118.dp),
+                aboveMaximum = false,
+                solidBarColor = temperatureValue?.let { batteryTemperatureColor(it.toFloat()) } ?: Color(0xFF35434B)
             )
         }
+        DashboardRangeTile(
+            title = "НАШ ЗАПАС ХОДА",
+            value = rangeValue?.let { "${it.toInt()} км" } ?: "— км",
+            detail = if (rangeValue == null) "Ожидание собственного расчёта" else rangeDescription,
+            progress = animatedRangeProgress,
+            modifier = Modifier.fillMaxWidth(),
+            aboveMaximum = rangeValue != null && rangeValue > 120.0
+        )
 
         Card(
             Modifier.fillMaxWidth(),
@@ -739,7 +756,8 @@ private fun DashboardRangeTile(
     detail: String,
     progress: Float,
     modifier: Modifier = Modifier,
-    aboveMaximum: Boolean
+    aboveMaximum: Boolean,
+    solidBarColor: Color? = null
 ) {
     Card(
         modifier,
@@ -761,7 +779,13 @@ private fun DashboardRangeTile(
                 val fraction = progress.coerceIn(0f, 1f)
                 if (fraction > 0f) {
                     val fillWidth = size.width * fraction
-                    val fillBrush = if (aboveMaximum) {
+                    val fillBrush = if (solidBarColor != null) {
+                        Brush.horizontalGradient(
+                            colors = listOf(solidBarColor, solidBarColor),
+                            startX = 0f,
+                            endX = size.width
+                        )
+                    } else if (aboveMaximum) {
                         Brush.horizontalGradient(
                             colors = listOf(Color(0xFF35C978), Color(0xFF35C978)),
                             startX = 0f,
@@ -796,6 +820,13 @@ private fun DashboardRangeTile(
             )
         }
     }
+}
+
+private fun batteryTemperatureColor(temperatureC: Float): Color {
+    // Continue the blue-to-yellow hue progression beyond the reference interval.
+    val hue = 220f - ((temperatureC + 10f) / 34f) * 165f
+    val wrappedHue = ((hue % 360f) + 360f) % 360f
+    return Color.hsv(wrappedHue, 0.92f, 1f)
 }
 
 @Composable
