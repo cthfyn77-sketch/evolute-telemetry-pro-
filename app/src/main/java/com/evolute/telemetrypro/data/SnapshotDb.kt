@@ -677,7 +677,7 @@ class SnapshotDb private constructor(context: Context) :
      * Privacy-filtered vehicle clock diagnostics. Coordinates are used locally
      * to resolve an IANA zone and are never included in the returned report.
      */
-    fun timezoneDiagnostics(): String {
+    fun timezoneDiagnostics(\n        zoneForCoordinates: (latitude: Double, longitude: Double) -> java.time.ZoneId? = VehicleTimeZoneResolver::zoneForCoordinates\n    ): String {
         val row = readableDatabase.rawQuery(
             "SELECT api_updated_at,sensors_json FROM samples WHERE online=1 ORDER BY id DESC LIMIT 1",
             null
@@ -727,7 +727,7 @@ class SnapshotDb private constructor(context: Context) :
         val vehicleZone = if (latitude != null && longitude != null &&
             latitude.isFinite() && latitude in -90.0..90.0 &&
             longitude.isFinite() && longitude in -180.0..180.0
-        ) VehicleTimeZoneResolver.zoneForCoordinates(latitude, longitude) else null
+        ) zoneForCoordinates(latitude, longitude) else null
 
         if (vehicleZone != null) {
             lines += "GPS автомобиля: координаты получены (сами координаты скрыты)."
