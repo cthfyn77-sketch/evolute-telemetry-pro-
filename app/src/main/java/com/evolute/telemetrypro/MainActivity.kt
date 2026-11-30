@@ -422,7 +422,7 @@ private fun TelemetryProApp(
                             else -> "На связи"
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_5_KM -> "По фактическому расходу SOC • среднее последних 40 км"
+                            RangeEstimator.Source.MEASURED_1_KM -> "По фактическому расходу SOC • среднее последних 20 км"
                             RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз автомобиля • собираем историю для точного расчёта"
                             else -> "Ожидание достаточной истории поездок"
                         }
