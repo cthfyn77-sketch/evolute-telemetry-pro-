@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /**
  * Estimates driving range from measured SOC consumption at whole-kilometre
- * odometer checkpoints. The latest eight valid 1-km intervals form the
+ * odometer checkpoints. The latest eight valid 5-km intervals form the
  * rolling consumption window; OEM range is used until that window is ready.
  */
 class RangeEstimator {
@@ -22,7 +22,7 @@ class RangeEstimator {
         val source: Source
     )
 
-    enum class Source { MEASURED_1_KM, OEM_FALLBACK }
+    enum class Source { MEASURED_5_KM, OEM_FALLBACK }
 
     private val samples = ArrayList<Sample>()
     private val maxSamples = 20_000
@@ -135,7 +135,7 @@ class RangeEstimator {
         return Estimate(
             rangeKm = range,
             socPer100Km = consumptionPer100Km,
-            distanceWindowKm = MAX_VALID_INTERVALS.toDouble(),
+            distanceWindowKm = MAX_VALID_INTERVALS * STEP_KM,
             source = Source.MEASURED_1_KM
         )
     }
@@ -149,7 +149,7 @@ class RangeEstimator {
     fun clear() = samples.clear()
 
     private companion object {
-        const val STEP_KM = 1.0
+        const val STEP_KM = 5.0
         const val MAX_VALID_INTERVALS = 8
         const val EPSILON = 0.0001
         const val SOC_RISE_RESET_PERCENT = 0.2
