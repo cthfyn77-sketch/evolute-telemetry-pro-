@@ -292,7 +292,7 @@ class RangeEstimatorTest {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
         estimator.add(sample(100.0, 1.0, 1))
-        (2..9).forEach { km -> estimator.add(sample(100.0 - (km - 1) * 0.5, km.toDouble(), km)) }
+        (2..8).forEach { km -> estimator.add(sample(100.0 - (km - 1) * 0.5, km.toDouble(), km)) }
         val result = estimator.estimate(96.5, null)!!
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
         assertEquals(43.75, result.socPer100Km, 0.001)
