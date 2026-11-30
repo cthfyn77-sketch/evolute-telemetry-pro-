@@ -41,7 +41,15 @@ class RangeEstimatorTest {
     @Test fun interpolatesSocAtOneKilometreBoundaries() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
-        estimator.add(sample(90.0, 20.0, 1))
+        // Two half-kilometre readings per kilometre exercise interpolation
+        // without violating the estimator's maximum sample-distance guard.
+        for (halfKm in 1..40) {
+            estimator.add(sample(
+                100.0 - halfKm * 0.25,
+                halfKm * 0.5,
+                halfKm
+            ))
+        }
         val result = estimator.estimate(90.0, 180.0)!!
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
         assertEquals(180.0, result.rangeKm, 0.001)
