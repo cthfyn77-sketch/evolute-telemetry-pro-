@@ -67,6 +67,7 @@ jobs:
           if-no-files-found: error
 
       - name: Prepare permanent signing key
+        id: prepare_signing_key
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true))
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
