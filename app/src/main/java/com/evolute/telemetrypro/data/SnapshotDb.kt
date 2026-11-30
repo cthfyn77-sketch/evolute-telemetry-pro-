@@ -222,18 +222,10 @@ class SnapshotDb private constructor(context: Context) :
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean = false) {
         val now = System.currentTimeMillis()
-        // Persist strictly increasing local capture times. Wall-clock reads can
-        // share a millisecond (or move backwards), but replay requires chronology.
-        val previousCapturedAt = readableDatabase.rawQuery(
-            "SELECT MAX(captured_ms) FROM samples", null
-        ).use { cursor ->
-            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else Long.MIN_VALUE
-        }
-        val capturedAt = if (previousCapturedAt == Long.MIN_VALUE) now else maxOf(now, previousCapturedAt + 1L)
-        recordChargingSession(capturedAt, t, charging)
+        recordChargingSession(now, t, charging)
         val values = ContentValues().apply {
-            put("captured_at", Instant.ofEpochMilli(capturedAt).toString())
-            put("captured_ms", capturedAt)
+            put("captured_at", Instant.ofEpochMilli(now).toString())
+            put("captured_ms", now)
             put("api_updated_at", t.updatedAt)
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
@@ -647,7 +639,17 @@ class SnapshotDb private constructor(context: Context) :
             arrayOf(limit.toString())
         ).use { c ->
             val result = ArrayList<RangeEstimator.Sample>()
-            while (c.moveToNext()) result.add(RangeEstimator.Sample(c.getDouble(0), c.getDouble(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1))
+            var lastCapturedAt = Long.MIN_VALUE
+            while (c.moveToNext()) {
+                val storedCapturedAt = c.getLong(2)
+                val orderedCapturedAt = if (lastCapturedAt == Long.MIN_VALUE) storedCapturedAt
+                    else maxOf(storedCapturedAt, lastCapturedAt + 1L)
+                result.add(RangeEstimator.Sample(
+                    c.getDouble(0), c.getDouble(1), orderedCapturedAt,
+                    c.getInt(3) == 1, c.getInt(4) == 1
+                ))
+                lastCapturedAt = orderedCapturedAt
+            }
             result.reverse()
             result
         }
