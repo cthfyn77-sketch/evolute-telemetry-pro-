@@ -48,6 +48,19 @@ class RangeEstimatorTest {
         assertEquals(50.0, result.socPer100Km, 0.001)
     }
 
+    @Test fun keepsKilometresWithNoDisplayedSocChangeInTheWindow() {
+        val estimator = RangeEstimator()
+        val (_, soc) = feedIntervals(
+            estimator,
+            intervalConsumptions = List(10) { 0.5 } + List(10) { 0.0 }
+        )
+        val result = estimator.estimate(soc, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(25.0, result.socPer100Km, 0.001)
+        assertEquals(380.0, result.rangeKm, 0.001)
+        assertEquals(20.0, result.distanceWindowKm, 0.001)
+    }
+
     @Test fun usesOnlyLatestTwentyKilometres() {
         val estimator = RangeEstimator()
         val drops = List(20) { 0.1 } + List(20) { 0.5 }
