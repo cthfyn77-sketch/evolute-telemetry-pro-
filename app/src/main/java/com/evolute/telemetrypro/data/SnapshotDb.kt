@@ -222,10 +222,18 @@ class SnapshotDb private constructor(context: Context) :
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean = false) {
         val now = System.currentTimeMillis()
-        recordChargingSession(now, t, charging)
+        // Persist strictly increasing local capture times. Wall-clock reads can
+        // share a millisecond (or move backwards), but replay requires chronology.
+        val previousCapturedAt = readableDatabase.rawQuery(
+            "SELECT MAX(captured_ms) FROM samples", null
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else Long.MIN_VALUE
+        }
+        val capturedAt = if (previousCapturedAt == Long.MIN_VALUE) now else maxOf(now, previousCapturedAt + 1L)
+        recordChargingSession(capturedAt, t, charging)
         val values = ContentValues().apply {
-            put("captured_at", Instant.ofEpochMilli(now).toString())
-            put("captured_ms", now)
+            put("captured_at", Instant.ofEpochMilli(capturedAt).toString())
+            put("captured_ms", capturedAt)
             put("api_updated_at", t.updatedAt)
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
