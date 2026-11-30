@@ -577,19 +577,36 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,odometer,soc,online,charging,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(
-                    TripHistorySample(
-                        capturedAtMs = cursor.getLong(0),
-                        odometerKm = cursor.getDouble(1),
-                        socPercent = cursor.getDouble(2),
-                        online = cursor.getInt(3) == 1,
-                        charging = cursor.getInt(4) == 1
+                while (cursor.moveToNext()) {
+                    val fullSensors = runCatching { org.json.JSONObject(cursor.getString(5)) }.getOrNull()
+                    val sensorObjects = fullSensors?.let { root ->
+                        listOfNotNull(root.optJSONObject("sensors_raw"), root.optJSONObject("sensors"), root)
+                    }.orEmpty()
+                    val latitude = sensorObjects.firstNotNullOfOrNull { obj ->
+                        (obj.optString("lat").toDoubleOrNull() ?: obj.optString("latitude").toDoubleOrNull())
+                            ?.takeIf { it.isFinite() && it in -90.0..90.0 }
+                    }
+                    val longitude = sensorObjects.firstNotNullOfOrNull { obj ->
+                        (obj.optString("lon").toDoubleOrNull() ?: obj.optString("lng").toDoubleOrNull()
+                            ?: obj.optString("longitude").toDoubleOrNull())
+                            ?.takeIf { it.isFinite() && it in -180.0..180.0 }
+                    }
+                    add(
+                        TripHistorySample(
+                            capturedAtMs = cursor.getLong(0),
+                            odometerKm = cursor.getDouble(1),
+                            socPercent = cursor.getDouble(2),
+                            online = cursor.getInt(3) == 1,
+                            charging = cursor.getInt(4) == 1,
+                            latitude = latitude,
+                            longitude = longitude
+                        )
                     )
-                )
+                }
             }.asReversed()
         }
 
