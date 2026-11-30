@@ -37,7 +37,6 @@ import org.json.JSONObject
 import java.io.IOException
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
-import com.evolute.telemetrypro.data.VehicleTimeZoneResolver
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.VehicleMovementState
@@ -127,16 +126,17 @@ class MainActivity : ComponentActivity() {
                         CollectionDiagnostics.summary(this))
                 },
                 onTripHistory = {
+                    val db = SnapshotDb.get(this)
                     TripHistoryAnalyzer.analyze(
-                        SnapshotDb.get(this).tripHistorySamples(),
-                        zoneForCoordinates = VehicleTimeZoneResolver::zoneForCoordinates
+                        db.tripHistorySamples(),
+                        nowMs = db.latestVehicleUpdatedAtMs() ?: System.currentTimeMillis()
                     )
                 },
                 onTripBatteryComparison = {
                     val db = SnapshotDb.get(this)
                     val trips = TripHistoryAnalyzer.analyze(
                         db.tripHistorySamples(),
-                        zoneForCoordinates = VehicleTimeZoneResolver::zoneForCoordinates
+                        nowMs = db.latestVehicleUpdatedAtMs() ?: System.currentTimeMillis()
                     ).trips
                     TripBatteryComparisonAnalyzer.analyze(trips, db.tripBatterySamples())
                 },
@@ -148,14 +148,13 @@ class MainActivity : ComponentActivity() {
                 },
                 onBatteryHistory = { periodMs ->
                     val db = SnapshotDb.get(this)
-                    val cutoff = periodMs?.let { System.currentTimeMillis() - it }
+                    val cutoff = periodMs?.let { (db.latestVehicleUpdatedAtMs() ?: System.currentTimeMillis()) - it }
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onRecordedTrips = { SnapshotDb.get(this).recentTrips(30) },
                 onRecordedChargingSessions = { SnapshotDb.get(this).recentChargingSessions(30) },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onTimezoneDiagnostics = { SnapshotDb.get(this).timezoneDiagnostics() }
-            )
+                            )
         }
     }
 
@@ -184,8 +183,7 @@ private fun TelemetryProApp(
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onRecordedTrips: suspend () -> List<TripRecord>,
     onRecordedChargingSessions: suspend () -> List<ChargingSession>,
-    onSocSamples: suspend (Long) -> List<SocSample>,
-    onTimezoneDiagnostics: suspend () -> String
+    onSocSamples: suspend (Long) -> List<SocSample>
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -460,7 +458,7 @@ private fun TelemetryProApp(
                                 if (selected != null) {
                                     Text(
                                         "SOC ${"%.1f".format(selected.soc)}% • Одометр ${"%.1f".format(selected.odometer)} км • " +
-                                            java.time.Instant.ofEpochMilli(selected.capturedAtMs).atZone(java.time.ZoneId.systemDefault())
+                                            java.time.Instant.ofEpochMilli(selected.capturedAtMs).atZone(java.time.ZoneId.of(selected.timeZoneId))
                                                 .toLocalDateTime().toString().replace('T', ' '),
                                         color = Muted, fontSize = 12.sp
                                     )
@@ -481,9 +479,7 @@ private fun TelemetryProApp(
                                 "Запись начнётся после подтверждения READY и движения по одометру или GPS")
                         } else {
                             recordedTrips.forEach { trip ->
-                                val tripZone = trip.startLat?.let { lat ->
-                                    trip.startLon?.let { lon -> VehicleTimeZoneResolver.zoneForCoordinates(lat, lon) }
-                                } ?: java.time.ZoneId.of("Europe/Moscow")
+                                val tripZone = runCatching { java.time.ZoneId.of(trip.timeZoneId) }.getOrDefault(java.time.ZoneOffset.UTC)
                                 val start = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
                                     .withZone(tripZone).format(java.time.Instant.ofEpochMilli(trip.startedAtMs))
                                 val stateLabel = when (trip.status) {
@@ -534,7 +530,7 @@ private fun TelemetryProApp(
                                 MetricCard(
                                     "Поездки • $dayLabel",
                                     "${day.tripCount} поездок • ${"%.1f".format(day.totalDistanceKm)} км",
-                                    "Часовой пояс автомобиля: ${day.timeZoneId} • группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • снижение SOC: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
+                                    "Дата и время взяты из EVACONNECT • группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • снижение SOC: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
                                 )
                             }
                         }
