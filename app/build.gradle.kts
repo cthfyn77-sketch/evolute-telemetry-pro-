@@ -27,6 +27,10 @@ android {
     }
 
     buildTypes {
+        // Every installable APK must use the permanent Evolute signing identity.
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("release")
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
