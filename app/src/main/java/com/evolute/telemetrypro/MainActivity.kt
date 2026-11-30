@@ -405,7 +405,6 @@ private fun TelemetryProApp(
                             estimate?.let { "${it.rangeKm.toInt()} км" } ?: "— км",
                             when (estimate?.source) {
                                 RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по расходу SOC • окно последних до 20 км"
-                                RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз не используется"
                                 else -> "Собираем данные для собственного расчёта"
                             }
                         )
