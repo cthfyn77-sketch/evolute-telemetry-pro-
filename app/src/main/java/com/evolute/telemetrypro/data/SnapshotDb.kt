@@ -644,6 +644,58 @@ class SnapshotDb private constructor(context: Context) :
             result
         }
 
+
+    /**
+     * Minimal, privacy-filtered view of time-related EVACONNECT fields.
+     * Never returns the full sensor payload or unrelated vehicle data.
+     */
+    fun timezoneDiagnostics(): String {
+        val row = readableDatabase.rawQuery(
+            "SELECT api_updated_at,sensors_json FROM samples WHERE online=1 ORDER BY id DESC LIMIT 1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else Pair(
+                if (cursor.isNull(0)) null else cursor.getString(0),
+                cursor.getString(1)
+            )
+        } ?: return "Нет сохранённой онлайн-телеметрии. Обновите данные автомобиля."
+
+        val lines = mutableListOf<String>()
+        lines += "carStateUpdatedAt: ${row.first ?: "(пусто)"}"
+        val timeKey = Regex("(?i)(time.?zone|timezone|utc.?offset|offset|timestamp|date.?time|local.?time|updated.?at)")
+        val blockedKey = Regex("(?i)(token|password|secret|imei|vin|phone|user.?id|car.?id|vehicle.?id|latitude|longitude|(^|_)id$)")
+        var found = 0
+        fun scan(value: org.json.JSONObject, prefix: String, depth: Int) {
+            if (depth > 5 || found >= 20) return
+            val keys = value.keys()
+            while (keys.hasNext() && found < 20) {
+                val key = keys.next()
+                val item = value.opt(key)
+                val path = if (prefix.isEmpty()) key else "$prefix.$key"
+                if (!blockedKey.containsMatchIn(key) && timeKey.containsMatchIn(key) &&
+                    item != null && item !== org.json.JSONObject.NULL &&
+                    item !is org.json.JSONObject && item !is org.json.JSONArray) {
+                    lines += "$path: $item"
+                    found++
+                }
+                when (item) {
+                    is org.json.JSONObject -> scan(item, path, depth + 1)
+                    is org.json.JSONArray -> {
+                        for (i in 0 until minOf(item.length(), 5)) {
+                            val nested = item.opt(i)
+                            if (nested is org.json.JSONObject) scan(nested, "$path[$i]", depth + 1)
+                            if (found >= 20) break
+                        }
+                    }
+                }
+            }
+        }
+        runCatching { scan(org.json.JSONObject(row.second), "", 0) }
+        if (found == 0) lines += "В исходном ответе не найдено дополнительных полей часового пояса/времени."
+        lines += "Снимок сохранён: " + latestCapturedAtMs()?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty()
+        return lines.joinToString("\n")
+    }
+
     companion object {
         private const val MAX_SAMPLE_HISTORY = 20_000
         @Volatile private var instance: SnapshotDb? = null
