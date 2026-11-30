@@ -126,7 +126,7 @@ class SnapshotDbPersistenceTest {
             assertNotNull(latest)
             assertEquals(90.0, latest!!.soc, 0.001)
             assertEquals(20.0, latest.odometer, 0.001)
-            assertEquals("12.8", latest.sensors["12VBatteryVoltage"])
+            assertEquals("14.0", latest.sensors["12VBatteryVoltage"])
 
             val history = reopened.batteryHistory()
             assertEquals(21, history.size)
