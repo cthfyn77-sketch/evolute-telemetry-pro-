@@ -404,9 +404,9 @@ private fun TelemetryProApp(
                             "Запас хода",
                             estimate?.let { "${it.rangeKm.toInt()} км" } ?: "— км",
                             when (estimate?.source) {
-                                RangeEstimator.Source.MEASURED_1_KM -> "Расчёт по фактическому расходу SOC • среднее последних 8 км"
-                                RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз автомобиля • недостаточно истории"
-                                else -> "Ожидание данных"
+                                RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по расходу SOC • окно последних до 20 км"
+                                RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз не используется"
+                                else -> "Собираем данные для собственного расчёта"
                             }
                         )
                         MetricCard("Одометр", snapshot?.let { "${"%.1f".format(it.odometer)} км" } ?: "—", "Штатный показатель автомобиля")
