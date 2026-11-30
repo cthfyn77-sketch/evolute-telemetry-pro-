@@ -35,3 +35,5 @@ floating vehicle wall-clock values without consulting the phone time zone.
 Local poll time remains separate and is used only for collection freshness and
 polling-gap diagnostics. If the vehicle timestamp is absent or unparseable, the
 poll timestamp is used as a fallback.
+
+The local capture clock is intentionally retained only for collector health indicators.
