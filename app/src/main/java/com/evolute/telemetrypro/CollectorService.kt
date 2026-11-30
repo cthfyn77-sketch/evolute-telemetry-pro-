@@ -85,7 +85,8 @@ class CollectorService : Service() {
                             it.equals("true", true) || it == "1"
                         } == true
                         val snapshotDb = SnapshotDb.get(this@CollectorService)
-                        tripRecorder.record(snapshotDb, snapshot, charging, System.currentTimeMillis())
+                        tripRecorder.record(snapshotDb, snapshot, charging,
+                            TelemetryTimestamp.epochMillis(snapshot.updatedAt, System.currentTimeMillis()))
                         snapshotDb.insert(snapshot, charging)
                         val successMessage = "Снимок EVACONNECT записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
                         CollectionDiagnostics.record(this@CollectorService, successMessage, true)
