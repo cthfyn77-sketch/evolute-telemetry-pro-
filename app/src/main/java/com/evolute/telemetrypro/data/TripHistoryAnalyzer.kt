@@ -9,7 +9,7 @@ data class TripHistorySample(
     val charging: Boolean = false,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val timeZoneId: String = "UTC"
+    val timeZoneId: String = ""
 )
 
 object TripHistoryAnalyzer {
@@ -132,7 +132,9 @@ object TripHistoryAnalyzer {
             if (delta > 0.0) {
                 if (start == null) {
                     start = previous
-                    activeZone = runCatching { java.time.ZoneId.of(previous.timeZoneId) }.getOrDefault(zoneId)
+                    activeZone = previous.timeZoneId.takeIf { it.isNotBlank() }?.let {
+                        runCatching { java.time.ZoneId.of(it) }.getOrNull()
+                    } ?: zoneId
                 }
                 distance += delta
                 lastMovement = current
@@ -145,7 +147,8 @@ object TripHistoryAnalyzer {
         }
         finish()
         val orderedTrips = trips.asReversed()
-        val currentZone = samples.lastOrNull()?.timeZoneId?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: zoneId
+        val currentZone = samples.lastOrNull()?.timeZoneId?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: zoneId
         val dayStartMs = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), currentZone)
             .atStartOfDay(currentZone).toInstant().toEpochMilli()
         val distanceToday = samples.zipWithNext().sumOf { (previous, current) ->
