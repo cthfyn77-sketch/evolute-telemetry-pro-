@@ -6,6 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 class VehicleTimeZoneDiagnosticsTest {
@@ -29,7 +30,7 @@ class VehicleTimeZoneDiagnosticsTest {
                 )
             )
 
-            val report = db.timezoneDiagnostics()
+            val report = db.timezoneDiagnostics { _, _ -> ZoneId.of("Europe/Paris") }
             assertTrue(report.contains("carStateUpdatedAt: 1796032800000"))
             assertTrue(report.contains("Время обновления автомобиля (UTC)"))
             assertTrue(report.contains("Europe/Paris"))
