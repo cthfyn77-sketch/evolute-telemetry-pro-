@@ -668,7 +668,7 @@ private fun TelemetryProApp(
                             colors = CardDefaults.cardColors(containerColor = Panel)
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Часовой пояс автомобиля", color = Cyan, fontSize = 17.sp)
+                                // Diagnostic only: reads persisted timestamp metadata; does not change telemetry collection.\n                                Text("Часовой пояс автомобиля", color = Cyan, fontSize = 17.sp)
                                 Text(
                                     "Проверка покажет carStateUpdatedAt и найденные поля времени/часового пояса. Полный ответ API, координаты и идентификаторы не выводятся.",
                                     color = Muted, fontSize = 12.sp
