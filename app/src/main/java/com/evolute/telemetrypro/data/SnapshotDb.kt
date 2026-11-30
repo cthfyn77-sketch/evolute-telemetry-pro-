@@ -51,7 +51,7 @@ class SnapshotDb private constructor(context: Context) :
     @Synchronized fun writeCsv(outputStream: OutputStream): Int {
         val writer = OutputStreamWriter(outputStream, StandardCharsets.UTF_8)
         writer.write("\uFEFF")
-        writer.write("captured_at,captured_at_unix_ms,car_state_updated_at,soc_percent,odometer_km,stock_range_km,online,ready,charging,sensors_json\\r\\n")
+        writer.write("captured_at,captured_at_unix_ms,car_state_updated_at,soc_percent,odometer_km,stock_range_km,online,ready,charging,sensors_json\r\n")
         var exportedRows = 0
         readableDatabase.rawQuery(
             """SELECT captured_at,captured_ms,api_updated_at,soc,odometer,stock_range,online,ready,charging,sensors_json
@@ -74,7 +74,7 @@ class SnapshotDb private constructor(context: Context) :
                     csvText(cursor.getString(9))
                 )
                 writer.write(row.joinToString(","))
-                writer.write("\\r\\n")
+                writer.write("\r\n")
                 exportedRows++
             }
         }
