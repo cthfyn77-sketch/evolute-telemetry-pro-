@@ -126,9 +126,8 @@ class MainActivity : ComponentActivity() {
                     val estimator = RangeEstimator()
                     val rangeSamples = db.recentSamples()
                     rangeSamples.forEach(estimator::add)
-                    val rangeSoc = if (latest?.online == true) latest.soc else rangeSamples.lastOrNull()?.socPercent
-                    val rangeFallback = latest?.takeIf { it.online }?.stockRange
-                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, rangeFallback) }
+                    val rangeSoc = if (latest?.online == true) latest.soc else rangeSamples.lastOrNull { it.online }?.socPercent
+                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, null) }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
@@ -422,8 +421,7 @@ private fun TelemetryProApp(
                             else -> "На связи"
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_1_KM -> "По фактическому расходу SOC • среднее последних 8 км"
-                            RangeEstimator.Source.OEM_FALLBACK -> "Штатный прогноз автомобиля • собираем историю для точного расчёта"
+                            RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по SOC • окно последних до 20 км"
                             else -> "Ожидание достаточной истории поездок"
                         }
                         HomeDashboard(
