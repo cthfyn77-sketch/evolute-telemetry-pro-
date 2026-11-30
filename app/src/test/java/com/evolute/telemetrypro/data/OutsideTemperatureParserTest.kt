@@ -3,7 +3,10 @@ package com.evolute.telemetrypro.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class OutsideTemperatureParserTest {
     @Test fun readsNestedNumericOutsideTemp() {
         assertEquals(12.5, OutsideTemperatureParser.parse("""{"sensors":{"outsideTemp":12.5}}""")!!, 0.0001)
