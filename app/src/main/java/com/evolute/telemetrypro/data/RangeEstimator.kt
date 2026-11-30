@@ -102,11 +102,15 @@ class RangeEstimator {
             if (distance <= EPSILON) {
                 val parkedLoss = previous.socPercent - current.socPercent
                 if (parkedLoss > EPSILON) {
+                    // Include any SOC already used in the unfinished kilometre
+                    // as well as the additional loss observed while parked.
+                    val sinceLastCheckpoint = (baselineSoc - previous.socPercent).coerceAtLeast(0.0)
+                    val stationaryAndPartialLoss = sinceLastCheckpoint + parkedLoss
                     if (validIntervals.isNotEmpty()) {
                         val lastIndex = validIntervals.lastIndex
-                        validIntervals[lastIndex] += parkedLoss
+                        validIntervals[lastIndex] += stationaryAndPartialLoss
                     } else {
-                        pendingStationaryConsumption += parkedLoss
+                        pendingStationaryConsumption += stationaryAndPartialLoss
                     }
                     baselineSoc = current.socPercent
                 }
