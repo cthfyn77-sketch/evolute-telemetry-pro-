@@ -34,6 +34,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Prepare permanent signing key
+        id: prepare_signing_key
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true))
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEYSTORE_BASE64" || (echo "Missing SIGNING_KEYSTORE_BASE64" >&2; exit 1)
+          test -n "$SIGNING_KEYSTORE_PASSWORD" || (echo "Missing SIGNING_KEYSTORE_PASSWORD" >&2; exit 1)
+          test -n "$SIGNING_KEY_ALIAS" || (echo "Missing SIGNING_KEY_ALIAS" >&2; exit 1)
+          test -n "$SIGNING_KEY_PASSWORD" || (echo "Missing SIGNING_KEY_PASSWORD" >&2; exit 1)
+          mkdir -p "$RUNNER_TEMP/evolute-signing"
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/evolute-signing/release.jks"
+          test -s "$RUNNER_TEMP/evolute-signing/release.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/evolute-signing/release.jks" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
 
@@ -66,27 +85,9 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Prepare permanent signing key
-        id: prepare_signing_key
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true))
-        env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          test -n "$SIGNING_KEYSTORE_BASE64" || (echo "Missing SIGNING_KEYSTORE_BASE64" >&2; exit 1)
-          test -n "$SIGNING_KEYSTORE_PASSWORD" || (echo "Missing SIGNING_KEYSTORE_PASSWORD" >&2; exit 1)
-          test -n "$SIGNING_KEY_ALIAS" || (echo "Missing SIGNING_KEY_ALIAS" >&2; exit 1)
-          test -n "$SIGNING_KEY_PASSWORD" || (echo "Missing SIGNING_KEY_PASSWORD" >&2; exit 1)
-          mkdir -p "$RUNNER_TEMP/evolute-signing"
-          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/evolute-signing/release.jks"
-          test -s "$RUNNER_TEMP/evolute-signing/release.jks"
-          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/evolute-signing/release.jks" >> "$GITHUB_ENV"
-
       - name: Build signed release APK
-        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
+        id: build_release
+        if: always() && steps.prepare_signing_key.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         env:
           SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/evolute-signing/release.jks
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
@@ -95,7 +96,7 @@ jobs:
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Verify permanent APK certificate
-        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
+        if: always() && steps.build_release.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
