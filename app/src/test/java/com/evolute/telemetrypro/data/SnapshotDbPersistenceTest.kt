@@ -342,7 +342,7 @@ class SnapshotDbPersistenceTest {
             repeat(1051) { index ->
                 db.insert(TelemetrySnapshot(
                     soc = 100.0 - index * 0.001,
-                    odometer = index / 35.0,
+                    odometer = (index / 35).toDouble(),
                     stockRange = null,
                     online = true,
                     ready = false,
