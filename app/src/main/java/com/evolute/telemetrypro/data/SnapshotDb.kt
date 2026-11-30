@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 7) {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 8) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +48,9 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 7) {
             db.execSQL("ALTER TABLE samples ADD COLUMN vehicle_updated_ms INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE samples SET vehicle_updated_ms=captured_ms WHERE vehicle_updated_ms=0")
+        }
+        if (oldVersion < 8) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN start_time_zone_id TEXT NOT NULL DEFAULT 'UTC'")
         }
     }
 
@@ -122,18 +125,19 @@ class SnapshotDb private constructor(context: Context) :
             ready_off_since_ms INTEGER,
             charging_unplugged_ms INTEGER,
             gps_reference_lat REAL,
-            gps_reference_lon REAL
+            gps_reference_lon REAL,
+            start_time_zone_id TEXT NOT NULL DEFAULT 'UTC'
         )""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_trips_started ON trips(started_at_ms DESC)")
     }
 
-    private val tripColumns = "id,started_at_ms,ended_at_ms,start_odometer,end_odometer,start_soc,end_soc,start_lat,start_lon,end_lat,end_lon,last_movement_ms,status,ready_off_since_ms,charging_unplugged_ms,gps_reference_lat,gps_reference_lon"
+    private val tripColumns = "id,started_at_ms,ended_at_ms,start_odometer,end_odometer,start_soc,end_soc,start_lat,start_lon,end_lat,end_lon,last_movement_ms,status,ready_off_since_ms,charging_unplugged_ms,gps_reference_lat,gps_reference_lon,start_time_zone_id"
 
     @Synchronized fun activeTrip(): TripRecord? = readableDatabase.rawQuery(
         "SELECT $tripColumns FROM trips WHERE ended_at_ms IS NULL ORDER BY id DESC LIMIT 1", null
     ).use { c -> if (c.moveToFirst()) tripFromCursor(c) else null }
 
-    @Synchronized fun startTrip(at: Long, odometer: Double, soc: Double, lat: Double?, lon: Double?): Long {
+    @Synchronized fun startTrip(at: Long, odometer: Double, soc: Double, lat: Double?, lon: Double?, timeZoneId: String = "UTC"): Long {
         val values = ContentValues().apply {
             put("started_at_ms", at); putNull("ended_at_ms")
             put("start_odometer", odometer); put("end_odometer", odometer)
@@ -141,7 +145,7 @@ class SnapshotDb private constructor(context: Context) :
             if (lat == null) putNull("start_lat") else put("start_lat", lat)
             if (lon == null) putNull("start_lon") else put("start_lon", lon)
             putNull("end_lat"); putNull("end_lon")
-            put("last_movement_ms", at); put("status", "active")
+            put("last_movement_ms", at); put("status", "active"); put("start_time_zone_id", timeZoneId)
             putNull("ready_off_since_ms"); putNull("charging_unplugged_ms")
             if (lat == null) putNull("gps_reference_lat") else put("gps_reference_lat", lat)
             if (lon == null) putNull("gps_reference_lon") else put("gps_reference_lon", lon)
@@ -233,7 +237,8 @@ class SnapshotDb private constructor(context: Context) :
         readyOffSinceMs=if (c.isNull(13)) null else c.getLong(13),
         chargingUnpluggedMs=if (c.isNull(14)) null else c.getLong(14),
         gpsReferenceLat=if (c.isNull(15)) null else c.getDouble(15),
-        gpsReferenceLon=if (c.isNull(16)) null else c.getDouble(16)
+        gpsReferenceLon=if (c.isNull(16)) null else c.getDouble(16),
+        timeZoneId=if (c.isNull(17)) "UTC" else c.getString(17)
     )
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean = false) {
@@ -504,7 +509,7 @@ class SnapshotDb private constructor(context: Context) :
         // Keep the chart light even for a full month, while retaining the first and latest samples.
         val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toLong().coerceAtLeast(1L)
         return db.rawQuery(
-            """SELECT s.vehicle_updated_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
+            """SELECT s.vehicle_updated_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,s.api_updated_at,
                       (SELECT p.vehicle_updated_ms FROM samples p
                        WHERE p.id < s.id AND p.vehicle_updated_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
                       (SELECT p.online FROM samples p
@@ -530,13 +535,14 @@ class SnapshotDb private constructor(context: Context) :
                 val sensors = fullSensors.optJSONObject("sensors") ?: fullSensors
                 val temp = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
                     .firstNotNullOfOrNull { key -> sensors.optString(key).toDoubleOrNull()?.takeIf { it.isFinite() } }
-                val previousMs = if (c.isNull(7)) null else c.getLong(7)
-                val previousOnline = if (c.isNull(8)) null else c.getInt(8) == 1
+                val previousMs = if (c.isNull(8)) null else c.getLong(8)
+                val previousOnline = if (c.isNull(9)) null else c.getInt(9) == 1
                 val hasGap = !c.getInt(3).let { it == 1 } ||
                     previousOnline == false ||
                     (previousMs != null && c.getLong(0) - previousMs > 90_000L)
                 result.add(SocSample(c.getLong(0), c.getDouble(1), c.getDouble(2),
-                    c.getInt(3) == 1, c.getInt(4) == 1, c.getInt(5) == 1, temp, hasGap))
+                    c.getInt(3) == 1, c.getInt(4) == 1, c.getInt(5) == 1, temp, hasGap,
+                    TelemetryTimestamp.parse(if (c.isNull(7)) null else c.getString(7))?.zoneId ?: "UTC"))
             }
             result
         }
@@ -591,12 +597,12 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT vehicle_updated_ms,odometer,soc,online,charging,sensors_json FROM samples ORDER BY vehicle_updated_ms DESC LIMIT ?",
+            "SELECT vehicle_updated_ms,api_updated_at,odometer,soc,online,charging,sensors_json FROM samples ORDER BY vehicle_updated_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    val fullSensors = runCatching { org.json.JSONObject(cursor.getString(5)) }.getOrNull()
+                    val fullSensors = runCatching { org.json.JSONObject(cursor.getString(6)) }.getOrNull()
                     val sensorObjects = fullSensors?.let { root ->
                         listOfNotNull(root.optJSONObject("sensors_raw"), root.optJSONObject("sensors"), root)
                     }.orEmpty()
@@ -612,12 +618,13 @@ class SnapshotDb private constructor(context: Context) :
                     add(
                         TripHistorySample(
                             capturedAtMs = cursor.getLong(0),
-                            odometerKm = cursor.getDouble(1),
-                            socPercent = cursor.getDouble(2),
-                            online = cursor.getInt(3) == 1,
-                            charging = cursor.getInt(4) == 1,
+                            odometerKm = cursor.getDouble(2),
+                            socPercent = cursor.getDouble(3),
+                            online = cursor.getInt(4) == 1,
+                            charging = cursor.getInt(5) == 1,
                             latitude = latitude,
-                            longitude = longitude
+                            longitude = longitude,
+                            timeZoneId = TelemetryTimestamp.parse(if (cursor.isNull(1)) null else cursor.getString(1))?.zoneId ?: "UTC"
                         )
                     )
                 }
