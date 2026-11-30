@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
+import java.time.OffsetDateTime
 
 class SnapshotDb private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 1) {
@@ -28,10 +29,12 @@ class SnapshotDb private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean = false) {
-        val now = System.currentTimeMillis()
+        // Use the vehicle/API event timestamp for every history and estimator calculation.
+        // Receipt time is only a fallback when EVACONNECT omits or malforms updated_at.
+        val capturedMs = parseTelemetryTimestampMillis(t.updatedAt) ?: System.currentTimeMillis()
         val values = ContentValues().apply {
-            put("captured_at", Instant.ofEpochMilli(now).toString())
-            put("captured_ms", now)
+            put("captured_at", Instant.ofEpochMilli(capturedMs).toString())
+            put("captured_ms", capturedMs)
             put("api_updated_at", t.updatedAt)
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
@@ -228,6 +231,21 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     companion object {
+        /** Parse EVACONNECT ISO-8601 timestamps without consulting the phone timezone. */
+        internal fun parseTelemetryTimestampMillis(value: String?): Long? {
+            val timestamp = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            timestamp.toLongOrNull()?.let { raw ->
+                return when (timestamp.length) {
+                    10 -> raw * 1000L // Unix seconds
+                    13 -> raw         // Unix milliseconds
+                    else -> null
+                }
+            }
+            return runCatching { Instant.parse(timestamp).toEpochMilli() }
+                .recoverCatching { OffsetDateTime.parse(timestamp).toInstant().toEpochMilli() }
+                .getOrNull()
+        }
+
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
