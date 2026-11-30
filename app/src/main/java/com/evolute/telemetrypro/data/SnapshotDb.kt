@@ -505,10 +505,10 @@ class SnapshotDb private constructor(context: Context) :
         val stride = kotlin.math.ceil(total.toDouble() / limit.coerceAtLeast(2)).toLong().coerceAtLeast(1L)
         return db.rawQuery(
             """SELECT s.vehicle_updated_ms,s.soc,s.odometer,s.online,s.ready,s.charging,s.sensors_json,
-                      (SELECT p.captured_ms FROM samples p
-                       WHERE p.id < s.id AND p.captured_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
+                      (SELECT p.vehicle_updated_ms FROM samples p
+                       WHERE p.id < s.id AND p.vehicle_updated_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_ms,
                       (SELECT p.online FROM samples p
-                       WHERE p.id < s.id AND p.captured_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_online
+                       WHERE p.id < s.id AND p.vehicle_updated_ms >= ? ORDER BY p.id DESC LIMIT 1) AS previous_sample_online
                FROM samples s
                WHERE s.vehicle_updated_ms >= ?
                  AND (s.id % ? = 0
