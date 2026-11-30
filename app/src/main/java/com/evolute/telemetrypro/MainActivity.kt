@@ -481,8 +481,11 @@ private fun TelemetryProApp(
                                 "Запись начнётся после подтверждения READY и движения по одометру или GPS")
                         } else {
                             recordedTrips.forEach { trip ->
-                                val start = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
-                                    .format(java.util.Date(trip.startedAtMs))
+                                val tripZone = trip.startLat?.let { lat ->
+                                    trip.startLon?.let { lon -> VehicleTimeZoneResolver.zoneForCoordinates(lat, lon) }
+                                } ?: java.time.ZoneId.of("Europe/Moscow")
+                                val start = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+                                    .withZone(tripZone).format(java.time.Instant.ofEpochMilli(trip.startedAtMs))
                                 val stateLabel = when (trip.status) {
                                     "charging" -> "Зарядка"
                                     "waiting_after_charge" -> "Ожидание после зарядки"
@@ -531,19 +534,20 @@ private fun TelemetryProApp(
                                 MetricCard(
                                     "Поездки • $dayLabel",
                                     "${day.tripCount} поездок • ${"%.1f".format(day.totalDistanceKm)} км",
-                                    "Группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • снижение SOC: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
+                                    "Часовой пояс автомобиля: ${day.timeZoneId} • группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • снижение SOC: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
                                 )
                             }
                         }
                         report?.trips?.forEachIndexed { index, trip ->
-                            val start = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
-                                .format(java.util.Date(trip.startedAtMs))
-                            val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                                .format(java.util.Date(trip.endedAtMs))
+                            val tripZone = java.time.ZoneId.of(trip.timeZoneId)
+                            val start = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+                                .withZone(tripZone).format(java.time.Instant.ofEpochMilli(trip.startedAtMs))
+                            val end = java.time.format.DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.getDefault())
+                                .withZone(tripZone).format(java.time.Instant.ofEpochMilli(trip.endedAtMs))
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • снижение ${"%.1f".format(trip.socUsedPercent)} п.п."
+                                "$start–$end • $\{trip.timeZoneId} • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • снижение ${"%.1f".format(trip.socUsedPercent)} п.п."
                             )
                             val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
                                 it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs
