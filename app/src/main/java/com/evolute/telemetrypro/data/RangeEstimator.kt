@@ -167,6 +167,16 @@ class RangeEstimator {
                 continue
             }
 
+            // A small positive SOC correction is below the confirmed charge
+            // threshold: keep the current kilometre interpolation intact, but
+            // discard older consumption history which the correction can skew.
+            val socRise = current.socPercent - previous.socPercent
+            if (socRise > EPSILON && socRise < SOC_RISE_RESET_PERCENT - EPSILON) {
+                validIntervals.clear()
+                carriedInterval = false
+                intervalsAfterBoundary = 0
+            }
+
             // A prolonged telemetry outage invalidates the old baseline.
             if (current.capturedAtMillis - previous.capturedAtMillis > TELEMETRY_GAP_MILLIS) {
                 validIntervals.clear()
