@@ -296,7 +296,7 @@ class RangeEstimatorTest {
         val result = estimator.estimate(96.5, null)!!
         assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
         assertEquals(43.75, result.socPer100Km, 0.001)
-        assertEquals(20.0, result.distanceWindowKm, 0.001)
+        assertEquals(8.0, result.distanceWindowKm, 0.001)
     }
 
     @Test fun parkedSocDropIsNotAttributedToDrivingDistance() {
