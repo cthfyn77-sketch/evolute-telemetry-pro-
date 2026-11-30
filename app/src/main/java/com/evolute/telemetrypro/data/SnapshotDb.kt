@@ -638,20 +638,18 @@ class SnapshotDb private constructor(context: Context) :
             "SELECT odometer,soc,captured_ms,charging,online FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
-            val result = ArrayList<RangeEstimator.Sample>()
+            val descending = ArrayList<RangeEstimator.Sample>()
+            while (c.moveToNext()) descending.add(RangeEstimator.Sample(
+                c.getDouble(0), c.getDouble(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1
+            ))
+            descending.reverse()
             var lastCapturedAt = Long.MIN_VALUE
-            while (c.moveToNext()) {
-                val storedCapturedAt = c.getLong(2)
-                val orderedCapturedAt = if (lastCapturedAt == Long.MIN_VALUE) storedCapturedAt
-                    else maxOf(storedCapturedAt, lastCapturedAt + 1L)
-                result.add(RangeEstimator.Sample(
-                    c.getDouble(0), c.getDouble(1), orderedCapturedAt,
-                    c.getInt(3) == 1, c.getInt(4) == 1
-                ))
+            descending.map { sample ->
+                val orderedCapturedAt = if (lastCapturedAt == Long.MIN_VALUE) sample.capturedAtMillis
+                    else maxOf(sample.capturedAtMillis, lastCapturedAt + 1L)
                 lastCapturedAt = orderedCapturedAt
+                sample.copy(capturedAtMillis = orderedCapturedAt)
             }
-            result.reverse()
-            result
         }
 
     companion object {
