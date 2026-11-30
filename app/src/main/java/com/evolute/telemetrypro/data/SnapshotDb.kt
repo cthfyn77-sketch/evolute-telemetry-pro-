@@ -770,7 +770,7 @@ class SnapshotDb private constructor(context: Context) :
         if (sensorObjects.isNotEmpty()) runCatching { sensorObjects.forEach { scan(it, "", 0) } }
         if (found == 0) lines += "Дополнительные поля времени/часового пояса в телеметрии не найдены."
         lines += "Локальный снимок получен: " + latestCapturedAtMs()?.let { java.time.Instant.ofEpochMilli(it).toString() }.orEmpty()
-        return lines.joinToString("\\n")
+        return lines.joinToString("\n")
     }
 
     companion object {
