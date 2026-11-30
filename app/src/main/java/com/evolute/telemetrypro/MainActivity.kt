@@ -104,16 +104,30 @@ class MainActivity : ComponentActivity() {
             result.optString("user_id").takeIf { it.isNotBlank() },
             result.optString("user_token").takeIf { it.isNotBlank() },
             result.optString("widget_id").takeIf { it.isNotBlank() }))
-        ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+            CollectionDiagnostics.record(this, "Авторизация сохранена; команда запуска CollectorService отправлена")
+        } catch (e: Exception) {
+            val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(140) ?: e.javaClass.simpleName
+            CollectionDiagnostics.record(this, "Ошибка команды запуска CollectorService: $reason", false)
+            throw e
+        }
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = KeystoreTokenStore(this)
+        CollectionDiagnostics.record(this, "Приложение запущено; проверяется сохранённая сессия")
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        val existingSession = runCatching { tokenStore.get() != null }.getOrDefault(false)
+        val existingSession = try {
+            tokenStore.get() != null
+        } catch (e: Exception) {
+            val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(140) ?: e.javaClass.simpleName
+            CollectionDiagnostics.record(this, "Ошибка чтения сохранённой сессии: $reason", false)
+            false
+        }
         setContent {
             TelemetryProApp(
                 hasSession = existingSession,
@@ -166,9 +180,21 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Returning to the foreground resets Android's dataSync FGS quota.
         // Restart collection if Android stopped it after the background limit.
-        val hasSession = runCatching { tokenStore.get() != null }.getOrDefault(false)
+        val hasSession = try {
+            tokenStore.get() != null
+        } catch (e: Exception) {
+            val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(140) ?: e.javaClass.simpleName
+            CollectionDiagnostics.record(this, "Ошибка проверки сессии при открытии: $reason", false)
+            false
+        }
         if (hasSession) {
-            runCatching { ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java)) }
+            try {
+                ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+                CollectionDiagnostics.record(this, "Экран открыт; команда повторного запуска CollectorService отправлена")
+            } catch (e: Exception) {
+                val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(140) ?: e.javaClass.simpleName
+                CollectionDiagnostics.record(this, "Не удалось запустить CollectorService из Activity: $reason", false)
+            }
         }
     }
 }
@@ -236,6 +262,7 @@ private fun TelemetryProApp(
                 status = if (snapshot == null) "Ожидание первого снимка телеметрии" else "Локальная история обновлена"
             } catch (e: Exception) {
                 status = e.message ?: "Ошибка чтения данных"
+                diagnostics = "Ошибка обновления экрана: ${e.message ?: e.javaClass.simpleName}"
             } finally {
                 refreshInFlight = false
             }
