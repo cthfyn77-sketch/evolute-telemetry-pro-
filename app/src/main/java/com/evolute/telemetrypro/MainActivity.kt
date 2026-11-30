@@ -182,6 +182,21 @@ class MainActivity : ComponentActivity() {
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onServerTripDiagnostics = {
+                    val tokens = tokenStore.get() ?: throw IOException("Сначала войдите в EVACONNECT")
+                    val raw = Python.getInstance().getModule("evaconnect_android")
+                        .callAttr("fetch_trip_history", tokens.access, tokens.refresh).toString()
+                    val result = JSONObject(raw)
+                    if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Ошибка истории поездок"))
+                    val access = result.optString("access_token", tokens.access)
+                    val refresh = result.optString("refresh_token", tokens.refresh)
+                    if (access.isNotBlank() && refresh.isNotBlank()) {
+                        tokenStore.save(tokens.copy(access = access, refresh = refresh))
+                    }
+                    result.remove("access_token")
+                    result.remove("refresh_token")
+                    result.toString(2)
+                },
                 onExportCsv = {
                     val fileName = "evolute_telemetry_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".csv"
                     csvExportLauncher.launch(fileName)
@@ -215,6 +230,7 @@ private fun TelemetryProApp(
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
+    onServerTripDiagnostics: suspend () -> String,
     onExportCsv: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -231,6 +247,8 @@ private fun TelemetryProApp(
     var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
     var vehicleState by remember { mutableStateOf(VehicleMovementState.State.UNKNOWN) }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
+    var serverTripDiagnostics by remember { mutableStateOf("Проверка серверной истории ещё не выполнялась") }
+    var serverTripDiagnosticsLoading by remember { mutableStateOf(false) }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
@@ -652,6 +670,27 @@ private fun TelemetryProApp(
                         Text("Все локально сохранённые снимки телеметрии, включая исходные данные датчиков.", color = Muted, fontSize = 11.sp)
                     }
                     else -> {
+                        Text("Серверная история поездок EVACONNECT", color = Cyan, fontSize = 14.sp)
+                        Text("Однократный запрос фильтров, первых пяти поездок и подробностей первой записи. Только чтение; результат очищен от токенов и идентификаторов.", color = Muted, fontSize = 11.sp)
+                        Button(
+                            enabled = session && !serverTripDiagnosticsLoading,
+                            onClick = {
+                                serverTripDiagnosticsLoading = true
+                                scope.launch {
+                                    try {
+                                        serverTripDiagnostics = withContext(Dispatchers.IO) { onServerTripDiagnostics() }
+                                    } catch (e: Exception) {
+                                        serverTripDiagnostics = e.message ?: "Не удалось получить серверную историю"
+                                    } finally {
+                                        serverTripDiagnosticsLoading = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (serverTripDiagnosticsLoading) "Запрос истории…" else "Проверить серверную историю")
+                        }
+                        Text(serverTripDiagnostics, color = Muted, fontSize = 10.sp)
                         TextButton(onClick = { showTechnicalSensors = !showTechnicalSensors }) {
                             Text(if (showTechnicalSensors) "Скрыть технические датчики" else "Показать технические датчики")
                         }
