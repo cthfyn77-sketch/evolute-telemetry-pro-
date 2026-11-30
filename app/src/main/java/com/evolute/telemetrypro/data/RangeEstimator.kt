@@ -124,10 +124,12 @@ class RangeEstimator {
                         (current.socPercent - previous.socPercent) * fraction
                     val consumed = baselineSoc - checkpointSoc + pendingStationaryConsumption
 
-                    if (consumed > EPSILON && consumed.isFinite() &&
+                    if (consumed >= -EPSILON && consumed.isFinite() &&
                         baselineSoc in 0.0..100.0 && checkpointSoc in 0.0..100.0
                     ) {
-                        validIntervals.add(consumed / STEP_KM)
+                        // A zero-SOC-change kilometre is still a real sample
+                        // and remains in the 20 km rolling window.
+                        validIntervals.add(consumed.coerceAtLeast(0.0) / STEP_KM)
                         if (validIntervals.size > MAX_VALID_INTERVALS) {
                             validIntervals.removeAt(0)
                         }
