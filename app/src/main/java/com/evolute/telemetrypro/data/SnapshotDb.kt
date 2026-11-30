@@ -155,6 +155,27 @@ class SnapshotDb private constructor(context: Context) :
         }
 
 
+    /** Daily distance reconstructed from odometer deltas and EVACONNECT vehicle timestamps. */
+    fun dailyMileageKm(limit: Int = 20_000): Double? =
+        readableDatabase.rawQuery(
+            """SELECT captured_ms,api_updated_at,odometer,online,charging
+               FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?""",
+            arrayOf(limit.coerceIn(2, 20_000).toString())
+        ).use { cursor ->
+            val samples = buildList {
+                while (cursor.moveToNext()) add(
+                    DailyMileageCalculator.Sample(
+                        capturedAtMs = cursor.getLong(0),
+                        vehicleUpdatedAt = if (cursor.isNull(1)) null else cursor.getString(1),
+                        odometerKm = cursor.getDouble(2),
+                        online = cursor.getInt(3) == 1,
+                        charging = cursor.getInt(4) == 1
+                    )
+                )
+            }.asReversed()
+            DailyMileageCalculator.distanceTodayKm(samples)
+        }
+
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(

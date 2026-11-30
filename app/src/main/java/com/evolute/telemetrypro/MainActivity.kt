@@ -70,6 +70,7 @@ private data class RefreshState(
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
     val batteryTempC: Double?,
+    val dailyMileageKm: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
     val vehicleState: VehicleMovementState.State,
@@ -137,7 +138,7 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.dailyMileageKm(), db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -207,6 +208,7 @@ private fun TelemetryProApp(
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
+    var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
@@ -233,6 +235,7 @@ private fun TelemetryProApp(
                 count = result.count
                 estimate = result.estimate
                 batteryTempC = result.batteryTempC
+                dailyMileageKm = result.dailyMileageKm
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
                 vehicleState = result.vehicleState
@@ -433,6 +436,7 @@ private fun TelemetryProApp(
                         HomeDashboard(
                             soc = snapshot?.soc,
                             batteryTempC = batteryTempC,
+                            dailyMileageKm = dailyMileageKm,
                             rangeKm = estimate?.rangeKm,
                             stockRangeKm = snapshot?.stockRange,
                             rangeDescription = rangeDescription,
@@ -644,6 +648,7 @@ private fun TelemetryProApp(
 private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
+    dailyMileageKm: Double?,
     rangeKm: Double?,
     stockRangeKm: Double?,
     rangeDescription: String,
@@ -727,6 +732,8 @@ private fun HomeDashboard(
             stockRangeKm = stockRangeKm
         )
 
+        DashboardDailyMileageTile(dailyMileageKm = dailyMileageKm)
+
         Card(
             Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -756,6 +763,37 @@ private fun HomeDashboard(
                 value = "$sampleCount измерений",
                 detail = gapDetail,
                 modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun DashboardDailyMileageTile(dailyMileageKm: Double?) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("ДНЕВНОЙ ПРОБЕГ", color = Muted, fontSize = 10.sp, letterSpacing = 0.65.sp)
+            Text(
+                dailyMileageKm?.takeIf { it.isFinite() && it >= 0.0 }
+                    ?.let { "${"%.1f".format(it)} км" } ?: "— км",
+                color = Color.White,
+                fontSize = 27.sp,
+                lineHeight = 31.sp,
+                maxLines = 1
+            )
+            Text(
+                if (dailyMileageKm == null) "Ожидание времени автомобиля EVACONNECT"
+                else "Пройдено с начала дня по времени автомобиля",
+                color = Muted,
+                fontSize = 11.sp
             )
         }
     }
