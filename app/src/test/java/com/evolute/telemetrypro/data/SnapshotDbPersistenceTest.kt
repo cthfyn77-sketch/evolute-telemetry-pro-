@@ -35,8 +35,9 @@ class SnapshotDbPersistenceTest {
             // interpolated as if the two online readings were continuous.
             val estimator = RangeEstimator()
             rangeSamples.forEach(estimator::add)
-            assertEquals(RangeEstimator.Source.OEM_FALLBACK,
-                estimator.estimate(98.0, 170.0)?.source)
+            // The offline marker breaks continuity, and three snapshots
+            // are not enough to produce the minimum eight measured intervals.
+            assertEquals(null, estimator.estimate(98.0, 170.0))
         } finally {
             db.close()
             SnapshotDb.resetForTests()
