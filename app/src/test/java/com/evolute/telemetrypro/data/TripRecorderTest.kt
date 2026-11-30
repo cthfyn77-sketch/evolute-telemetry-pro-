@@ -200,4 +200,30 @@ class TripRecorderTest {
         sample(ready = true) // second consecutive eligible point confirms movement
         assertNotNull(db.activeTrip())
     }
+    @Test fun analyticsUseVehicleTimestampAndPersistItsOffset() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val vehicleTime = "2026-11-30T09:29:13+03:00"
+            val snapshot = TelemetrySnapshot(
+                92.0, 37_523.0, null, true, true, vehicleTime,
+                mapOf("lat" to "55.75", "lon" to "37.61")
+            )
+            db.insert(snapshot, false)
+
+            val expected = java.time.Instant.parse("2026-11-30T06:29:13Z").toEpochMilli()
+            assertEquals(expected, db.recentSamples(1).single().capturedAtMillis)
+            assertEquals("+03:00", db.tripHistorySamples(1).single().timeZoneId)
+
+            val tripId = db.startTrip(expected, 37_523.0, 92.0, 55.75, 37.61, "+03:00")
+            assertEquals("+03:00", db.recentTrips(1).single { it.id == tripId }.timeZoneId)
+        } finally {
+            db.close()
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
