@@ -126,6 +126,7 @@ class RangeEstimator {
             // bridge even a short API outage by interpolating between the
             // surrounding online samples.
             if (!previous.online || !current.online) {
+                retainLatestInterval(validIntervals)
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -136,6 +137,7 @@ class RangeEstimator {
             // unfinished interval after unplugging, but retain completed
             // valid intervals from before the charge.
             if (previous.charging || current.charging) {
+                retainLatestInterval(validIntervals)
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -146,6 +148,11 @@ class RangeEstimator {
             // Keep the last valid rolling window, but restart the unfinished
             // interval at the first sample received after the outage.
             if (current.capturedAtMillis - previous.capturedAtMillis > TELEMETRY_GAP_MILLIS) {
+                if (distance > MAX_SAMPLE_DISTANCE_KM) {
+                    validIntervals.clear()
+                } else {
+                    retainLatestInterval(validIntervals)
+                }
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -155,7 +162,8 @@ class RangeEstimator {
             // A SOC rise indicates regeneration or a sensor reset. Discard
             // only the unfinished interval; previously measured consumption
             // remains part of the rolling historical window.
-            if (current.socPercent - previous.socPercent >= SOC_RISE_RESET_PERCENT) {
+            if (current.socPercent - previous.socPercent > EPSILON) {
+                retainLatestInterval(validIntervals)
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -163,6 +171,7 @@ class RangeEstimator {
             }
 
             if (distance < -EPSILON) {
+                validIntervals.clear()
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -213,6 +222,14 @@ class RangeEstimator {
         )
     }
 
+
+    private fun retainLatestInterval(intervals: MutableList<Double>) {
+        if (intervals.size > 1) {
+            val latest = intervals.last()
+            intervals.clear()
+            intervals.add(latest)
+        }
+    }
 
     @Synchronized
     fun clear() {
