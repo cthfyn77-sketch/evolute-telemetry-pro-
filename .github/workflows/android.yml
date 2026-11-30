@@ -51,7 +51,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evolute-signing"
           printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/evolute-signing/release.jks"
           test -s "$RUNNER_TEMP/evolute-signing/release.jks"
-          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/evolute-signing/release.jks" >> "$GITHUB_ENV"
+          {
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/evolute-signing/release.jks"
+            echo "SIGNING_KEYSTORE_PASSWORD=$SIGNING_KEYSTORE_PASSWORD"
+            echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS"
+            echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
