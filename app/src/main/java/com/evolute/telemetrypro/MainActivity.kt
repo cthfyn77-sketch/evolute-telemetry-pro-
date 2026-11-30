@@ -675,7 +675,7 @@ private fun TelemetryProApp(
                             colors = CardDefaults.cardColors(containerColor = Panel)
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                // Diagnostic only: reads persisted timestamp metadata; does not change telemetry collection.\n                                Text("Часовой пояс автомобиля", color = Cyan, fontSize = 17.sp)
+                                Text("Часовой пояс автомобиля", color = Cyan, fontSize = 17.sp)
                                 Text(
                                     "Проверка использует GPS-координаты автомобиля из EVACONNECT, определяет часовой пояс офлайн и проверяет carStateUpdatedAt. Координаты и идентификаторы не выводятся.",
                                     color = Muted, fontSize = 12.sp
