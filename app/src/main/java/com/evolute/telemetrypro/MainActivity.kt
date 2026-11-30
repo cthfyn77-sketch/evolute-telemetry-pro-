@@ -153,7 +153,11 @@ class MainActivity : ComponentActivity() {
                 },
                 onRecordedTrips = { SnapshotDb.get(this).recentTrips(30) },
                 onRecordedChargingSessions = { SnapshotDb.get(this).recentChargingSessions(30) },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onSocSamples = { periodMs ->
+                    val db = SnapshotDb.get(this)
+                    val since = (db.latestVehicleUpdatedAtMs() ?: System.currentTimeMillis()) - periodMs
+                    db.recentSocSamples(since)
+                },
                             )
         }
     }
@@ -315,7 +319,8 @@ private fun TelemetryProApp(
     LaunchedEffect(session, tab, count, socPeriodDays) {
         if (session && (tab == "Батарея" || tab == "Поездки" || tab == "Зарядки")) {
             try {
-                val since = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+                val periodMs = socPeriodDays.toLong() * 86_400_000L
+                val since = periodMs
                 val loaded = withContext(Dispatchers.IO) { onSocSamples(since) }
                 socSamples = loaded
                 selectedSocIndex = (loaded.size - 1).coerceAtLeast(0)
@@ -667,33 +672,6 @@ private fun TelemetryProApp(
                         Text("Из расчёта исключаются зарядка, офлайн-снимки, разрывы телеметрии, скачки одометра и резкие изменения SOC. Показатель SOC не равен энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
                     }
                     else -> {
-                        var timezoneReport by remember { mutableStateOf("Нажмите «Проверить», чтобы прочитать временные поля последней телеметрии.") }
-                        var timezoneBusy by remember { mutableStateOf(false) }
-                        Card(
-                            Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = Panel)
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Часовой пояс автомобиля", color = Cyan, fontSize = 17.sp)
-                                Text(
-                                    "Проверка использует GPS-координаты автомобиля из EVACONNECT, определяет часовой пояс офлайн и проверяет carStateUpdatedAt. Координаты и идентификаторы не выводятся.",
-                                    color = Muted, fontSize = 12.sp
-                                )
-                                Button(enabled = !timezoneBusy, onClick = {
-                                    timezoneBusy = true
-                                    scope.launch {
-                                        timezoneReport = try {
-                                            withContext(Dispatchers.IO) { onTimezoneDiagnostics() }
-                                        } catch (e: Exception) {
-                                            e.message ?: "Не удалось прочитать диагностику"
-                                        }
-                                        timezoneBusy = false
-                                    }
-                                }) { Text(if (timezoneBusy) "Проверка…" else "Проверить") }
-                                Text(timezoneReport, color = Color.White, fontSize = 12.sp)
-                            }
-                        }
                         TextButton(onClick = { showTechnicalSensors = !showTechnicalSensors }) {
                             Text(if (showTechnicalSensors) "Скрыть технические датчики" else "Показать технические датчики")
                         }
