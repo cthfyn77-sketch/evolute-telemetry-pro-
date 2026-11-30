@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -28,6 +29,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -431,6 +433,7 @@ private fun TelemetryProApp(
                             soc = snapshot?.soc,
                             batteryTempC = batteryTempC,
                             rangeKm = estimate?.rangeKm,
+                            stockRangeKm = snapshot?.stockRange,
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
@@ -641,6 +644,7 @@ private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
     rangeKm: Double?,
+    stockRangeKm: Double?,
     rangeDescription: String,
     odometer: Double?,
     vehicleStatus: String,
@@ -651,7 +655,12 @@ private fun HomeDashboard(
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     val rangeValue = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }
     val socProgress = socValue?.div(100.0)?.toFloat() ?: 0f
-    val rangeProgress = rangeValue?.div(120.0)?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f
+    val rangeProgress = rangeValue?.div(350.0)?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f
+    val rangeBarColor = animateColorAsState(
+        targetValue = rangeValue?.let(::rangeIndicatorColor) ?: Color(0xFF35434B),
+        animationSpec = tween(durationMillis = 650),
+        label = "dashboard-range-color"
+    ).value
     val animatedSocProgress = animateFloatAsState(
         targetValue = socProgress,
         animationSpec = tween(durationMillis = 650),
@@ -712,7 +721,9 @@ private fun HomeDashboard(
             detail = if (rangeValue == null) "Ожидание собственного расчёта" else rangeDescription,
             progress = animatedRangeProgress,
             modifier = Modifier.fillMaxWidth(),
-            aboveMaximum = rangeValue != null && rangeValue > 120.0
+            aboveMaximum = false,
+            solidBarColor = rangeBarColor,
+            stockRangeKm = stockRangeKm
         )
 
         Card(
@@ -757,7 +768,8 @@ private fun DashboardRangeTile(
     progress: Float,
     modifier: Modifier = Modifier,
     aboveMaximum: Boolean,
-    solidBarColor: Color? = null
+    solidBarColor: Color? = null,
+    stockRangeKm: Double? = null
 ) {
     Card(
         modifier,
@@ -768,7 +780,16 @@ private fun DashboardRangeTile(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.65.sp, maxLines = 1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.65.sp, maxLines = 1)
+                if (stockRangeKm != null || title == "НАШ ЗАПАС ХОДА") {
+                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text("Штатный", color = Muted, fontSize = 9.sp, lineHeight = 10.sp)
+                        Text(stockRangeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${it.toInt()} км" } ?: "— км",
+                            color = Color.White, fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1)
+                    }
+                }
+            }
             Text(value, color = Color.White, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
             Canvas(Modifier.fillMaxWidth().height(5.dp)) {
                 val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
@@ -819,6 +840,16 @@ private fun DashboardRangeTile(
                 maxLines = 2
             )
         }
+    }
+}
+
+private fun rangeIndicatorColor(rangeKm: Double): Color {
+    // One-kilometre resolution: red at 0 km, yellow at 175 km, green at 350 km.
+    val kilometres = rangeKm.roundToInt().coerceIn(0, 350)
+    return if (kilometres <= 175) {
+        lerp(Color(0xFFE84D4D), Color(0xFFFFD34D), kilometres / 175f)
+    } else {
+        lerp(Color(0xFFFFD34D), Color(0xFF35C978), (kilometres - 175) / 175f)
     }
 }
 
