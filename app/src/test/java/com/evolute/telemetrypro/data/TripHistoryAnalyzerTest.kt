@@ -5,8 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripHistoryAnalyzerTest {
-    private fun sample(t: Long, odo: Double, soc: Double = 90.0, online: Boolean = true, charging: Boolean = false) =
-        TripHistorySample(t, odo, soc, online, charging)
+    private fun sample(t: Long, odo: Double, soc: Double = 90.0, online: Boolean = true, charging: Boolean = false, timeZoneId: String = "") =
+        TripHistorySample(t, odo, soc, online, charging, timeZoneId = timeZoneId)
 
     @Test fun buildsTripFromObservedOdometerIncrements() {
         val report = TripHistoryAnalyzer.analyze(listOf(
@@ -176,4 +176,16 @@ class TripHistoryAnalyzerTest {
         assertTrue(report.trips.isEmpty())
         assertEquals(0, report.sampleCount)
     }
+    @Test fun dailySummaryUsesOffsetFromVehicleTimestamp() {
+        val zone = java.time.ZoneOffset.ofHours(3)
+        val start = java.time.LocalDate.of(2026, 11, 30).atTime(9, 0).atOffset(zone).toInstant().toEpochMilli()
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(start, 10.0, 90.0, timeZoneId = "+03:00"),
+            sample(start + 30_000, 10.2, 89.0, timeZoneId = "+03:00")
+        ), nowMs = start + 60_000)
+
+        assertEquals(java.time.LocalDate.of(2026, 11, 30), report.dailySummaries.single().date)
+        assertEquals("+03:00", report.dailySummaries.single().timeZoneId)
+    }
+
 }
