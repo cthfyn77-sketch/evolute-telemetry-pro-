@@ -58,8 +58,9 @@ class RangeEstimator {
                     sample.odometerKm >= pending.odometerKm - EPSILON &&
                     sample.odometerKm - pending.odometerKm <= MAX_SAMPLE_DISTANCE_KM &&
                     sample.socPercent - pending.socPercent >= -MAX_SOC_DROP_PERCENT -> {
+                    // The rollback candidate confirms the odometer reset only;
+                    // it must not become a consumption interval in the new segment.
                     pendingRollback = null
-                    append(pending)
                     append(sample)
                     return
                 }
