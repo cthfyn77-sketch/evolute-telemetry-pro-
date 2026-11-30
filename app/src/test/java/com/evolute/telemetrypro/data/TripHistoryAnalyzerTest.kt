@@ -171,6 +171,19 @@ class TripHistoryAnalyzerTest {
         assertEquals(60_000L, report.dailySummaries[1].totalObservedDurationMs)
     }
 
+    @Test fun defaultDailySummaryUsesDeviceLocalTimezone() {
+        val zone = java.time.ZoneId.systemDefault()
+        val start = java.time.LocalDate.of(2026, 11, 26).atTime(23, 59)
+            .atZone(zone).toInstant().toEpochMilli()
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(start, 1.0), sample(start + 60_000, 1.2)
+        ), nowMs = start + 120_000)
+
+        assertEquals(java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(start), zone),
+            report.dailySummaries.single().date)
+        assertEquals(1, report.dailySummaries.single().tripCount)
+    }
+
     @Test fun emptyHistoryDoesNotInventTrips() {
         val report = TripHistoryAnalyzer.analyze(emptyList())
         assertTrue(report.trips.isEmpty())
