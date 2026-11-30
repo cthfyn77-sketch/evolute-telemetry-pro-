@@ -8,7 +8,8 @@ data class TripHistorySample(
     val online: Boolean,
     val charging: Boolean = false,
     val latitude: Double? = null,
-    val longitude: Double? = null
+    val longitude: Double? = null,
+    val timeZoneId: String = "UTC"
 )
 
 object TripHistoryAnalyzer {
@@ -24,7 +25,7 @@ object TripHistoryAnalyzer {
         val distanceKm: Double,
         val startSocPercent: Double,
         val endSocPercent: Double,
-        val timeZoneId: String = "Europe/Moscow"
+        val timeZoneId: String = "UTC"
     ) {
         val socUsedPercent: Double get() = (startSocPercent - endSocPercent).coerceAtLeast(0.0)
         /** Observed timestamp span; may include short stationary pauses. */
@@ -75,8 +76,7 @@ object TripHistoryAnalyzer {
     fun analyze(
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),
-        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow"),
-        zoneForCoordinates: (latitude: Double, longitude: Double) -> java.time.ZoneId? = { _, _ -> null }
+        zoneId: java.time.ZoneId = java.time.ZoneOffset.UTC
     ): Report {
         val samples = input.asSequence()
             .filter { it.capturedAtMs > 0 && it.odometerKm.isFinite() && it.odometerKm >= 0.0 &&
@@ -91,26 +91,16 @@ object TripHistoryAnalyzer {
         var lastMovement: TripHistorySample? = null
         var distance = 0.0
         var activeZone: java.time.ZoneId? = null
-        var lastKnownZone = zoneId
         var excludedGaps = 0
         var ignoredJumps = 0
-
-        fun zoneAt(sample: TripHistorySample): java.time.ZoneId? {
-            val lat = sample.latitude ?: return null
-            val lon = sample.longitude ?: return null
-            if (!lat.isFinite() || lat !in -90.0..90.0 ||
-                !lon.isFinite() || lon !in -180.0..180.0) return null
-            return zoneForCoordinates(lat, lon)
-        }
 
         fun finish() {
             val first = start
             val last = lastMovement
             if (first != null && last != null && distance > 0.0) {
-                zoneAt(last)?.let { lastKnownZone = it }
                 trips += Trip(first.capturedAtMs, last.capturedAtMs, first.odometerKm,
                     last.odometerKm, distance, first.socPercent, last.socPercent,
-                    (activeZone ?: lastKnownZone).id)
+                    (activeZone ?: zoneId).id)
             }
             start = null
             lastMovement = null
@@ -142,7 +132,7 @@ object TripHistoryAnalyzer {
             if (delta > 0.0) {
                 if (start == null) {
                     start = previous
-                    activeZone = zoneAt(previous) ?: zoneAt(current) ?: lastKnownZone
+                    activeZone = runCatching { java.time.ZoneId.of(previous.timeZoneId) }.getOrDefault(zoneId)
                 }
                 distance += delta
                 lastMovement = current
@@ -155,7 +145,7 @@ object TripHistoryAnalyzer {
         }
         finish()
         val orderedTrips = trips.asReversed()
-        val currentZone = samples.asReversed().firstNotNullOfOrNull(::zoneAt) ?: lastKnownZone
+        val currentZone = samples.lastOrNull()?.timeZoneId?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() } ?: zoneId
         val dayStartMs = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), currentZone)
             .atStartOfDay(currentZone).toInstant().toEpochMilli()
         val distanceToday = samples.zipWithNext().sumOf { (previous, current) ->
