@@ -7,7 +7,7 @@ class RangeEstimatorTest {
     private fun sample(soc: Double, odo: Double, minute: Int, charging: Boolean = false) =
         RangeEstimator.Sample(odo, soc, minute * 60_000L, charging)
 
-    @Test fun usesOemUntilEightCompleteKilometreIntervalsExist() {
+    @Test fun waitsForEightCompleteKilometreIntervalsBeforeEstimating() {
         val estimator = RangeEstimator()
         (0..7).forEach { km -> estimator.add(sample(100.0 - km * 0.4, km.toDouble(), km)) }
         assertNull(estimator.estimate(97.2, 250.0))
