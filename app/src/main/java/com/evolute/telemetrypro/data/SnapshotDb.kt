@@ -221,16 +221,48 @@ class SnapshotDb private constructor(context: Context) :
             c.getInt(3) == 1, c.getInt(4).let { if (it < 0) null else it == 1 }, if (c.isNull(5)) null else c.getString(5), sensors)
     }
 
-    fun recentSamples(limit: Int = 500): List<RangeEstimator.Sample> =
-        readableDatabase.rawQuery(
-            "SELECT odometer,soc,captured_ms,charging FROM samples WHERE online = 1 ORDER BY id DESC LIMIT ?",
-            arrayOf(limit.toString())
-        ).use { c ->
-            val result = ArrayList<RangeEstimator.Sample>()
-            while (c.moveToNext()) result.add(RangeEstimator.Sample(c.getDouble(0), c.getDouble(1), c.getLong(2), c.getInt(3) == 1))
-            result.reverse()
-            result
+    /**
+     * Full input history needed to reconstruct the rolling 20-km range estimate
+     * after process restart. Keep every online sample in the latest 20 km,
+     * including repeated odometer values while parked, plus all samples at the
+     * nearest preceding odometer value as the starting anchor.
+     *
+     * Do not cap by row count: dense telemetry can easily exceed 500 records
+     * inside the estimator's distance window.
+     */
+    fun recentSamples(): List<RangeEstimator.Sample> {
+        val latestOdometer = readableDatabase.rawQuery(
+            "SELECT odometer FROM samples WHERE online = 1 ORDER BY captured_ms DESC, id DESC LIMIT 1",
+            null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getDouble(0) else return emptyList()
         }
+        val cutoff = latestOdometer - 20.0
+        return readableDatabase.rawQuery(
+            """SELECT odometer,soc,captured_ms,charging
+               FROM samples
+               WHERE online = 1 AND (
+                   odometer >= ? OR
+                   odometer = (
+                       SELECT MAX(odometer) FROM samples
+                       WHERE online = 1 AND odometer < ?
+                   )
+               )
+               ORDER BY captured_ms ASC, id ASC""",
+            arrayOf(cutoff.toString(), cutoff.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(
+                    RangeEstimator.Sample(
+                        cursor.getDouble(0),
+                        cursor.getDouble(1),
+                        cursor.getLong(2),
+                        cursor.getInt(3) == 1
+                    )
+                )
+            }
+        }
+    }
 
     companion object {
         /** Parse EVACONNECT ISO-8601 timestamps without consulting the phone timezone. */
