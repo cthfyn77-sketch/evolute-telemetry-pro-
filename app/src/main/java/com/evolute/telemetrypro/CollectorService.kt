@@ -26,24 +26,33 @@ class CollectorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CollectionDiagnostics.record(this, "CollectorService: onCreate вызван")
         createChannel()
         startForeground(NOTIFICATION_ID, notification("Ожидание подключения EVACONNECT"))
+        CollectionDiagnostics.record(this, "CollectorService переведён в foreground")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        CollectionDiagnostics.record(this, "CollectorService: получена команда onStartCommand")
         if (intent?.action == "STOP") {
             pollJob?.cancel()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        if (pollJob?.isActive == true) return START_STICKY
+        if (pollJob?.isActive == true) {
+            CollectionDiagnostics.record(this, "CollectorService уже выполняет сбор")
+            return START_STICKY
+        }
 
         pollJob = scope.launch {
             val tokenStore = KeystoreTokenStore(this@CollectorService)
             try {
+                CollectionDiagnostics.record(this@CollectorService, "Инициализация Python/Chaquopy")
                 if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
+                CollectionDiagnostics.record(this@CollectorService, "Python запущен; загрузка модуля EVACONNECT")
                 val bridge = Python.getInstance().getModule("evaconnect_android")
+                CollectionDiagnostics.record(this@CollectorService, "Модуль EVACONNECT загружен; начинается опрос")
                 while (isActive) {
                     try {
                         val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
@@ -97,8 +106,16 @@ class CollectorService : Service() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                updateNotification("Не удалось запустить EVACONNECT: ${e.message?.take(110) ?: e.javaClass.simpleName}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(140) ?: e.javaClass.simpleName
+                CollectionDiagnostics.record(
+                    this@CollectorService,
+                    "Критическая ошибка инициализации сбора (${e.javaClass.simpleName}): $reason",
+                    false
+                )
+                updateNotification("Не удалось запустить EVACONNECT: $reason")
             }
         }
         return START_STICKY
@@ -129,6 +146,7 @@ class CollectorService : Service() {
     }
 
     override fun onDestroy() {
+        CollectionDiagnostics.record(this, "CollectorService: onDestroy; сбор остановлен")
         pollJob?.cancel()
         scope.cancel()
         super.onDestroy()
