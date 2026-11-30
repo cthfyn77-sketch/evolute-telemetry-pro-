@@ -27,6 +27,12 @@ android {
     }
 
     buildTypes {
+        // Every installable APK, including Debug builds, uses the one permanent
+        // application signing identity. Never publish an APK signed by the
+        // Android-generated debug key.
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("release")
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
