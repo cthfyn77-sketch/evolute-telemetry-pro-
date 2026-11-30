@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
@@ -116,6 +118,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = KeystoreTokenStore(this)
+        val csvExportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+            if (uri != null) {
+                lifecycleScope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val output = contentResolver.openOutputStream(uri)
+                                ?: throw IOException("Не удалось открыть файл для записи")
+                            output.use { SnapshotDb.get(this@MainActivity).writeCsv(it) }
+                        }
+                    }.onSuccess { rows ->
+                        Toast.makeText(this@MainActivity, "CSV сохранён • $rows записей", Toast.LENGTH_LONG).show()
+                    }.onFailure { error ->
+                        Toast.makeText(this@MainActivity, error.message ?: "Не удалось сохранить CSV", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -162,7 +181,11 @@ class MainActivity : ComponentActivity() {
                     val cutoff = periodMs?.let { System.currentTimeMillis() - it }
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) }
+                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onExportCsv = {
+                    val fileName = "evolute_telemetry_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".csv"
+                    csvExportLauncher.launch(fileName)
+                }
             )
         }
     }
@@ -191,7 +214,8 @@ private fun TelemetryProApp(
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
-    onSocSamples: suspend (Long) -> List<SocSample>
+    onSocSamples: suspend (Long) -> List<SocSample>,
+    onExportCsv: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -621,6 +645,11 @@ private fun TelemetryProApp(
                             MetricCard("Пробег на 1% SOC", report.kmPerSocPercent?.let { "${"%.2f".format(it)} км" } ?: "Недостаточно данных", "Оценка по накопленным наблюдениям, не прогноз запаса хода")
                         }
                         Text("Из расчёта исключаются зарядка, офлайн-снимки, разрывы телеметрии, скачки одометра и резкие изменения SOC. Показатель SOC не равен энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onExportCsv, modifier = Modifier.fillMaxWidth()) {
+                            Text("Выгрузить историю CSV")
+                        }
+                        Text("Все локально сохранённые снимки телеметрии, включая исходные данные датчиков.", color = Muted, fontSize = 11.sp)
                     }
                     else -> {
                         TextButton(onClick = { showTechnicalSensors = !showTechnicalSensors }) {
