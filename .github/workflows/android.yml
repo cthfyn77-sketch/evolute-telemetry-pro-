@@ -1,4 +1,4 @@
-name: Android verification and signed release
+name: Android verification and permanently signed APKs
 on:
   push:
     branches: [ main, 'feature/**', 'work/**' ]
@@ -10,10 +10,10 @@ on:
         type: boolean
         default: false
       build_debug_apk:
-        description: "Build and upload an unsigned debug APK"
+        description: "Build and upload Debug APK signed with the permanent certificate"
         required: true
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:
@@ -37,21 +37,8 @@ jobs:
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
 
-      - name: Build debug APK
-        id: build_debug
-        if: success() && github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true
-        run: gradle --no-daemon :app:assembleDebug
-
-      - name: Upload debug APK
-        if: always() && steps.build_debug.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true
-        uses: actions/upload-artifact@v4
-        with:
-          name: evolute-telemetry-pro-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
       - name: Prepare permanent signing key
-        if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/')) || (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true))
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
@@ -68,7 +55,39 @@ jobs:
           test -s "$RUNNER_TEMP/evolute-signing/release.jks"
           echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/evolute-signing/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build Debug APK with permanent signature
+        id: build_debug
+        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.build_debug_apk == true) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/work/')))
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/evolute-signing/release.jks
+          SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Verify permanent Debug APK certificate
+        if: steps.build_debug.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK_SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -s "$APK"
+          "$APK_SIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/debug-apk-signature.txt"
+          EXPECTED="ee10dbf808f3362a5bc1a987a9c6c155a770c21e7bfcc53e2f482225c7ba8bcf"
+          ACTUAL="$(sed -n 's/.*certificate SHA-256 digest: *//p' "$RUNNER_TEMP/debug-apk-signature.txt" | head -n 1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+          test "$ACTUAL" = "$EXPECTED" || (echo "Debug APK certificate does not match the permanent signing certificate" >&2; exit 1)
+          sha256sum "$APK"
+
+      - name: Upload permanently signed Debug APK
+        if: always() && steps.build_debug.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: evolute-telemetry-pro-debug-permanent-signature
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Build signed Release APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         env:
           SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/evolute-signing/release.jks
@@ -77,7 +96,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
 
-      - name: Verify permanent APK certificate
+      - name: Verify permanent Release APK certificate
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         shell: bash
         run: |
@@ -85,14 +104,13 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           APK_SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -s "$APK"
-          "$APK_SIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apk-signature.txt"
+          "$APK_SIGNER" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/release-apk-signature.txt"
           EXPECTED="ee10dbf808f3362a5bc1a987a9c6c155a770c21e7bfcc53e2f482225c7ba8bcf"
-          ACTUAL="$(sed -n 's/.*certificate SHA-256 digest: *//p' "$RUNNER_TEMP/apk-signature.txt" | head -n 1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
-          test -n "$EXPECTED"
-          test "$ACTUAL" = "$EXPECTED" || (echo "APK certificate does not match the permanent signing certificate" >&2; exit 1)
+          ACTUAL="$(sed -n 's/.*certificate SHA-256 digest: *//p' "$RUNNER_TEMP/release-apk-signature.txt" | head -n 1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+          test "$ACTUAL" = "$EXPECTED" || (echo "Release APK certificate does not match the permanent signing certificate" >&2; exit 1)
           sha256sum "$APK"
 
-      - name: Upload signed release APK
+      - name: Upload permanently signed Release APK
         if: github.event_name == 'workflow_dispatch' && inputs.build_apk == true
         uses: actions/upload-artifact@v4
         with:
