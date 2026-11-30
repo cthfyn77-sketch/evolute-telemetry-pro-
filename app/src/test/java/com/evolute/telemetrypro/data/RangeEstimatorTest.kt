@@ -69,6 +69,17 @@ class RangeEstimatorTest {
         assertEquals(170.476190476, result.rangeKm, 0.001)
     }
 
+    @Test fun includesPartialDrivingAndParkedLossInRollingConsumption() {
+        val estimator = RangeEstimator()
+        val (odo, soc) = feedIntervals(estimator, intervalConsumptions = List(20) { 0.5 })
+        estimator.add(sample(soc - 0.2, odo + 0.5, 21))
+        estimator.add(sample(soc - 0.5, odo + 0.5, 22))
+        val result = estimator.estimate(soc - 0.5, 180.0)!!
+        assertEquals(RangeEstimator.Source.MEASURED_1_KM, result.source)
+        assertEquals(52.5, result.socPer100Km, 0.001)
+        assertEquals(20.0, result.distanceWindowKm, 0.001)
+    }
+
     @Test fun carriesStationaryLossIntoFirstCompletedKilometre() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
