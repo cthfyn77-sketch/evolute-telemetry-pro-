@@ -38,7 +38,6 @@ class TripRecorder {
                 it.online && it.ready && !it.charging && now - it.capturedAtMs in 0..START_LOOKBACK_MS
             }
             val odometerMoved = odometerBaseline != null &&
-                now - odometerBaseline.capturedAtMs in 1..MAX_GPS_SAMPLE_GAP_MS &&
                 telemetry.odometer - odometerBaseline.odometerKm >= ODOMETER_EPSILON_KM &&
                 telemetry.odometer - odometerBaseline.odometerKm <= MAX_PLAUSIBLE_INTERVAL_KM
             val gpsMoved = gpsBaseline != null &&
@@ -53,7 +52,6 @@ class TripRecorder {
         val previousOdometer = previous?.odometerKm ?: active.endOdometer
         val odometerDelta = telemetry.odometer - previousOdometer
         val odometerMoved = previous?.online == true &&
-            now - previous.capturedAtMs in 1..MAX_GPS_SAMPLE_GAP_MS &&
             odometerDelta >= ODOMETER_EPSILON_KM && odometerDelta <= MAX_PLAUSIBLE_INTERVAL_KM
         var gpsReferenceLat = active.gpsReferenceLat ?: active.endLat
         var gpsReferenceLon = active.gpsReferenceLon ?: active.endLon
