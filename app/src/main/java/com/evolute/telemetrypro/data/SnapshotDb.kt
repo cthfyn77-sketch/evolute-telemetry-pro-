@@ -677,7 +677,9 @@ class SnapshotDb private constructor(context: Context) :
      * Privacy-filtered vehicle clock diagnostics. Coordinates are used locally
      * to resolve an IANA zone and are never included in the returned report.
      */
-    fun timezoneDiagnostics(\n        zoneForCoordinates: (latitude: Double, longitude: Double) -> java.time.ZoneId? = VehicleTimeZoneResolver::zoneForCoordinates\n    ): String {
+    fun timezoneDiagnostics(
+        zoneForCoordinates: (latitude: Double, longitude: Double) -> java.time.ZoneId? = VehicleTimeZoneResolver::zoneForCoordinates
+    ): String {
         val row = readableDatabase.rawQuery(
             "SELECT api_updated_at,sensors_json FROM samples WHERE online=1 ORDER BY id DESC LIMIT 1",
             null
