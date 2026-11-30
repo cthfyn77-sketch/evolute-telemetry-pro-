@@ -145,13 +145,12 @@ class SnapshotDbPersistenceTest {
                         stockRange = 180.0,
                         online = true,
                         ready = false,
-                        updatedAt = "2026-11-27T12:00:00Z",
+                        updatedAt = java.time.Instant.ofEpochMilli(1_800_000_000_000L + km * 2_000L).toString(),
                         sensors = mapOf("12VBatteryVoltage" to (12.0 + km * 0.1).toString())
                     )
                 )
-                // SnapshotDb timestamps rows with the wall clock. Keep each
-                // synthetic sample distinct so RangeEstimator can replay them
-                // in strictly increasing capture-time order.
+                // Simulate EVACONNECT advancing carStateUpdatedAt for each new
+                // vehicle state so the analytics timeline remains monotonic.
                 Thread.sleep(2)
             }
 
