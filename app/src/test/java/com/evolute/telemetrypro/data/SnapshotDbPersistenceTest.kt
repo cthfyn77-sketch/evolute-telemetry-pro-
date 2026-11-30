@@ -329,4 +329,41 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun rangeHistoryLoadsTheWholeLastTwentyKilometresIncludingParkedSamples() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            // 35 telemetry records per kilometre: the latest 20 km contain
+            // substantially more than the old 500-row limit.
+            repeat(1051) { index ->
+                db.insert(TelemetrySnapshot(
+                    soc = 100.0 - index * 0.001,
+                    odometer = index / 35.0,
+                    stockRange = null,
+                    online = true,
+                    ready = false,
+                    updatedAt = null,
+                    sensors = emptyMap()
+                ))
+            }
+            db.writableDatabase.execSQL("UPDATE samples SET captured_ms = id * 1000")
+
+            val history = db.recentSamples()
+            assertTrue("The entire 20-km window must be restored, not just 500 rows", history.size > 500)
+            assertTrue("Include the preceding odometer anchor", history.first().odometerKm < 10.0)
+            assertEquals(30.0, history.last().odometerKm, 0.001)
+            assertTrue("Repeated odometer values while parked must be retained",
+                history.zipWithNext().any { (a, b) -> a.odometerKm == b.odometerKm })
+            assertTrue("History must be replayed in telemetry event-time order",
+                history.zipWithNext().all { (a, b) -> b.capturedAtMillis > a.capturedAtMillis })
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
