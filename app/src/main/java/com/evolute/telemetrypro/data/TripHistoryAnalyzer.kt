@@ -46,7 +46,7 @@ object TripHistoryAnalyzer {
         val totalDistanceKm: Double,
         val totalObservedDurationMs: Long,
         val totalSocUsedPercent: Double,
-        val timeZoneId: String = "Europe/Moscow"
+        val timeZoneId: String = "UTC"
     )
 
     data class Report(
