@@ -118,6 +118,10 @@ class RangeEstimator {
         var baselineSoc = samples.first().socPercent
         var nextCheckpoint = baselineDistance + STEP_KM
         val validIntervals = mutableListOf<Double>()
+        // Keep one last pre-boundary interval as a temporary bridge until
+        // eight complete post-boundary intervals replace it.
+        var carriedInterval = false
+        var intervalsAfterBoundary = 0
 
         for (index in 1 until samples.size) {
             val previous = samples[index - 1]
@@ -129,6 +133,8 @@ class RangeEstimator {
             // surrounding online samples.
             if (!previous.online || !current.online) {
                 retainLatestInterval(validIntervals)
+                carriedInterval = validIntervals.isNotEmpty()
+                intervalsAfterBoundary = 0
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -140,30 +146,32 @@ class RangeEstimator {
             // valid intervals from before the charge.
             if (previous.charging || current.charging) {
                 retainLatestInterval(validIntervals)
+                carriedInterval = validIntervals.isNotEmpty()
+                intervalsAfterBoundary = 0
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
                 continue
             }
 
-            // Do not infer consumption or distance across a telemetry outage.
-            // Keep the last valid rolling window, but restart the unfinished
-            // interval at the first sample received after the outage.
-            if (current.capturedAtMillis - previous.capturedAtMillis > TELEMETRY_GAP_MILLIS) {
-                // A prolonged outage invalidates the old consumption baseline.
-                // Short pauses below this threshold do not break a valid window.
-                validIntervals.clear()
-                baselineDistance = current.odometerKm
-                baselineSoc = current.socPercent
-                nextCheckpoint = baselineDistance + STEP_KM
-                continue
-            }
-
-            // A SOC rise indicates regeneration or a sensor reset. Discard
-            // only the unfinished interval; previously measured consumption
-            // remains part of the rolling historical window.
+            // A SOC rise indicates regeneration, a sensor reset, or a charge
+            // completed while the app was closed. Treat it as a boundary before
+            // considering elapsed time, preserving the latest completed interval.
             if (current.socPercent - previous.socPercent >= SOC_RISE_RESET_PERCENT - EPSILON) {
                 retainLatestInterval(validIntervals)
+                carriedInterval = validIntervals.isNotEmpty()
+                intervalsAfterBoundary = 0
+                baselineDistance = current.odometerKm
+                baselineSoc = current.socPercent
+                nextCheckpoint = baselineDistance + STEP_KM
+                continue
+            }
+
+            // A prolonged telemetry outage invalidates the old baseline.
+            if (current.capturedAtMillis - previous.capturedAtMillis > TELEMETRY_GAP_MILLIS) {
+                validIntervals.clear()
+                carriedInterval = false
+                intervalsAfterBoundary = 0
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -172,6 +180,8 @@ class RangeEstimator {
 
             if (distance < -EPSILON) {
                 validIntervals.clear()
+                carriedInterval = false
+                intervalsAfterBoundary = 0
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -192,6 +202,13 @@ class RangeEstimator {
                         baselineSoc in 0.0..100.0 && checkpointSoc in 0.0..100.0
                     ) {
                         validIntervals.add(consumed / STEP_KM)
+                        if (carriedInterval) {
+                            intervalsAfterBoundary++
+                            if (intervalsAfterBoundary >= MIN_VALID_INTERVALS) {
+                                validIntervals.removeAt(0)
+                                carriedInterval = false
+                            }
+                        }
                         if (validIntervals.size > MAX_WINDOW_INTERVALS) {
                             validIntervals.removeAt(0)
                         }
