@@ -69,7 +69,9 @@ class RangeEstimator {
                     sample.odometerKm - pending.odometerKm <= MAX_SAMPLE_DISTANCE_KM &&
                     sample.socPercent - pending.socPercent >= -MAX_SOC_DROP_PERCENT -> {
                     pendingRollback = null
-                    append(pending) // negative distance makes estimate() restart its baseline
+                    // The confirmation sample is the first trustworthy point
+                    // on the restarted odometer. Do not retain the candidate:
+                    // it would create a synthetic first kilometre after reset.
                     append(sample)
                     return
                 }
@@ -148,11 +150,9 @@ class RangeEstimator {
             // Keep the last valid rolling window, but restart the unfinished
             // interval at the first sample received after the outage.
             if (current.capturedAtMillis - previous.capturedAtMillis > TELEMETRY_GAP_MILLIS) {
-                if (distance > MAX_SAMPLE_DISTANCE_KM) {
-                    validIntervals.clear()
-                } else {
-                    retainLatestInterval(validIntervals)
-                }
+                // A prolonged outage invalidates the old consumption baseline.
+                // Short pauses below this threshold do not break a valid window.
+                validIntervals.clear()
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
                 nextCheckpoint = baselineDistance + STEP_KM
@@ -162,7 +162,7 @@ class RangeEstimator {
             // A SOC rise indicates regeneration or a sensor reset. Discard
             // only the unfinished interval; previously measured consumption
             // remains part of the rolling historical window.
-            if (current.socPercent - previous.socPercent > EPSILON) {
+            if (current.socPercent - previous.socPercent >= SOC_RISE_RESET_PERCENT - EPSILON) {
                 retainLatestInterval(validIntervals)
                 baselineDistance = current.odometerKm
                 baselineSoc = current.socPercent
@@ -243,7 +243,7 @@ class RangeEstimator {
         const val MAX_WINDOW_INTERVALS = 20
         const val EPSILON = 0.0001
         const val SOC_RISE_RESET_PERCENT = 0.2
-        const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
+        const val TELEMETRY_GAP_MILLIS = 5 * 60 * 1000L
         const val MAX_SAMPLE_DISTANCE_KM = 5.0
         const val MAX_SOC_DROP_PERCENT = 20.0
     }
