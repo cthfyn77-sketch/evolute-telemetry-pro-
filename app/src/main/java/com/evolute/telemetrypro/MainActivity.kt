@@ -714,12 +714,23 @@ private fun HomeDashboard(
                 verticalAlignment = androidx.compose.ui.Alignment.Top
             ) {
                 Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
-                Text(
-                    vehicleStatus,
-                    color = statusColor.copy(alpha = statusPulse),
-                    fontSize = 14.sp,
-                    maxLines = 1
-                )
+                Column(
+                    horizontalAlignment = androidx.compose.ui.Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        vehicleStatus,
+                        color = statusColor.copy(alpha = statusPulse),
+                        fontSize = 14.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        telemetryDetail,
+                        color = Muted,
+                        fontSize = 9.sp,
+                        maxLines = 2
+                    )
+                }
             }
             Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
             Text(
@@ -735,13 +746,6 @@ private fun HomeDashboard(
             VehicleIllustration(
                 Modifier.fillMaxSize(),
                 moving = vehicleStatus == "В пути"
-            )
-            Text(
-                telemetryDetail,
-                Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 4.dp, end = 2.dp),
-                color = Muted,
-                fontSize = 9.sp,
-                maxLines = 2
             )
         }
 
