@@ -167,6 +167,7 @@ object BatteryConsumptionAnalyzer {
 
         for (sample in samples) {
             if (!sample.online) {
+                pendingRollback = null
                 sawOffline = true
                 continue
             }
@@ -208,6 +209,7 @@ object BatteryConsumptionAnalyzer {
 
             val stationaryCharge = distance <= EPSILON && socChange > EPSILON
             if (sample.charging || previous.charging || stationaryCharge) {
+                pendingRollback = null
                 lastChargeBoundaryAtMs = sample.capturedAtMs
                 lastOnline = sample
                 resetBaseline(sample)
