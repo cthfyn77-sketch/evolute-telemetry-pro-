@@ -52,6 +52,7 @@ import com.evolute.telemetrypro.data.RangeSocResolver
 import com.evolute.telemetrypro.data.BatteryHistoryAnalyzer
 import com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer
 import com.evolute.telemetrypro.data.ChargingSessionAnalyzer
+import com.evolute.telemetrypro.data.ChargingTimelineAnalyzer
 import com.evolute.telemetrypro.data.DrivingEfficiencyAnalyzer
 import com.evolute.telemetrypro.data.KeystoreTokenStore
 import com.evolute.telemetrypro.data.ApiClient
@@ -539,6 +540,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
+                            chargingTimeline = ChargingTimelineAnalyzer.analyze(socSamples),
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
