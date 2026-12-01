@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedContent
@@ -37,16 +38,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import com.evolute.telemetrypro.data.TelemetrySnapshot
 import com.evolute.telemetrypro.data.RangeSocResolver
@@ -523,6 +534,8 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
+                            headlightsOn = !stale && snapshot?.online == true && (vehicleState == VehicleMovementState.State.READY_TO_DRIVE || vehicleState == VehicleMovementState.State.IN_TRANSIT),
+                            moving = !stale && snapshot?.online == true && vehicleState == VehicleMovementState.State.IN_TRANSIT,
                             charging = charging && !stale && snapshot?.online == true,
                             telemetryDetail = vehicleDetail
                         )
@@ -754,6 +767,8 @@ private fun HomeDashboard(
     rangeDescription: String,
     odometer: Double?,
     vehicleStatus: String,
+    headlightsOn: Boolean,
+    moving: Boolean,
     charging: Boolean,
     telemetryDetail: String
 ) {
@@ -846,7 +861,8 @@ private fun HomeDashboard(
         Box(Modifier.fillMaxWidth().height(174.dp)) {
             VehicleIllustration(
                 Modifier.fillMaxSize(),
-                moving = vehicleStatus == "В пути",
+                moving = moving,
+                headlightsOn = headlightsOn,
                 alpha = if (charging) 0.26f else 1f
             )
             if (charging) ChargingOverlay(socValue)
@@ -1125,14 +1141,20 @@ private fun ChargingOverlay(soc: Double?) {
 }
 
 @Composable
-private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean = false, alpha: Float = 1f) {
+private fun VehicleIllustration(
+    modifier: Modifier = Modifier,
+    moving: Boolean = false,
+    headlightsOn: Boolean = false,
+    alpha: Float = 1f
+) {
+    val vehicleBitmap = ImageBitmap.imageResource(id = R.drawable.vehicle_ijoy)
     val verticalMotion = if (moving) {
         val transition = rememberInfiniteTransition(label = "moving-vehicle-illustration")
         transition.animateFloat(
             initialValue = 0f,
-            targetValue = -2f,
+            targetValue = -1.2f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 520),
+                animation = tween(durationMillis = 700, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "vehicle-road-motion"
@@ -1140,8 +1162,28 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
     } else {
         0f
     }
+    val wheelRotation = if (moving) {
+        val transition = rememberInfiniteTransition(label = "vehicle-wheel-rotation")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1_250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "vehicle-wheel-angle"
+        ).value
+    } else {
+        0f
+    }
+    val headlightAlpha by animateFloatAsState(
+        targetValue = if (headlightsOn) 1f else 0f,
+        animationSpec = tween(durationMillis = 520),
+        label = "vehicle-headlight-fade"
+    )
+
     Box(modifier = modifier.clipToBounds()) {
-        // Display the uploaded landscape PNG in full, preserving its original aspect ratio.
+        // The original GitHub PNG remains the base image; all effects are drawn above it.
         Image(
             painter = painterResource(id = R.drawable.vehicle_ijoy),
             contentDescription = "Загруженное изображение Evolute i-JOY",
@@ -1151,6 +1193,109 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
             contentScale = ContentScale.Fit,
             alpha = alpha
         )
+
+        Canvas(Modifier.fillMaxSize()) {
+            val scale = minOf(
+                size.width / vehicleBitmap.width.toFloat(),
+                size.height / vehicleBitmap.height.toFloat()
+            )
+            val imageLeft = (size.width - vehicleBitmap.width * scale) / 2f
+            val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
+
+            fun imagePoint(x: Float, y: Float): Offset =
+                Offset(imageLeft + x * scale, imageTop + y * scale)
+
+            fun pngPoint(x: Float, y: Float): Offset = imagePoint(
+                x / 1_244f * vehicleBitmap.width,
+                y / 658f * vehicleBitmap.height
+            )
+
+            fun drawWheel(sourceCenterX: Int, sourceCenterY: Int, sourceRadius: Int) {
+                val bitmapCenterX = (sourceCenterX / 1_244f * vehicleBitmap.width).roundToInt()
+                val bitmapCenterY = (sourceCenterY / 658f * vehicleBitmap.height).roundToInt()
+                val bitmapRadius = (sourceRadius / 1_244f * vehicleBitmap.width).roundToInt().coerceAtLeast(1)
+                val center = imagePoint(bitmapCenterX.toFloat(), bitmapCenterY.toFloat())
+                val radius = bitmapRadius * scale
+                val cropSize = bitmapRadius * 2
+                val sourceLeft = (bitmapCenterX - bitmapRadius).coerceIn(0, vehicleBitmap.width - cropSize)
+                val sourceTop = (bitmapCenterY - bitmapRadius).coerceIn(0, vehicleBitmap.height - cropSize)
+                val destinationSize = (cropSize * scale).roundToInt().coerceAtLeast(1)
+                val destinationTopLeft = IntOffset(
+                    (center.x - destinationSize / 2f).roundToInt(),
+                    (center.y - destinationSize / 2f).roundToInt()
+                )
+                val wheelClip = Path().apply {
+                    addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
+                }
+
+                // Hide the stationary spokes, then rotate a circular crop from the same source PNG.
+                drawCircle(Color(0xFF151B20), radius = radius, center = center)
+                clipPath(wheelClip) {
+                    rotate(wheelRotation, pivot = center) {
+                        drawImage(
+                            image = vehicleBitmap,
+                            srcOffset = IntOffset(sourceLeft, sourceTop),
+                            srcSize = IntSize(cropSize, cropSize),
+                            dstOffset = destinationTopLeft,
+                            dstSize = IntSize(destinationSize, destinationSize)
+                        )
+                    }
+                }
+            }
+
+            if (moving) {
+                // Wheel centers and crop radii are measured against the original 1244×658 PNG.
+                drawWheel(sourceCenterX = 738, sourceCenterY = 445, sourceRadius = 36)
+                drawWheel(sourceCenterX = 1_101, sourceCenterY = 404, sourceRadius = 29)
+            }
+
+            if (headlightAlpha > 0.001f) {
+                val nearHeadlight = pngPoint(602f, 292f)
+                val farHeadlight = pngPoint(65f, 298f)
+                val glowAlpha = headlightAlpha * alpha
+
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.92f * glowAlpha),
+                            Color(0xFFBDEBFF).copy(alpha = 0.52f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        center = nearHeadlight,
+                        radius = 48f * scale
+                    ),
+                    topLeft = nearHeadlight - Offset(48f * scale, 17f * scale),
+                    size = Size(96f * scale, 34f * scale)
+                )
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.88f * glowAlpha),
+                            Color(0xFFBDEBFF).copy(alpha = 0.48f * glowAlpha),
+                            Color.Transparent
+                        ),
+                        center = farHeadlight,
+                        radius = 24f * scale
+                    ),
+                    topLeft = farHeadlight - Offset(24f * scale, 11f * scale),
+                    size = Size(48f * scale, 22f * scale)
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.92f * glowAlpha),
+                    start = pngPoint(565f, 291f),
+                    end = pngPoint(640f, 291f),
+                    strokeWidth = 2.8f * scale,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.88f * glowAlpha),
+                    start = pngPoint(53f, 298f),
+                    end = pngPoint(77f, 298f),
+                    strokeWidth = 2.2f * scale,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
     }
 }
 
