@@ -179,8 +179,7 @@ class SnapshotDb private constructor(context: Context) :
                         vehicleUpdatedAt = if (cursor.isNull(1)) null else cursor.getString(1),
                         odometerKm = cursor.getDouble(2),
                         online = cursor.getInt(3) == 1,
-                        charging = cursor.getInt(4) == 1,
-                        stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5)
+                        charging = cursor.getInt(4) == 1
                     )
                 )
             }.asReversed()
@@ -200,7 +199,8 @@ class SnapshotDb private constructor(context: Context) :
                         odometerKm = cursor.getDouble(1),
                         socPercent = cursor.getDouble(2),
                         online = cursor.getInt(3) == 1,
-                        charging = cursor.getInt(4) == 1
+                        charging = cursor.getInt(4) == 1,
+                        stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5)
                     )
                 )
             }.asReversed()
