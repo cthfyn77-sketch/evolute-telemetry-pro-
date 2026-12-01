@@ -24,8 +24,11 @@ internal fun selectedSocHistoryIndex(samples: List<SocSample>, previouslySelecte
     if (previouslySelected == null ||
         previouslySelected.capturedAtMs < samples.first().capturedAtMs ||
         previouslySelected.capturedAtMs > samples.last().capturedAtMs) return samples.lastIndex
-    return samples.indices.minByOrNull { kotlin.math.abs(samples[it].capturedAtMs - previouslySelected.capturedAtMs) }
-        ?: samples.lastIndex
+    return samples.indices.minWithOrNull(
+        compareBy<Int> { index -> kotlin.math.abs(samples[index].capturedAtMs - previouslySelected.capturedAtMs) }
+            .thenBy { index -> kotlin.math.abs(samples[index].soc - previouslySelected.soc) }
+            .thenBy { index -> kotlin.math.abs(samples[index].odometer - previouslySelected.odometer) }
+    ) ?: samples.lastIndex
 }
 
 internal fun socHistoryPointX(
