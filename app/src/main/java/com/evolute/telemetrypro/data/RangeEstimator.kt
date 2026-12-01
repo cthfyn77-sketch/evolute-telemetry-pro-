@@ -126,10 +126,12 @@ class RangeEstimator {
         val result = ArrayList<Interval>()
         var previousOnline: Sample? = null
         var sawOffline = false
+        var sawChargingDuringGap = false
 
         for (sample in samples) {
             if (!sample.online) {
                 sawOffline = true
+                if (sample.charging) sawChargingDuringGap = true
                 continue
             }
             val previous = previousOnline
@@ -146,9 +148,13 @@ class RangeEstimator {
                 distance > NORMAL_SAMPLE_DISTANCE_KM
             sawOffline = false
 
+            // Charging observed at either endpoint or in persisted offline
+            // markers invalidates the aggregate interval across that gap.
+            val chargingAcrossInterval = sample.charging || previous.charging || sawChargingDuringGap
+            sawChargingDuringGap = false
             // Charging, odometer resets, stationary SOC changes and SOC gains
             // cannot be treated as driving efficiency observations.
-            if (sample.charging || previous.charging) continue
+            if (chargingAcrossInterval) continue
             if (distance <= EPSILON || distance > MAX_INTERVAL_DISTANCE_KM) continue
             if (socDrop <= EPSILON) continue
             // A long gap may legitimately aggregate more than 12 SOC points.
