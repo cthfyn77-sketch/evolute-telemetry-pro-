@@ -44,7 +44,7 @@ jobs:
   build_apks:
     name: Build signed APKs (manual only)
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true)
+    if: (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true)) || (github.event_name == 'push' && github.ref == 'refs/heads/work/339-18-tab-swipe-battery-current')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,7 +81,7 @@ jobs:
 
       - name: Build Debug APK with permanent signature
         id: build_debug
-        if: inputs.build_debug_apk == true
+        if: inputs.build_debug_apk == true || (github.event_name == 'push' && github.ref == 'refs/heads/work/339-18-tab-swipe-battery-current')
         env:
           SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/evolute-signing/release.jks
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
