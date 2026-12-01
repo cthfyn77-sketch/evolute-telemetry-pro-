@@ -42,6 +42,7 @@ import androidx.core.content.ContextCompat
 import com.evolute.telemetrypro.data.TelemetrySnapshot
 import com.evolute.telemetrypro.data.RangeSocResolver
 import com.evolute.telemetrypro.data.BatteryHistoryAnalyzer
+import com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer
 import com.evolute.telemetrypro.data.ChargingSessionAnalyzer
 import com.evolute.telemetrypro.data.DrivingEfficiencyAnalyzer
 import com.evolute.telemetrypro.data.KeystoreTokenStore
@@ -165,7 +166,8 @@ class MainActivity : ComponentActivity() {
                     val cutoff = periodMs?.let { System.currentTimeMillis() - it }
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) }
+                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onBatteryConsumption = { BatteryConsumptionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples()) }
             )
         }
     }
@@ -194,7 +196,8 @@ private fun TelemetryProApp(
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
-    onSocSamples: suspend (Long) -> List<SocSample>
+    onSocSamples: suspend (Long) -> List<SocSample>,
+    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -216,12 +219,13 @@ private fun TelemetryProApp(
     var outsideTempC by remember { mutableStateOf<Double?>(null) }
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
     var distanceSinceLastChargeKm by remember { mutableStateOf<Double?>(null) }
-    var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
+    var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
-    var socPeriodDays by rememberSaveable { mutableIntStateOf(1) }
-    var selectedSocIndex by remember { mutableIntStateOf(0) }
+    var batteryConsumptionReport by remember { mutableStateOf<BatteryConsumptionAnalyzer.Report?>(null) }
+    var batteryConsumptionLoading by remember { mutableStateOf(false) }
+    var selectedVoltageIndex by rememberSaveable { mutableIntStateOf(0) }
     var tripReport by remember { mutableStateOf<TripHistoryAnalyzer.Report?>(null) }
     var tripBatteryReport by remember { mutableStateOf<TripBatteryComparisonAnalyzer.Report?>(null) }
     var chargingReport by remember { mutableStateOf<ChargingSessionAnalyzer.Report?>(null) }
@@ -329,15 +333,12 @@ private fun TelemetryProApp(
         }
     }
 
-    LaunchedEffect(session, tab, socPeriodDays, count) {
+    LaunchedEffect(session, tab, batteryPeriodMs, count) {
         if (session && tab == "Батарея") {
-            val cutoff = System.currentTimeMillis() - socPeriodDays.toLong() * 86_400_000L
+            val cutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
             socLoading = true
             try {
-                val previouslySelected = socSamples.getOrNull(selectedSocIndex)
-                val updatedSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
-                socSamples = updatedSamples
-                selectedSocIndex = selectedSocHistoryIndex(updatedSamples, previouslySelected)
+                socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось загрузить график SOC"
             } finally {
@@ -345,6 +346,19 @@ private fun TelemetryProApp(
             }
         } else {
             socLoading = false
+        }
+    }
+
+    LaunchedEffect(session, tab, count) {
+        if (session && tab == "Батарея") {
+            batteryConsumptionLoading = true
+            try {
+                batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
+            } catch (e: Exception) {
+                status = e.message ?: "Не удалось рассчитать расход батареи"
+            } finally {
+                batteryConsumptionLoading = false
+            }
         }
     }
 
@@ -470,23 +484,53 @@ private fun TelemetryProApp(
                         )
                     }
                     "Батарея" -> {
-                        MetricCard("История заряда SOC", "${socSamples.size} измерений", "Только сохранённые онлайн-снимки EVACONNECT; без интерполяции")
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1, 7, 30).forEach { days ->
-                                FilterChip(selected = socPeriodDays == days, onClick = { socPeriodDays = days }, label = { Text(if (days == 1) "24 ч" else "$days д") })
-                            }
+                        BatteryConsumptionTiles(batteryConsumptionReport)
+                        if (batteryConsumptionLoading || batteryLoading) {
+                            Text("Обновляем историю батареи…", color = Muted, fontSize = 11.sp)
                         }
-                        SocHistoryChart(samples = socSamples, selectedIndex = selectedSocIndex, loading = socLoading, onSelect = { selectedSocIndex = it })
-                        socSamples.getOrNull(selectedSocIndex)?.let { point ->
-                            val stamp = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(point.capturedAtMs))
-                            MetricCard("Выбранное измерение", "${"%.1f".format(point.soc)}%", "$stamp • одометр ${"%.1f".format(point.odometer)} км • ${if (point.online) "онлайн" else "офлайн"} • READY ${point.ready?.let { if (it) "ON" else "OFF" } ?: "нет данных"} • ${if (point.charging) "кабель/зарядка по флагу" else "флаг зарядки выключен"} • температура ${point.batteryTemp?.let { "${"%.1f".format(it)} °C" } ?: "нет данных"}")
+                        Spacer(Modifier.height(8.dp))
+                        BatteryTabPeriodSelector(
+                            periodMs = batteryPeriodMs,
+                            onPeriodChange = { batteryPeriodMs = it }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
+                        SocHistoryChart(
+                            samples = socSamples,
+                            selectedIndex = 0,
+                            loading = socLoading,
+                            onSelect = { }
+                        )
+                        val batteryMetrics = batteryReport?.metrics.orEmpty()
+                        val batteryTemperature = batteryMetrics.firstOrNull { metric ->
+                            val path = metric.path.lowercase().replace(Regex("[^a-z0-9]"), "")
+                            BatteryHistoryAnalyzer.groupForPath(metric.path) == BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY &&
+                                (path.contains("batterytemp") || path.contains("tractionbatterytemp") || path.contains("packtemp"))
                         }
-                        BatteryHistoryPanel(
-                        report = batteryReport,
-                        periodMs = batteryPeriodMs,
-                        onPeriodChange = { batteryPeriodMs = it },
-                        loading = batteryLoading
-                    )
+                        BatteryTemperatureHistoryChart(batteryTemperature?.points.orEmpty())
+                        Text("Расход энергии", color = Cyan, fontSize = 16.sp)
+                        val consumptionCutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
+                        val consumption = batteryConsumptionReport
+                        BatteryConsumptionHistoryChart(
+                            title = "Расход за поездку",
+                            points = consumption?.tripPoints.orEmpty().filter { it.capturedAtMs >= consumptionCutoff }
+                        )
+                        BatteryConsumptionHistoryChart(
+                            title = "Расход с последней зарядки",
+                            points = consumption?.sinceChargePoints.orEmpty().filter { it.capturedAtMs >= consumptionCutoff }
+                        )
+                        val auxiliaryVoltage = batteryMetrics.firstOrNull { metric ->
+                            val path = metric.path.lowercase().replace(Regex("[^a-z0-9]"), "")
+                            BatteryHistoryAnalyzer.groupForPath(metric.path) == BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY &&
+                                (path.contains("voltage") || path.contains("volt"))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text("Низковольтная батарея", color = Cyan, fontSize = 16.sp)
+                        BatteryVoltageHistoryChart(
+                            points = auxiliaryVoltage?.points.orEmpty(),
+                            selectedIndex = selectedVoltageIndex,
+                            onSelect = { selectedVoltageIndex = it }
+                        )
                     }
                     "Поездки" -> {
                         val report = tripReport
