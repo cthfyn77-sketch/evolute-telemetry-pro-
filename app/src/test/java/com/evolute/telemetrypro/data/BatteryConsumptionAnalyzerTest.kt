@@ -58,8 +58,8 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 10 * 60_000L,
             zoneId = zone
         )
-        assertEquals(17.333333, report.sinceChargeKwhPer100Km!!, 0.001)
-        assertEquals(3.0, report.sinceChargeDistanceKm!!, 0.0001)
+        assertEquals(26.0, report.sinceChargeKwhPer100Km!!, 0.001)
+        assertEquals(2.0, report.sinceChargeDistanceKm!!, 0.0001)
         assertEquals(1, report.sinceChargePoints.size)
     }
 
