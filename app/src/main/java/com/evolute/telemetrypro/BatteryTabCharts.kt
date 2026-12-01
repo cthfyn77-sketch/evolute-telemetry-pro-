@@ -101,7 +101,7 @@ internal fun BatteryVoltageHistoryChart(
         MetricChart(null, points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
             11.5f, 15f, listOf("11,5", "13,25", "15"),
             listOf(Color(0xFFE53935), Color(0xFF35B86B), Color(0xFFE53935)),
-            false, selectedIndex = safeIndex, onSelect = onSelect, colorFor = ::voltageColor,
+            true, selectedIndex = safeIndex, onSelect = onSelect, colorFor = ::voltageColor,
             gradientStops = listOf(0f to Color(0xFFE53935), (0.8f / 3.5f) to Color(0xFF35B86B),
                 (2.5f / 3.5f) to Color(0xFF35B86B), 1f to Color(0xFFE53935)))
     }
