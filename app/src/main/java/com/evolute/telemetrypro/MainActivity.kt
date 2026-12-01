@@ -1141,15 +1141,17 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
         0f
     }
     BoxWithConstraints(modifier = modifier.clipToBounds()) {
-        // The source PNG is intentionally kept intact. Its transparent top/bottom
-        // margins are moved outside this viewport so the complete car fills the width.
+        // Keep the original PNG and its aspect ratio. Center the tall source image
+        // vertically in the dashboard viewport instead of using a fixed crop offset.
+        val sourceImageHeight = maxWidth / (1272f / 2772f)
+        val verticalCrop = ((sourceImageHeight - maxHeight).coerceAtLeast(0.dp) / 2)
         Image(
             painter = painterResource(id = R.drawable.vehicle_ijoy),
             contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1272f / 2772f)
-                .offset(y = -(maxWidth * 0.48f) + verticalMotion.dp),
+                .offset(y = -verticalCrop + verticalMotion.dp),
             contentScale = ContentScale.Fit,
             alpha = alpha
         )
