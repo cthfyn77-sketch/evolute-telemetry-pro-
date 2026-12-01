@@ -1,5 +1,7 @@
 package com.evolute.telemetrypro.data
 
+import java.time.Instant
+
 /**
  * Estimates range from real distance travelled per percentage point of SOC.
  *
@@ -49,7 +51,13 @@ class RangeEstimator {
         // Do not count a repeated vehicle-update timestamp as a new observation.
         if (sample.online && !sample.apiUpdatedAt.isNullOrBlank()) {
             val previousOnline = samples.asReversed().firstOrNull { it.online }
-            if (previousOnline?.apiUpdatedAt == sample.apiUpdatedAt) return
+            val previousUpdate = previousOnline?.apiUpdatedAt
+            if (previousUpdate == sample.apiUpdatedAt) return
+            val previousInstant = previousUpdate?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            val currentInstant = runCatching { Instant.parse(sample.apiUpdatedAt) }.getOrNull()
+            if (previousInstant != null && currentInstant != null &&
+                !currentInstant.isAfter(previousInstant)
+            ) return
         }
 
         samples.add(sample)
