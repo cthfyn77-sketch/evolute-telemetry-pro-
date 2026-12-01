@@ -92,6 +92,7 @@ object BatteryConsumptionAnalyzer {
                 ) {
                     tripDistance = 0.0
                     tripSocUsed = 0.0
+                    tripPoints.clear()
                     breakPending = true
                 }
                 continue
