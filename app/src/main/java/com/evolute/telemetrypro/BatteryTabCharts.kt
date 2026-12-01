@@ -67,7 +67,7 @@ internal fun BatteryTemperatureHistoryChart(points: List<BatteryHistoryAnalyzer.
     MetricChart("Температура батареи",
         points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
         -10f, 24f, listOf("-10°", "0°", "12°", "24°"),
-        listOf(Color(0xFF2878D0), Color(0xFF42B8D5), Color(0xFFE7D64A)),
+        listOf(Color(0xFFE7D64A), Color(0xFF42B8D5), Color(0xFF2878D0)),
         true, colorFor = ::tempColor)
 }
 
@@ -101,7 +101,7 @@ internal fun BatteryVoltageHistoryChart(
         MetricChart(null, points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
             11.5f, 15f, listOf("11,5", "12,5", "14,2", "15"),
             listOf(Color(0xFFE53935), Color(0xFF35B86B), Color(0xFFE53935)),
-            false, selectedIndex = safeIndex, onSelect = onSelect, colorFor = ::voltageColor)
+            false, selectedIndex = safeIndex, onSelect = onSelect, colorFor = ::voltageColor,\n            gradientStops = listOf(0f to Color(0xFFE53935), (0.8f / 3.5f) to Color(0xFF35B86B),\n                (2.5f / 3.5f) to Color(0xFF35B86B), 1f to Color(0xFFE53935)))
     }
 }
 
@@ -140,7 +140,7 @@ private fun MetricChart(
                     ticks.asReversed().forEach { Text(it, color = TabMuted, fontSize = 9.sp, maxLines = 1) }
                 }
                 Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 7.dp)
-                    .background(Brush.verticalGradient(palette), RoundedCornerShape(2.dp)))
+                    .background(Brush.verticalGradient(*(gradientStops?.toTypedArray() ?: palette.mapIndexed { index, color ->\n                        (index.toFloat() / (palette.size - 1).coerceAtLeast(1)) to color\n                    }.toTypedArray())), RoundedCornerShape(2.dp)))
                 Canvas(Modifier.weight(1f).fillMaxHeight()
                     .background(Color(0xFF14212A), RoundedCornerShape(9.dp))
                     .then(if (onSelect != null) Modifier.pointerInput(points) {
