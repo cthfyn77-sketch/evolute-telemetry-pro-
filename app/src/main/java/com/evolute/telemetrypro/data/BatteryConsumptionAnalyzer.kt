@@ -5,16 +5,18 @@ import java.time.ZoneId
 import kotlin.math.abs
 
 /**
- * Display-only energy estimates for the Battery tab.
- * Uses the established 52 kWh nominal pack assumption and only contiguous,
- * online, non-charging odometer/SOC intervals. It does not alter range logic.
+ * Energy consumption calculated from the same kilometre-checkpoint and
+ * telemetry-gap rules as RangeEstimator. The range estimator itself remains
+ * unchanged; this analyzer keeps full-period totals rather than a rolling
+ * range window.
  */
 object BatteryConsumptionAnalyzer {
     const val BATTERY_CAPACITY_KWH = 52.0
-    const val MAX_SAMPLE_GAP_MS = 90_000L
-    private const val MAX_INTERVAL_DISTANCE_KM = 5.0
-    private const val MAX_ABS_SOC_CHANGE_PERCENT = 5.0
-    private const val MAX_STATIONARY_MS = 5 * 60_000L
+    const val MAX_SAMPLE_GAP_MS = 3 * 60_000L
+    private const val STEP_KM = 1.0
+    private const val MAX_SAMPLE_DISTANCE_KM = 5.0
+    private const val MAX_NORMAL_SOC_CHANGE_PERCENT = 20.0
+    private const val EPSILON = 0.0001
     private val MOSCOW = ZoneId.of("Europe/Moscow")
 
     data class Point(
@@ -35,15 +37,28 @@ object BatteryConsumptionAnalyzer {
         val sinceChargeDistanceKm: Double?
     )
 
+    private data class Segment(
+        val distanceKm: Double,
+        val socUsedPercent: Double,
+        val capturedAtMs: Long,
+        val recoveredGap: Boolean = false
+    )
+
+    private data class BuiltHistory(
+        val segments: List<Segment>,
+        val lastChargeBoundaryAtMs: Long?
+    )
+
     private data class Totals(var distance: Double = 0.0, var socUsed: Double = 0.0) {
-        fun add(distanceKm: Double, socDelta: Double) {
-            distance += distanceKm
-            socUsed += socDelta
+        fun add(segment: Segment) {
+            distance += segment.distanceKm
+            socUsed += segment.socUsedPercent
         }
+
         fun consumption(): Double? =
-            if (distance > 0.0 && socUsed > 0.0)
+            if (distance > EPSILON && socUsed > EPSILON) {
                 socUsed * BATTERY_CAPACITY_KWH / distance
-            else null
+            } else null
     }
 
     fun analyze(
@@ -62,7 +77,7 @@ object BatteryConsumptionAnalyzer {
 
         val dayStart = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val lastChargeAt = samples.lastOrNull { it.charging }?.capturedAtMs
+        val built = buildSegments(samples)
         val all = Totals()
         val today = Totals()
         val sinceCharge = Totals()
@@ -75,59 +90,38 @@ object BatteryConsumptionAnalyzer {
         var chargeSocUsed = 0.0
         var breakPending = false
 
-        for ((previous, current) in samples.zipWithNext()) {
-            val elapsed = current.capturedAtMs - previous.capturedAtMs
-            val deltaKm = current.odometerKm - previous.odometerKm
-            val deltaSoc = previous.socPercent - current.socPercent
-            val continuityOk = elapsed in 1..MAX_SAMPLE_GAP_MS &&
-                previous.online && current.online &&
-                !previous.charging && !current.charging &&
-                deltaKm >= 0.0 && deltaKm <= MAX_INTERVAL_DISTANCE_KM &&
-                abs(deltaSoc) <= MAX_ABS_SOC_CHANGE_PERCENT
+        for (segment in built.segments) {
+            all.add(segment)
+            if (segment.capturedAtMs in dayStart..nowMs) today.add(segment)
 
-            if (!continuityOk) {
-                if (elapsed > MAX_SAMPLE_GAP_MS || !previous.online || !current.online ||
-                    previous.charging || current.charging || deltaKm < 0.0 ||
-                    deltaKm > MAX_INTERVAL_DISTANCE_KM || abs(deltaSoc) > MAX_ABS_SOC_CHANGE_PERCENT
-                ) {
-                    tripDistance = 0.0
-                    tripSocUsed = 0.0
-                    tripPoints.clear()
-                    breakPending = true
-                }
-                continue
-            }
-
-            if (deltaKm <= 0.0) {
-                if (elapsed > MAX_STATIONARY_MS) {
-                    tripDistance = 0.0
-                    tripSocUsed = 0.0
-                    tripPoints.clear()
-                    breakPending = true
-                }
-                continue
-            }
-
-            all.add(deltaKm, deltaSoc)
-            if (previous.capturedAtMs >= dayStart && current.capturedAtMs <= nowMs) {
-                today.add(deltaKm, deltaSoc)
-            }
-            if (lastChargeAt != null && previous.capturedAtMs >= lastChargeAt) {
-                sinceCharge.add(deltaKm, deltaSoc)
-                chargeDistance += deltaKm
-                chargeSocUsed += deltaSoc
-                val average = if (chargeDistance > 0.0)
+            if (built.lastChargeBoundaryAtMs != null &&
+                segment.capturedAtMs >= built.lastChargeBoundaryAtMs
+            ) {
+                sinceCharge.add(segment)
+                chargeDistance += segment.distanceKm
+                chargeSocUsed += segment.socUsedPercent
+                val chargeAverage = if (chargeDistance > EPSILON) {
                     (chargeSocUsed * BATTERY_CAPACITY_KWH / chargeDistance).coerceAtLeast(0.0)
-                else 0.0
-                chargePoints += Point(chargeDistance, average, current.capturedAtMs, breakPending)
+                } else 0.0
+                chargePoints += Point(
+                    distanceKm = chargeDistance,
+                    consumptionKwhPer100Km = chargeAverage,
+                    capturedAtMs = segment.capturedAtMs,
+                    gapBefore = breakPending || segment.recoveredGap
+                )
             }
 
-            tripDistance += deltaKm
-            tripSocUsed += deltaSoc
-            val tripAverage = if (tripDistance > 0.0)
+            tripDistance += segment.distanceKm
+            tripSocUsed += segment.socUsedPercent
+            val tripAverage = if (tripDistance > EPSILON) {
                 (tripSocUsed * BATTERY_CAPACITY_KWH / tripDistance).coerceAtLeast(0.0)
-            else 0.0
-            tripPoints += Point(tripDistance, tripAverage, current.capturedAtMs, breakPending)
+            } else 0.0
+            tripPoints += Point(
+                distanceKm = tripDistance,
+                consumptionKwhPer100Km = tripAverage,
+                capturedAtMs = segment.capturedAtMs,
+                gapBefore = breakPending || segment.recoveredGap
+            )
             breakPending = false
         }
 
@@ -139,7 +133,128 @@ object BatteryConsumptionAnalyzer {
             sinceChargePoints = chargePoints,
             totalDistanceKm = all.distance,
             todayDistanceKm = today.distance,
-            sinceChargeDistanceKm = lastChargeAt?.let { sinceCharge.distance }
+            sinceChargeDistanceKm = built.lastChargeBoundaryAtMs?.let { sinceCharge.distance }
         )
+    }
+
+    /**
+     * Normal telemetry is interpolated at every full odometer kilometre.
+     * A genuine outage is retained as one aggregate segment using the last
+     * trustworthy online sample on each side; it is not expanded into fake
+     * kilometres, so distance and energy totals remain conserved.
+     */
+    private fun buildSegments(samples: List<TripHistorySample>): BuiltHistory {
+        val segments = ArrayList<Segment>()
+        var lastOnline: TripHistorySample? = null
+        var sawOffline = false
+        var baselineDistance = 0.0
+        var baselineSoc = 0.0
+        var nextCheckpoint = 0.0
+        var hasBaseline = false
+        var lastChargeBoundaryAtMs: Long? = null
+
+        fun resetBaseline(sample: TripHistorySample) {
+            baselineDistance = sample.odometerKm
+            baselineSoc = sample.socPercent
+            nextCheckpoint = baselineDistance + STEP_KM
+            hasBaseline = true
+        }
+
+        for (sample in samples) {
+            if (!sample.online) {
+                sawOffline = true
+                continue
+            }
+
+            val previous = lastOnline
+            if (previous == null) {
+                lastOnline = sample
+                resetBaseline(sample)
+                sawOffline = false
+                continue
+            }
+
+            val distance = sample.odometerKm - previous.odometerKm
+            val elapsed = sample.capturedAtMs - previous.capturedAtMs
+            val socChange = sample.socPercent - previous.socPercent
+
+            val stationaryCharge = distance <= EPSILON && socChange > EPSILON
+            if (sample.charging || previous.charging || stationaryCharge) {
+                lastChargeBoundaryAtMs = sample.capturedAtMs
+                lastOnline = sample
+                resetBaseline(sample)
+                sawOffline = false
+                continue
+            }
+
+            if (distance < -EPSILON) {
+                // Odometer reset/rollback is a new baseline, never a negative trip.
+                lastOnline = sample
+                resetBaseline(sample)
+                sawOffline = false
+                continue
+            }
+
+            val isGap = sawOffline || elapsed > MAX_SAMPLE_GAP_MS ||
+                distance > MAX_SAMPLE_DISTANCE_KM
+            if (isGap) {
+                if (distance > EPSILON) {
+                    val aggregateSocUsed = previous.socPercent - sample.socPercent
+                    if (aggregateSocUsed.isFinite()) {
+                        segments += Segment(
+                            distanceKm = distance,
+                            socUsedPercent = aggregateSocUsed,
+                            capturedAtMs = sample.capturedAtMs,
+                            recoveredGap = true
+                        )
+                    }
+                }
+                lastOnline = sample
+                resetBaseline(sample)
+                sawOffline = false
+                continue
+            }
+
+            if (distance <= EPSILON) {
+                // Parked SOC loss is not driving consumption; rebase to avoid
+                // attributing standby drain to the next kilometre.
+                if (socChange < -EPSILON) resetBaseline(sample)
+                lastOnline = sample
+                continue
+            }
+
+            // Match RangeEstimator: large SOC jumps are tolerated only across
+            // a real gap. During continuous telemetry they are treated as bad data.
+            if (abs(socChange) > MAX_NORMAL_SOC_CHANGE_PERCENT) continue
+            if (!hasBaseline) resetBaseline(previous)
+
+            while (nextCheckpoint <= sample.odometerKm + EPSILON) {
+                if (nextCheckpoint > previous.odometerKm + EPSILON) {
+                    val fraction = ((nextCheckpoint - previous.odometerKm) / distance)
+                        .coerceIn(0.0, 1.0)
+                    val checkpointSoc = previous.socPercent + socChange * fraction
+                    val consumed = baselineSoc - checkpointSoc
+                    if (consumed.isFinite() && baselineSoc in 0.0..100.0 &&
+                        checkpointSoc in 0.0..100.0
+                    ) {
+                        val checkpointAt = previous.capturedAtMs +
+                            ((sample.capturedAtMs - previous.capturedAtMs) * fraction).toLong()
+                        segments += Segment(
+                            distanceKm = STEP_KM,
+                            socUsedPercent = consumed,
+                            capturedAtMs = checkpointAt
+                        )
+                    }
+                    baselineDistance = nextCheckpoint
+                    baselineSoc = checkpointSoc
+                    nextCheckpoint = baselineDistance + STEP_KM
+                } else {
+                    nextCheckpoint += STEP_KM
+                }
+            }
+            lastOnline = sample
+        }
+
+        return BuiltHistory(segments, lastChargeBoundaryAtMs)
     }
 }
