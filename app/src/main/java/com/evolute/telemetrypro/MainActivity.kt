@@ -466,9 +466,7 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
-                            telemetryDetail = vehicleDetail,
-                            sampleCount = telemetryGaps.sampleCount,
-                            gapDetail = TelemetryGapAnalyzer.dashboardDetail(telemetryGaps)
+                            telemetryDetail = vehicleDetail
                         )
                     }
                     "Батарея" -> {
@@ -652,18 +650,20 @@ private fun TelemetryProApp(
                         }
                     }
                 }
-                TextButton(onClick = { refresh() }) { Text("Обновить данные") }
-                Text("Снимков в локальной базе: $count", color = Muted)
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(status, color = Muted, fontSize = 12.sp)
-            Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Диагностика сбора телеметрии", color = Cyan, fontSize = 13.sp)
-                    Text(diagnostics, color = Muted, fontSize = 11.sp)
+                if (tab != "Главная") {
+                    TextButton(onClick = { refresh() }) { Text("Обновить данные") }
+                    Text("Снимков в локальной базе: $count", color = Muted)
+                    Spacer(Modifier.height(12.dp))
+                    Text(status, color = Muted, fontSize = 12.sp)
+                    Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Диагностика сбора телеметрии", color = Cyan, fontSize = 13.sp)
+                            Text(diagnostics, color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                    Text("Только чтение через evaconnect-mcp • ключ зашифрован Android Keystore • снимки хранятся локально", color = Muted, fontSize = 11.sp)
                 }
             }
-            Text("Только чтение через evaconnect-mcp • ключ зашифрован Android Keystore • снимки хранятся локально", color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -680,9 +680,7 @@ private fun HomeDashboard(
     rangeDescription: String,
     odometer: Double?,
     vehicleStatus: String,
-    telemetryDetail: String,
-    sampleCount: Number,
-    gapDetail: String
+    telemetryDetail: String
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     val rangeValue = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }
@@ -812,11 +810,6 @@ private fun HomeDashboard(
                 modifier = Modifier.weight(1f)
             )
         }
-        DashboardMetric(
-            title = "ТЕЛЕМЕТРИЯ ЗА 24 ЧАСА",
-            value = "$sampleCount измерений",
-            detail = gapDetail
-        )
     }
 }
 
