@@ -28,6 +28,7 @@ class RangeEstimator {
 
     enum class Source {
         MEASURED_SOC_EFFICIENCY,
+        BLENDED_SOC_EFFICIENCY,
         OEM_RANGE
     }
 
@@ -89,11 +90,23 @@ class RangeEstimator {
             }
             val kmPerPercent = weightedDistance / weightedSocDrop
             if (kmPerPercent.isFinite() && kmPerPercent > 0.0) {
+                val measuredRange = remainingSocPercent * kmPerPercent
+                val measuredSocPoints = window.sumOf { it.socDropPercent }
+                // The first valid observation already contributes. Its influence
+                // grows linearly with measured SOC history and reaches 100% at 8 pp.
+                val confidence = (measuredSocPoints / MIN_CONFIDENT_SOC_PERCENT).coerceIn(0.0, 1.0)
+                val stock = oemRangeKm?.takeIf { it.isFinite() && it >= 0.0 }
+                val blendedRange = stock?.let { it + (measuredRange - it) * confidence }
+                    ?: measuredRange
                 return Estimate(
-                    rangeKm = remainingSocPercent * kmPerPercent,
+                    rangeKm = blendedRange,
                     socPer100Km = 100.0 / kmPerPercent,
                     distanceWindowKm = window.sumOf { it.distanceKm },
-                    source = Source.MEASURED_SOC_EFFICIENCY
+                    source = if (stock != null && confidence < 1.0) {
+                        Source.BLENDED_SOC_EFFICIENCY
+                    } else {
+                        Source.MEASURED_SOC_EFFICIENCY
+                    }
                 )
             }
         }
@@ -137,7 +150,11 @@ class RangeEstimator {
             // cannot be treated as driving efficiency observations.
             if (sample.charging || previous.charging) continue
             if (distance <= EPSILON || distance > MAX_INTERVAL_DISTANCE_KM) continue
-            if (socDrop <= EPSILON || socDrop > MAX_INTERVAL_SOC_DROP_PERCENT) continue
+            if (socDrop <= EPSILON) continue
+            // A long gap may legitimately aggregate more than 12 SOC points.
+            // Keep the tighter limit for ordinary polling to reject bad jumps.
+            if (!gap && socDrop > MAX_NORMAL_INTERVAL_SOC_DROP_PERCENT) continue
+            if (gap && socDrop > MAX_GAP_INTERVAL_SOC_DROP_PERCENT) continue
 
             // A large distance jump during normal polling is likely bad data.
             if (!gap && distance > NORMAL_SAMPLE_DISTANCE_KM) continue
@@ -154,9 +171,9 @@ class RangeEstimator {
     }
 
     /**
-     * Select whole measured intervals from newest backwards. The history must
-     * contain at least 8 real SOC percentage points; it targets a 12-point
-     * window and never splits an aggregate observation into fake sub-intervals.
+     * Select whole measured intervals from newest backwards. Even one valid
+     * interval is useful; confidence grows with the total measured SOC drop.
+     * The window targets 12 points and never splits aggregate observations.
      */
     private fun selectWindow(intervals: List<Interval>): List<Interval>? {
         if (intervals.isEmpty()) return null
@@ -172,7 +189,7 @@ class RangeEstimator {
             selected.add(interval)
             socPoints += interval.socDropPercent
         }
-        if (socPoints + EPSILON < MIN_VALID_SOC_PERCENT) return null
+        if (socPoints <= EPSILON) return null
         return selected.asReversed()
     }
 
@@ -182,10 +199,11 @@ class RangeEstimator {
     }
 
     companion object {
-        private const val MIN_VALID_SOC_PERCENT = 8.0
+        private const val MIN_CONFIDENT_SOC_PERCENT = 8.0
         private const val TARGET_WINDOW_SOC_PERCENT = 12.0
         private const val MAX_WINDOW_SOC_PERCENT = 12.0
-        private const val MAX_INTERVAL_SOC_DROP_PERCENT = 12.0
+        private const val MAX_NORMAL_INTERVAL_SOC_DROP_PERCENT = 12.0
+        private const val MAX_GAP_INTERVAL_SOC_DROP_PERCENT = 100.0
         private const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
         private const val NORMAL_SAMPLE_DISTANCE_KM = 5.0
         private const val MAX_INTERVAL_DISTANCE_KM = 300.0
