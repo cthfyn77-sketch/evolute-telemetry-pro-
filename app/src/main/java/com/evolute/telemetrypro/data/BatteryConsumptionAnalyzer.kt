@@ -102,6 +102,7 @@ object BatteryConsumptionAnalyzer {
                 if (elapsed > MAX_STATIONARY_MS) {
                     tripDistance = 0.0
                     tripSocUsed = 0.0
+                    tripPoints.clear()
                     breakPending = true
                 }
                 continue
