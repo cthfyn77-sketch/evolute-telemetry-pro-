@@ -16,10 +16,11 @@ class BatteryConsumptionAnalyzerTest {
         odo: Double,
         soc: Double,
         online: Boolean = true,
-        charging: Boolean = false
-    ) = TripHistorySample(dayStart + minute * 60_000L, odo, soc, online, charging)
+        charging: Boolean = false,
+        stockRange: Double? = null
+    ) = TripHistorySample(dayStart + minute * 60_000L, odo, soc, online, charging, stockRange)
 
-    @Test fun computesConsumptionUsing52KwhNominalCapacityAndKilometreCheckpoints() {
+    @Test fun usesRealSocChangesAnd52KwhCapacity() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(sample(1, 100.0, 80.0), sample(2, 102.0, 79.0)),
             nowMs = dayStart + 10 * 60_000L,
@@ -28,11 +29,10 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(26.0, report.todayKwhPer100Km!!, 0.0001)
         assertEquals(2.0, report.totalDistanceKm, 0.0001)
-        assertEquals(2, report.tripPoints.size)
+        assertEquals(1, report.tripPoints.size)
     }
 
-
-    @Test fun interpolatesSubKilometreSamplesAtOneKilometreCheckpoints() {
+    @Test fun eachSubKilometreSocChangeIsOneRealObservation() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
@@ -44,10 +44,10 @@ class BatteryConsumptionAnalyzerTest {
         )
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(1.0, report.totalDistanceKm, 0.0001)
-        assertEquals(1, report.tripPoints.size)
+        assertEquals(2, report.tripPoints.size)
     }
 
-    @Test fun recoversOfflineAndLongGapDistanceFromLastOnlineSamples() {
+    @Test fun recoversOfflineGapFromLastAndFirstOnlineSamplesAsOneObservation() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
@@ -75,7 +75,22 @@ class BatteryConsumptionAnalyzerTest {
         assertTrue(report.tripPoints.single().gapBefore)
     }
 
-    @Test fun startsSinceChargeAfterChargingBoundaryAndKeepsFollowingKilometres() {
+    @Test fun oneRealObservationReplacesOneOfEightOemSeedValuesInTilesAndGraph() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                sample(1, 100.0, 80.0, stockRange = 240.0),
+                sample(2, 102.0, 79.0, stockRange = 237.0)
+            ),
+            nowMs = dayStart + 10 * 60_000L,
+            zoneId = zone
+        )
+        val expected = 52.0 / ((7.0 * 3.0 + 2.0) / 8.0)
+        assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
+        assertEquals(expected, report.todayKwhPer100Km!!, 0.0001)
+        assertEquals(expected, report.tripPoints.single().consumptionKwhPer100Km, 0.0001)
+    }
+
+    @Test fun startsSinceChargeAfterChargingBoundaryAndKeepsFollowingIntervals() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 70.0),
@@ -88,7 +103,7 @@ class BatteryConsumptionAnalyzerTest {
             zoneId = zone
         )
         assertEquals(26.0, report.sinceChargeKwhPer100Km!!, 0.001)
-        assertEquals(2.0, report.sinceChargeDistanceKm!!, 0.0001)
+        assertEquals(3.0, report.sinceChargeDistanceKm!!, 0.0001)
         assertEquals(2, report.sinceChargePoints.size)
     }
 
@@ -107,7 +122,7 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(2.0, report.sinceChargeDistanceKm!!, 0.0001)
     }
 
-    @Test fun marksRecoveredGapOnGraphWithoutDroppingRecoveredConsumption() {
+    @Test fun marksRecoveredGapOnGraphAndKeepsOneActualObservation() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
@@ -142,7 +157,7 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(1.0, recovered.totalDistanceKm, 0.0001)
     }
 
-    @Test fun includesRegenerationAsNegativeNetConsumption() {
+    @Test fun socIncreaseDoesNotReplaceAConsumptionObservation() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
@@ -152,9 +167,10 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 10 * 60_000L,
             zoneId = zone
         )
-        assertEquals(5.2, report.averageKwhPer100Km!!, 0.0001)
+        assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
+        assertEquals(2.0, report.totalDistanceKm, 0.0001)
+        assertEquals(1, report.tripPoints.size)
     }
-
 
     @Test fun ignoresOneOffOdometerRollbackWithoutCountingNegativeDistance() {
         val report = BatteryConsumptionAnalyzer.analyze(
@@ -167,17 +183,15 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 10 * 60_000L,
             zoneId = zone
         )
-        assertEquals(2.0, report.totalDistanceKm, 0.0001)
+        assertEquals(1.0, report.totalDistanceKm, 0.0001)
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
     }
 
-    @Test fun rejectsOdometerJumpOverFiveKmWithinThreeMinutesAndKeepsTrustedBaseline() {
+    @Test fun rejectsOdometerJumpDuringNormalPollingAndKeepsTrustedBaseline() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
-                // Implausible 6 km jump in one minute must be ignored.
                 sample(2, 106.0, 79.0),
-                // Continue from the last trusted sample at 100 km.
                 sample(3, 101.0, 79.5),
                 sample(4, 102.0, 79.0)
             ),
