@@ -435,7 +435,10 @@ private fun TelemetryProApp(
                             else -> "На связи"
                         }
                         val vehicleDetail = when {
-                            stale || snapshot?.online == false -> TelemetryFreshness.label(capturedAtMs, clockNowMs)
+                            stale || snapshot?.online == false -> capturedAtMs?.let {
+                                java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(it))
+                            } ?: ""
                             vehicleState == VehicleMovementState.State.IN_TRANSIT -> "Движение подтверждено одометром"
                             vehicleState == VehicleMovementState.State.READY_TO_DRIVE -> "Готов к поездке"
                             vehicleState == VehicleMovementState.State.PARKED -> "На стоянке"
@@ -724,15 +727,16 @@ private fun HomeDashboard(
                         fontSize = 14.sp,
                         maxLines = 1
                     )
-                    Text(
-                        telemetryDetail,
-                        color = Muted,
-                        fontSize = 9.sp,
-                        maxLines = 2
-                    )
+                    if (telemetryDetail.isNotBlank()) {
+                        Text(
+                            telemetryDetail,
+                            color = Muted,
+                            fontSize = 9.sp,
+                            maxLines = 2
+                        )
+                    }
                 }
             }
-            Text("ЭЛЕКТРИЧЕСКИЙ КРОССОВЕР", color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
             Text(
                 outsideTempC?.takeIf { it.isFinite() }?.let {
                     "${if (it > 0.0) "+" else ""}${it.roundToInt()} °C"
