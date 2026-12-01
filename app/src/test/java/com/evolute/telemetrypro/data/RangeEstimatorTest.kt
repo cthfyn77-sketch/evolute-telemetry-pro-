@@ -140,6 +140,20 @@ class RangeEstimatorTest {
     }
 
     @Test
+    fun chargingObservedInsideOutageInvalidatesAggregateInterval() {
+        val estimator = RangeEstimator()
+        estimator.add(sample(80.0, 100.0, 0))
+        estimator.add(sample(90.0, 100.0, 5, charging = true, online = false))
+        estimator.add(sample(70.0, 175.0, 20))
+        estimator.add(sample(68.0, 180.0, 30))
+
+        val result = estimator.estimate(68.0, 200.0, sessionStartedAtMillis = 0L)!!
+        assertEquals(RangeEstimator.Source.BLENDED_SOC_EFFICIENCY, result.source)
+        assertEquals(5.0, result.distanceWindowKm, 0.0001)
+        assertEquals(192.5, result.rangeKm, 0.0001)
+    }
+
+    @Test
     fun longOutageCanUseAggregateSocDropAboveTwelvePoints() {
         val estimator = RangeEstimator()
         estimator.add(sample(80.0, 100.0, 0))
