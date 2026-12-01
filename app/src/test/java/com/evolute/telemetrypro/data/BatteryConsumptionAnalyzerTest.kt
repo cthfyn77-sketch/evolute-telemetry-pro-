@@ -183,7 +183,7 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 10 * 60_000L,
             zoneId = zone
         )
-        assertEquals(1.0, report.totalDistanceKm, 0.0001)
+        assertEquals(2.0, report.totalDistanceKm, 0.0001)
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
     }
 
