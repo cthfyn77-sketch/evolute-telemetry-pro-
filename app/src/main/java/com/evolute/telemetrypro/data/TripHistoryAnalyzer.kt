@@ -25,7 +25,7 @@ object TripHistoryAnalyzer {
         val endSocPercent: Double,
         /** Distance covered by intervals with trustworthy SOC deltas. */
         val efficiencyDistanceKm: Double = 0.0,
-        /** Net SOC consumption across only the trustworthy intervals; regen offsets use. */
+        /** Positive SOC drop across accepted intervals; SOC gains do not count as consumption. */
         val efficiencySocConsumedPercent: Double = 0.0,
         val efficiencyIntervalCount: Int = 0,
         val efficiencyExcludedIntervalCount: Int = 0,
