@@ -41,10 +41,10 @@ private fun ConsumptionTile(title: String, value: Double?, modifier: Modifier) {
     Card(modifier.height(104.dp), shape = RoundedCornerShape(15.dp),
         colors = CardDefaults.cardColors(containerColor = TabPanel)) {
         Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(title, color = TabMuted, fontSize = 9.sp, lineHeight = 11.sp, minLines = 2)
+            Text(title, color = Color(0xFF16A34A), fontSize = 9.sp, lineHeight = 11.sp, minLines = 2)
             Text(value?.takeIf { it.isFinite() && it >= 0.0 }?.let {
                 String.format(java.util.Locale("ru", "RU"), "%.1f", it)
-            } ?: "—", color = Color.White, fontSize = 19.sp, maxLines = 1)
+            } ?: "—", color = value?.takeIf { it.isFinite() && it >= 0.0 }?.let { consumptionColor(it.toFloat()) } ?: Color.White, fontSize = 19.sp, maxLines = 1)
             Text("кВт·ч/100 км", color = TabMuted, fontSize = 8.sp, maxLines = 1)
         }
     }

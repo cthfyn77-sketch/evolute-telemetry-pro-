@@ -206,7 +206,6 @@ private fun TelemetryProApp(
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EVACONNECT сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
-    var showTechnicalSensors by rememberSaveable { mutableStateOf(true) }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
     var count by remember { mutableLongStateOf(0L) }
     var capturedAtMs by remember { mutableStateOf<Long?>(null) }
@@ -432,18 +431,6 @@ private fun TelemetryProApp(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                if (tab != "Главная") {
-                    MetricCard(
-                        "Свежесть получения телеметрии",
-                        if (TelemetryFreshness.isStale(capturedAtMs, clockNowMs)) "Нет новых снимков" else "Снимки сохраняются",
-                        TelemetryFreshness.label(capturedAtMs, clockNowMs)
-                    )
-                    MetricCard(
-                        "Обновление состояния автомобиля",
-                        TelemetryFreshness.apiStateLabel(snapshot?.updatedAt, clockNowMs),
-                        "Время carStateUpdatedAt из API; отдельно от времени сохранения снимка"
-                    )
-                }
                 when (tab) {
                     "Главная" -> {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
@@ -684,28 +671,10 @@ private fun TelemetryProApp(
                         Text("Из расчёта исключаются зарядка, офлайн-снимки, разрывы телеметрии, скачки одометра и резкие изменения SOC. Показатель SOC не равен энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
                     }
                     else -> {
-                        TextButton(onClick = { showTechnicalSensors = !showTechnicalSensors }) {
-                            Text(if (showTechnicalSensors) "Скрыть технические датчики" else "Показать технические датчики")
-                        }
-                        if (showTechnicalSensors) {
-                            MetricCard("Технические датчики",
-                                snapshot?.sensors?.entries?.joinToString("\\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
-                                "Показываются только значения, реально полученные от API")
-                        }
+                        MetricCard("Технические датчики",
+                            snapshot?.sensors?.entries?.joinToString("\\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
+                            "Показываются только значения, реально полученные от API")
                     }
-                }
-                if (tab != "Главная") {
-                    TextButton(onClick = { refresh() }) { Text("Обновить данные") }
-                    Text("Снимков в локальной базе: $count", color = Muted)
-                    Spacer(Modifier.height(12.dp))
-                    Text(status, color = Muted, fontSize = 12.sp)
-                    Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text("Диагностика сбора телеметрии", color = Cyan, fontSize = 13.sp)
-                            Text(diagnostics, color = Muted, fontSize = 11.sp)
-                        }
-                    }
-                    Text("Только чтение через evaconnect-mcp • ключ зашифрован Android Keystore • снимки хранятся локально", color = Muted, fontSize = 11.sp)
                 }
             }
         }
