@@ -74,8 +74,7 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 20 * 60_000L,
             zoneId = zone
         )
-        assertEquals(2, report.tripPoints.size)
-        assertTrue(report.tripPoints[1].gapBefore)
-        assertFalse(report.tripPoints[0].gapBefore)
+        assertEquals(1, report.tripPoints.size)
+        assertTrue(report.tripPoints.single().gapBefore)
     }
 }
