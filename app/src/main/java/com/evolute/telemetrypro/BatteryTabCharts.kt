@@ -79,7 +79,7 @@ internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryC
     val upper = (ceil(chartPoints.maxOf { it.y }.coerceAtLeast(30f) / 10f) * 10f).coerceAtMost(100f)
     MetricChart(title, chartPoints, 0f, upper,
         listOf("0", (upper / 2f).toInt().toString(), upper.toInt().toString()),
-        listOf(Color(0xFF16A34A), Color(0xFFEAB308), Color(0xFFDC2626)),
+        listOf(Color(0xFFDC2626), Color(0xFFEAB308), Color(0xFF16A34A)),
         true, listOf("0 км", "${chartPoints.last().x.toInt()} км"), colorFor = ::consumptionColor)
 }
 
@@ -128,7 +128,8 @@ private fun MetricChart(
     xLabels: List<String>? = null,
     selectedIndex: Int? = null,
     onSelect: ((Int) -> Unit)? = null,
-    colorFor: (Float) -> Color
+    colorFor: (Float) -> Color,
+    gradientStops: List<Pair<Float, Color>>? = null
 ) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = TabPanel)) {
