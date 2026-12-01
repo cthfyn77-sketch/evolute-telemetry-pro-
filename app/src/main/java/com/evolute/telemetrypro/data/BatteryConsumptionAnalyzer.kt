@@ -119,7 +119,7 @@ object BatteryConsumptionAnalyzer {
                 distanceKm = tripDistance,
                 consumptionKwhPer100Km = tripAverage,
                 capturedAtMs = segment.capturedAtMs,
-                gapBefore = breakPending || segment.recoveredGap
+                gapBefore = segment.recoveredGap
             )
         }
 
