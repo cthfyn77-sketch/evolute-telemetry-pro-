@@ -112,8 +112,8 @@ class BatteryConsumptionAnalyzerTest {
             listOf(
                 sample(1, 100.0, 70.0),
                 sample(2, 100.0, 80.0),
-                sample(3, 101.0, 79.5),
-                sample(4, 102.0, 79.0)
+                sample(3, 91.0, 79.0),
+                sample(4, 92.0, 78.5)
             ),
             nowMs = dayStart + 10 * 60_000L,
             zoneId = zone
@@ -168,11 +168,11 @@ class BatteryConsumptionAnalyzerTest {
             zoneId = zone
         )
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
-        assertEquals(2.0, report.totalDistanceKm, 0.0001)
+        assertEquals(1.0, report.totalDistanceKm, 0.0001)
         assertEquals(1, report.tripPoints.size)
     }
 
-    @Test fun ignoresOneOffOdometerRollbackWithoutCountingNegativeDistance() {
+    @Test fun restartsEfficiencyBaselineAfterOdometerRollback() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
