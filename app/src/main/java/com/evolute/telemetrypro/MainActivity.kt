@@ -77,8 +77,10 @@ private val Muted = Color(0xFF9FB0BA)
 
 private data class RefreshState(
     val snapshot: TelemetrySnapshot?,
+    val charging: Boolean,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
+    val averageConsumptionKwhPer100Km: Double?,
     val batteryTempC: Double?,
     val outsideTempC: Double?,
     val dailyMileageKm: Double?,
@@ -150,8 +152,16 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).distanceSinceLastChargeKm
-                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
+                    val tripSamples = db.tripHistorySamples()
+                    val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
+                    val charging = latestChargingSample?.let {
+                        it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                    } == true
+                    val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(tripSamples).distanceSinceLastChargeKm
+                    val averageConsumption = rangeEstimate?.socPer100Km?.let {
+                        it * BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH / 100.0
+                    }
+                    RefreshState(latest, charging, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -215,6 +225,7 @@ private fun TelemetryProApp(
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EVACONNECT сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
+    var charging by remember { mutableStateOf(false) }
     var count by remember { mutableLongStateOf(0L) }
     var capturedAtMs by remember { mutableStateOf<Long?>(null) }
     var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
@@ -222,6 +233,7 @@ private fun TelemetryProApp(
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
+    var averageConsumptionKwhPer100Km by remember { mutableStateOf<Double?>(null) }
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
     var outsideTempC by remember { mutableStateOf<Double?>(null) }
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
@@ -250,8 +262,10 @@ private fun TelemetryProApp(
             try {
                 val result = withContext(Dispatchers.IO) { onRefresh() }
                 snapshot = result.snapshot
+                charging = result.charging
                 count = result.count
                 estimate = result.estimate
+                averageConsumptionKwhPer100Km = result.averageConsumptionKwhPer100Km
                 batteryTempC = result.batteryTempC
                 outsideTempC = result.outsideTempC
                 dailyMileageKm = result.dailyMileageKm
@@ -498,6 +512,7 @@ private fun TelemetryProApp(
                         HomeDashboard(
                             soc = snapshot?.soc,
                             batteryTempC = batteryTempC,
+                            averageConsumptionKwhPer100Km = averageConsumptionKwhPer100Km,
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
@@ -506,6 +521,7 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
+                            charging = charging && !stale && snapshot?.online == true,
                             telemetryDetail = vehicleDetail
                         )
                     }
@@ -726,6 +742,7 @@ private fun TelemetryProApp(
 private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
+    averageConsumptionKwhPer100Km: Double?,
     outsideTempC: Double?,
     dailyMileageKm: Double?,
     distanceSinceLastChargeKm: Double?,
@@ -734,6 +751,7 @@ private fun HomeDashboard(
     rangeDescription: String,
     odometer: Double?,
     vehicleStatus: String,
+    charging: Boolean,
     telemetryDetail: String
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
@@ -755,6 +773,13 @@ private fun HomeDashboard(
         animationSpec = tween(durationMillis = 650),
         label = "dashboard-range-progress"
     ).value
+    val consumptionValue = averageConsumptionKwhPer100Km?.takeIf { it.isFinite() && it >= 0.0 }
+    val consumptionProgress = consumptionValue?.let { (1.0 - it / 30.0).coerceIn(0.0, 1.0).toFloat() } ?: 0f
+    val animatedConsumptionProgress = animateFloatAsState(
+        targetValue = consumptionProgress,
+        animationSpec = tween(durationMillis = 650),
+        label = "dashboard-consumption-progress"
+    ).value
     val statusColor = if (vehicleStatus == "В пути") Cyan
         else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B)
         else Color(0xFF62D69B)
@@ -774,7 +799,18 @@ private fun HomeDashboard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.Top
             ) {
-                Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+                    val temperatureValue = batteryTempC?.takeIf { it.isFinite() }
+                    Text(
+                        "Температура батареи · " + (temperatureValue?.let {
+                            "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
+                        } ?: "— °C"),
+                        color = Muted,
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                }
                 Column(
                     horizontalAlignment = androidx.compose.ui.Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -796,9 +832,9 @@ private fun HomeDashboard(
                 }
             }
             Text(
-                outsideTempC?.takeIf { it.isFinite() }?.let {
+                "За бортом · " + (outsideTempC?.takeIf { it.isFinite() }?.let {
                     "${if (it > 0.0) "+" else ""}${it.roundToInt()} °C"
-                } ?: "— °C",
+                } ?: "— °C"),
                 color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = 18.sp
@@ -807,8 +843,10 @@ private fun HomeDashboard(
         Box(Modifier.fillMaxWidth().height(174.dp)) {
             VehicleIllustration(
                 Modifier.fillMaxSize(),
-                moving = vehicleStatus == "В пути"
+                moving = vehicleStatus == "В пути",
+                alpha = if (charging) 0.26f else 1f
             )
+            if (charging) ChargingOverlay(socValue)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -820,17 +858,14 @@ private fun HomeDashboard(
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false
             )
-            val temperatureValue = batteryTempC?.takeIf { it.isFinite() }
             DashboardRangeTile(
-                title = "ТЕМПЕРАТУРА БАТАРЕИ",
-                value = temperatureValue?.let {
-                    "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
-                } ?: "— °C",
-                detail = if (temperatureValue == null) "Нет данных датчика" else "Тяговая батарея",
-                progress = 1f,
+                title = "СРЕДНИЙ РАСХОД",
+                value = consumptionValue?.let { "${"%.1f".format(it)} кВт·ч" } ?: "— кВт·ч",
+                detail = if (consumptionValue == null) "Нет данных для расчёта" else "на 100 км · окно 8 интервалов",
+                progress = animatedConsumptionProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false,
-                solidBarColor = temperatureValue?.let { batteryTemperatureColor(it.toFloat()) } ?: Color(0xFF35434B)
+                valueColor = consumptionValue?.let { consumptionColor(it.toFloat()) } ?: Color.White
             )
         }
         DashboardRangeTile(
@@ -920,7 +955,8 @@ private fun DashboardRangeTile(
     modifier: Modifier = Modifier,
     aboveMaximum: Boolean,
     solidBarColor: Color? = null,
-    stockRangeKm: Double? = null
+    stockRangeKm: Double? = null,
+    valueColor: Color = Color.White
 ) {
     Card(
         modifier,
@@ -941,7 +977,7 @@ private fun DashboardRangeTile(
                     }
                 }
             }
-            Text(value, color = Color.White, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
+            Text(value, color = valueColor, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
             Canvas(Modifier.fillMaxWidth().height(5.dp)) {
                 val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                 drawRoundRect(
@@ -1028,7 +1064,65 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 }
 
 @Composable
-private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean = false) {
+private fun ChargingOverlay(soc: Double?) {
+    val transition = rememberInfiniteTransition(label = "charging-energy-flow")
+    val phase = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_500),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "charging-energy-phase"
+    ).value
+    val pulse = transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "charging-soc-pulse"
+    ).value
+
+    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val startX = size.width * 0.16f
+            val endX = size.width * 0.84f
+            val y = size.height * 0.80f
+            drawLine(
+                color = Cyan.copy(alpha = 0.38f),
+                start = androidx.compose.ui.geometry.Offset(startX, y),
+                end = androidx.compose.ui.geometry.Offset(endX, y),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 10.dp.toPx()), phase * 19.dp.toPx())
+            )
+            for (index in 0..4) {
+                val position = (phase + index / 5f) % 1f
+                val x = startX + (endX - startX) * position
+                drawCircle(
+                    color = Cyan.copy(alpha = 0.45f + pulse * 0.45f),
+                    radius = (2.5f + pulse * 1.5f).dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, y)
+                )
+            }
+        }
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            Text("ЗАРЯДКА", color = Cyan, fontSize = 11.sp, letterSpacing = 2.sp)
+            Text(
+                soc?.let { if (it % 1.0 == 0.0) String.format(java.util.Locale("ru", "RU"), "%.0f%%", it)
+                    else String.format(java.util.Locale("ru", "RU"), "%.1f%%", it) } ?: "—%",
+                color = Color.White.copy(alpha = pulse),
+                fontSize = 38.sp,
+                lineHeight = 42.sp
+            )
+            Text("SOC · текущий заряд", color = Color.White.copy(alpha = 0.86f), fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean = false, alpha: Float = 1f) {
     val verticalMotion = if (moving) {
         val transition = rememberInfiniteTransition(label = "moving-vehicle-illustration")
         transition.animateFloat(
@@ -1047,7 +1141,8 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
         painter = painterResource(id = R.drawable.vehicle_ijoy),
         contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
         modifier = modifier.offset(y = verticalMotion.dp),
-        contentScale = ContentScale.Fit
+        contentScale = ContentScale.Fit,
+        alpha = alpha
     )
 }
 
