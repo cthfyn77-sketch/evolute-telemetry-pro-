@@ -179,7 +179,8 @@ class SnapshotDb private constructor(context: Context) :
                         vehicleUpdatedAt = if (cursor.isNull(1)) null else cursor.getString(1),
                         odometerKm = cursor.getDouble(2),
                         online = cursor.getInt(3) == 1,
-                        charging = cursor.getInt(4) == 1
+                        charging = cursor.getInt(4) == 1,
+                        stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5)
                     )
                 )
             }.asReversed()
@@ -189,7 +190,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,odometer,soc,online,charging,stock_range FROM samples ORDER BY captured_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
