@@ -15,9 +15,16 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,6 +34,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
@@ -431,7 +439,39 @@ private fun TelemetryProApp(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                when (tab) {
+                Box(
+                    Modifier.fillMaxWidth().pointerInput(tab) {
+                        var totalDrag = 0f
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDrag += dragAmount
+                            },
+                            onDragEnd = {
+                                // Keep every existing tab reachable, including the Charging tab.
+                                val swipeTabs = listOf("Главная", "Батарея", "Поездки", "Зарядки", "Аналитика", "Техника")
+                                val currentIndex = swipeTabs.indexOf(tab)
+                                when {
+                                    totalDrag <= -60f && currentIndex in 0 until swipeTabs.lastIndex ->
+                                        tab = swipeTabs[currentIndex + 1]
+                                    totalDrag >= 60f && currentIndex > 0 ->
+                                        tab = swipeTabs[currentIndex - 1]
+                                }
+                                totalDrag = 0f
+                            },
+                            onDragCancel = { totalDrag = 0f }
+                        )
+                    }
+                ) {
+                    AnimatedContent(
+                        targetState = tab,
+                        transitionSpec = {
+                            (slideInHorizontally(tween(180)) { it / 8 } + fadeIn(tween(180))) togetherWith
+                                (slideOutHorizontally(tween(180)) { -it / 8 } + fadeOut(tween(120)))
+                        },
+                        label = "tab-content"
+                    ) { activeTab ->
+                        when (activeTab) {
                     "Главная" -> {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
                         val vehicleLabel = when {
@@ -676,6 +716,8 @@ private fun TelemetryProApp(
                             "Показываются только значения, реально полученные от API")
                     }
                 }
+                }
+            }
             }
         }
     }
