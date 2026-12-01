@@ -38,7 +38,7 @@ class TripHistoryAnalyzerTest {
         val trip = TripHistoryAnalyzer.analyze(listOf(
             sample(1_000, 100.0, 80.0),
             sample(31_000, 101.0, 60.0),
-            sample(61_000, 102.0, 69.0)
+            sample(61_000, 102.0, 59.0)
         )).trips.single()
 
         assertEquals(2.0, trip.distanceKm, 0.0001)
