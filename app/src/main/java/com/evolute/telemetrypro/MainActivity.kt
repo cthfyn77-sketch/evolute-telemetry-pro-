@@ -77,6 +77,7 @@ private val Muted = Color(0xFF9FB0BA)
 
 private data class RefreshState(
     val snapshot: TelemetrySnapshot?,
+    val charging: Boolean,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
     val averageConsumptionKwhPer100Km: Double?,
@@ -152,11 +153,15 @@ class MainActivity : ComponentActivity() {
                         nowMs
                     )
                     val tripSamples = db.tripHistorySamples()
+                    val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
+                    val charging = latestChargingSample?.let {
+                        it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                    } == true
                     val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(tripSamples).distanceSinceLastChargeKm
                     val averageConsumption = rangeEstimate?.socPer100Km?.let {
                         it * BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH / 100.0
                     }
-                    RefreshState(latest, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, charging, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -220,6 +225,7 @@ private fun TelemetryProApp(
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EVACONNECT сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
+    var charging by remember { mutableStateOf(false) }
     var count by remember { mutableLongStateOf(0L) }
     var capturedAtMs by remember { mutableStateOf<Long?>(null) }
     var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
@@ -256,6 +262,7 @@ private fun TelemetryProApp(
             try {
                 val result = withContext(Dispatchers.IO) { onRefresh() }
                 snapshot = result.snapshot
+                charging = result.charging
                 count = result.count
                 estimate = result.estimate
                 averageConsumptionKwhPer100Km = result.averageConsumptionKwhPer100Km
@@ -514,6 +521,7 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
+                            charging = charging && !stale && snapshot?.online == true,
                             telemetryDetail = vehicleDetail
                         )
                     }
@@ -743,6 +751,7 @@ private fun HomeDashboard(
     rangeDescription: String,
     odometer: Double?,
     vehicleStatus: String,
+    charging: Boolean,
     telemetryDetail: String
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
@@ -834,8 +843,10 @@ private fun HomeDashboard(
         Box(Modifier.fillMaxWidth().height(174.dp)) {
             VehicleIllustration(
                 Modifier.fillMaxSize(),
-                moving = vehicleStatus == "В пути"
+                moving = vehicleStatus == "В пути",
+                alpha = if (charging) 0.26f else 1f
             )
+            if (charging) ChargingOverlay(socValue)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -853,7 +864,8 @@ private fun HomeDashboard(
                 detail = if (consumptionValue == null) "Нет данных для расчёта" else "на 100 км · окно 8 интервалов",
                 progress = animatedConsumptionProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
-                aboveMaximum = false
+                aboveMaximum = false,
+                valueColor = consumptionValue?.let { consumptionColor(it.toFloat()) } ?: Color.White
             )
         }
         DashboardRangeTile(
@@ -943,7 +955,8 @@ private fun DashboardRangeTile(
     modifier: Modifier = Modifier,
     aboveMaximum: Boolean,
     solidBarColor: Color? = null,
-    stockRangeKm: Double? = null
+    stockRangeKm: Double? = null,
+    valueColor: Color = Color.White
 ) {
     Card(
         modifier,
@@ -964,7 +977,7 @@ private fun DashboardRangeTile(
                     }
                 }
             }
-            Text(value, color = Color.White, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
+            Text(value, color = valueColor, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
             Canvas(Modifier.fillMaxWidth().height(5.dp)) {
                 val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                 drawRoundRect(
@@ -1051,7 +1064,66 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 }
 
 @Composable
-private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean = false) {
+@Composable
+private fun ChargingOverlay(soc: Double?) {
+    val transition = rememberInfiniteTransition(label = "charging-energy-flow")
+    val phase = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_500),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "charging-energy-phase"
+    ).value
+    val pulse = transition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "charging-soc-pulse"
+    ).value
+
+    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val startX = size.width * 0.16f
+            val endX = size.width * 0.84f
+            val y = size.height * 0.80f
+            drawLine(
+                color = Cyan.copy(alpha = 0.38f),
+                start = androidx.compose.ui.geometry.Offset(startX, y),
+                end = androidx.compose.ui.geometry.Offset(endX, y),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 10.dp.toPx()), phase * 19.dp.toPx())
+            )
+            for (index in 0..4) {
+                val position = (phase + index / 5f) % 1f
+                val x = startX + (endX - startX) * position
+                drawCircle(
+                    color = Cyan.copy(alpha = 0.45f + pulse * 0.45f),
+                    radius = (2.5f + pulse * 1.5f).dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, y)
+                )
+            }
+        }
+        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            Text("ЗАРЯДКА", color = Cyan, fontSize = 11.sp, letterSpacing = 2.sp)
+            Text(
+                soc?.let { if (it % 1.0 == 0.0) String.format(java.util.Locale("ru", "RU"), "%.0f%%", it)
+                    else String.format(java.util.Locale("ru", "RU"), "%.1f%%", it) } ?: "—%",
+                color = Color.White.copy(alpha = pulse),
+                fontSize = 38.sp,
+                lineHeight = 42.sp
+            )
+            Text("SOC · текущий заряд", color = Color.White.copy(alpha = 0.86f), fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean = false, alpha: Float = 1f) {
     val verticalMotion = if (moving) {
         val transition = rememberInfiniteTransition(label = "moving-vehicle-illustration")
         transition.animateFloat(
@@ -1070,7 +1142,8 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
         painter = painterResource(id = R.drawable.vehicle_ijoy),
         contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
         modifier = modifier.offset(y = verticalMotion.dp),
-        contentScale = ContentScale.Fit
+        contentScale = ContentScale.Fit,
+        alpha = alpha
     )
 }
 
