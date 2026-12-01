@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                     val rangeSamples = db.recentSamples()
                     rangeSamples.forEach(estimator::add)
                     val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
-                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, null) }
+                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, latest?.stockRange) }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
@@ -490,11 +490,9 @@ private fun TelemetryProApp(
                             else -> "Состояние автомобиля неизвестно"
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по SOC • последние 8 км"
-                            RangeEstimator.Source.RECOVERED_GAP -> "Расчёт восстановлен после обрыва связи"
-                            RangeEstimator.Source.DEFAULT_3_5_KM_PER_PERCENT -> "Базовая оценка • 3,5 км на 1% SOC"
-                            RangeEstimator.Source.LAST_VALID -> "Последний достоверный прогноз"
-                            null -> "Ожидание собственного расчёта"
+                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Собственный расчёт • км на 1% SOC"
+                            RangeEstimator.Source.OEM_RANGE -> "Штатная оценка автомобиля"
+                            null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
                             soc = snapshot?.soc,
