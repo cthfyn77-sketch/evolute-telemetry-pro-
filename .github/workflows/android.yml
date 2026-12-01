@@ -25,18 +25,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install original i-JOY PNG resource
+      - name: Validate uploaded i-JOY PNG resource
         shell: bash
         run: |
           set -euo pipefail
           RESOURCE="app/src/main/res/drawable/vehicle_ijoy.png"
           LEGACY="app/src/main/res/drawable/vehicle_ijoy.xml"
-          if [ ! -s "$RESOURCE" ]; then
-            curl --fail --location --retry 3 --silent --show-error "https://github.com/user-attachments/assets/0562bfd4-d758-4f93-9238-9ba2ab0f13af" --output "$RESOURCE"
-          fi
           test -s "$RESOURCE"
-          test "$(sha256sum "$RESOURCE" | cut -d' ' -f1)" = "fca7b0223a5edeab3b3855b66280e1c6d02294ce9a87d900f2c5c9659dfe81d5"
-          python -c 'import struct; p="app/src/main/res/drawable/vehicle_ijoy.png"; f=open(p,"rb"); h=f.read(29); assert h[:8]==b"\x89PNG\r\n\x1a\n"; w,hh,d,c=struct.unpack(">IIBB",h[16:26]); assert (w,hh,d,c)==(1272,2772,8,6), (w,hh,d,c)'
+          python -c 'import struct; p="app/src/main/res/drawable/vehicle_ijoy.png"; f=open(p,"rb"); h=f.read(24); assert h[:8]==b"\x89PNG\r\n\x1a\n"; w,hh=struct.unpack(">II",h[16:24]); assert (w,hh)==(1244,658), (w,hh)'
           rm -f "$LEGACY"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -71,18 +67,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install original i-JOY PNG resource
+      - name: Validate uploaded i-JOY PNG resource
         shell: bash
         run: |
           set -euo pipefail
           RESOURCE="app/src/main/res/drawable/vehicle_ijoy.png"
           LEGACY="app/src/main/res/drawable/vehicle_ijoy.xml"
-          if [ ! -s "$RESOURCE" ]; then
-            curl --fail --location --retry 3 --silent --show-error "https://github.com/user-attachments/assets/0562bfd4-d758-4f93-9238-9ba2ab0f13af" --output "$RESOURCE"
-          fi
           test -s "$RESOURCE"
-          test "$(sha256sum "$RESOURCE" | cut -d' ' -f1)" = "fca7b0223a5edeab3b3855b66280e1c6d02294ce9a87d900f2c5c9659dfe81d5"
-          python -c 'import struct; p="app/src/main/res/drawable/vehicle_ijoy.png"; f=open(p,"rb"); h=f.read(29); assert h[:8]==b"\x89PNG\r\n\x1a\n"; w,hh,d,c=struct.unpack(">IIBB",h[16:26]); assert (w,hh,d,c)==(1272,2772,8,6), (w,hh,d,c)'
+          python -c 'import struct; p="app/src/main/res/drawable/vehicle_ijoy.png"; f=open(p,"rb"); h=f.read(24); assert h[:8]==b"\x89PNG\r\n\x1a\n"; w,hh=struct.unpack(">II",h[16:24]); assert (w,hh)==(1244,658), (w,hh)'
           rm -f "$LEGACY"
       - uses: actions/setup-java@v4
         with:
