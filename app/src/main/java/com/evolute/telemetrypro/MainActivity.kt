@@ -606,7 +606,7 @@ private fun TelemetryProApp(
                             val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
                             val tripEfficiency = trip.socPer100Km?.let {
-                                "чистый расход SOC: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
+                                "расход SOC по скользящему окну: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
                             } ?: "расход SOC на 100 км: недостаточно достоверных данных"
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
