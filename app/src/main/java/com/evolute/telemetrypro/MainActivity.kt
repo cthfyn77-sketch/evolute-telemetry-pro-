@@ -1064,7 +1064,6 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 }
 
 @Composable
-@Composable
 private fun ChargingOverlay(soc: Double?) {
     val transition = rememberInfiniteTransition(label = "charging-energy-flow")
     val phase = transition.animateFloat(
