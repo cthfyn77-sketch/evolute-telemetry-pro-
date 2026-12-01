@@ -6,7 +6,8 @@ data class TripHistorySample(
     val odometerKm: Double,
     val socPercent: Double,
     val online: Boolean,
-    val charging: Boolean = false
+    val charging: Boolean = false,
+    val stockRangeKm: Double? = null
 )
 
 object TripHistoryAnalyzer {
@@ -24,18 +25,16 @@ object TripHistoryAnalyzer {
         val endSocPercent: Double,
         /** Distance covered by intervals with trustworthy SOC deltas. */
         val efficiencyDistanceKm: Double = 0.0,
-        /** Net SOC consumption across only the trustworthy intervals; regen offsets use. */
+        /** Positive SOC drop across accepted intervals; SOC gains do not count as consumption. */
         val efficiencySocConsumedPercent: Double = 0.0,
         val efficiencyIntervalCount: Int = 0,
-        val efficiencyExcludedIntervalCount: Int = 0
+        val efficiencyExcludedIntervalCount: Int = 0,
+        val efficiencyKmPerSocPercent: Double? = null
     ) {
         val socUsedPercent: Double get() = (startSocPercent - endSocPercent).coerceAtLeast(0.0)
         val socPer100Km: Double?
-            get() = if (efficiencyDistanceKm > 0.0 && efficiencySocConsumedPercent > 0.0)
-                efficiencySocConsumedPercent / efficiencyDistanceKm * 100.0 else null
-        val kmPerSocPercent: Double?
-            get() = if (efficiencySocConsumedPercent > 0.0)
-                efficiencyDistanceKm / efficiencySocConsumedPercent else null
+            get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
+        val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
         /** Observed timestamp span; may include short stationary pauses. */
         val observedDurationMs: Long get() = (endedAtMs - startedAtMs).coerceAtLeast(0L)
         /**
@@ -110,7 +109,8 @@ object TripHistoryAnalyzer {
                     efficiencyDistanceKm = efficiency.distanceKm,
                     efficiencySocConsumedPercent = efficiency.socConsumedPercent,
                     efficiencyIntervalCount = efficiency.intervalCount,
-                    efficiencyExcludedIntervalCount = efficiency.excludedIntervalCount
+                    efficiencyExcludedIntervalCount = efficiency.excludedIntervalCount,
+                    efficiencyKmPerSocPercent = efficiency.kmPerSocPercent
                 )
             }
             start = null

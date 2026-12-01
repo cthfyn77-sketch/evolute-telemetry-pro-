@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                     val rangeSamples = db.recentSamples()
                     rangeSamples.forEach(estimator::add)
                     val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
-                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, null) }
+                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, latest?.stockRange) }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
@@ -490,11 +490,10 @@ private fun TelemetryProApp(
                             else -> "Состояние автомобиля неизвестно"
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_1_KM -> "Собственный расчёт по SOC • последние 8 км"
-                            RangeEstimator.Source.RECOVERED_GAP -> "Расчёт восстановлен после обрыва связи"
-                            RangeEstimator.Source.DEFAULT_3_5_KM_PER_PERCENT -> "Базовая оценка • 3,5 км на 1% SOC"
-                            RangeEstimator.Source.LAST_VALID -> "Последний достоверный прогноз"
-                            null -> "Ожидание собственного расчёта"
+                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Собственный расчёт • км на 1% SOC"
+                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Корректировка по фактическому расходу"
+                            RangeEstimator.Source.OEM_RANGE -> "Штатная оценка автомобиля"
+                            null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
                             soc = snapshot?.soc,
@@ -607,7 +606,7 @@ private fun TelemetryProApp(
                             val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
                             val tripEfficiency = trip.socPer100Km?.let {
-                                "чистый расход SOC: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
+                                "расход SOC по скользящему окну: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
                             } ?: "расход SOC на 100 км: недостаточно достоверных данных"
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
@@ -703,12 +702,12 @@ private fun TelemetryProApp(
                             efficiencyLoading -> "Расчёт…"
                             report?.socPer100Km != null -> "${"%.1f".format(report.socPer100Km)} п.п. / 100 км"
                             else -> "Недостаточно данных"
-                        }, "Средний чистый расход SOC по подтверждённым участкам движения; прирост SOC при рекуперации учитывается")
+                        }, "Расход по скользящим 8 изменениям SOC; при нехватке фактических измерений используется штатный прогноз")
                         if (report != null) {
                             MetricCard("Пробег в расчёте", "${"%.1f".format(report.distanceKm)} км", "${report.intervalCount} валидных интервалов • исключено: ${report.excludedIntervalCount}")
-                            MetricCard("Пробег на 1% SOC", report.kmPerSocPercent?.let { "${"%.2f".format(it)} км" } ?: "Недостаточно данных", "Оценка по накопленным наблюдениям, не прогноз запаса хода")
+                            MetricCard("Пробег на 1% SOC", report.kmPerSocPercent?.let { "${"%.2f".format(it)} км" } ?: "Недостаточно данных", "Единая скользящая модель из 8 замеров; штатные значения постепенно заменяются фактическими")
                         }
-                        Text("Из расчёта исключаются зарядка, офлайн-снимки, разрывы телеметрии, скачки одометра и резкие изменения SOC. Показатель SOC не равен энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
+                        Text("Используются последние 8 изменений SOC. При нехватке фактических данных окно заполняется соотношением из штатного запаса хода; каждый новый достоверный замер заменяет одно расчётное значение. Зарядка, стоянка без пробега и недостоверные скачки исключаются; разрыв связи учитывается одним замером между последними и первыми онлайн-показаниями. SOC не является прямым счётчиком энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
                     }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         MetricCard("Технические датчики",
