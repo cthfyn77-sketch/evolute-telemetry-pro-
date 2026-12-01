@@ -34,6 +34,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -1139,13 +1140,18 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
     } else {
         0f
     }
-    Image(
-        painter = painterResource(id = R.drawable.vehicle_ijoy),
-        contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
-        modifier = modifier.offset(y = verticalMotion.dp),
-        contentScale = ContentScale.Fit,
-        alpha = alpha
-    )
+    Box(modifier = modifier.clipToBounds()) {
+        // Display the uploaded landscape PNG in full, preserving its original aspect ratio.
+        Image(
+            painter = painterResource(id = R.drawable.vehicle_ijoy),
+            contentDescription = "Загруженное изображение Evolute i-JOY",
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(y = verticalMotion.dp),
+            contentScale = ContentScale.Fit,
+            alpha = alpha
+        )
+    }
 }
 
 private fun formatObservedDuration(durationMs: Long): String {
