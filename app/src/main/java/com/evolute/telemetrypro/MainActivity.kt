@@ -849,8 +849,8 @@ private fun DashboardMileageTile(
             Text(
                 value,
                 color = Color.White,
-                fontSize = 16.sp,
-                lineHeight = 19.sp,
+                fontSize = 14.sp,
+                lineHeight = 17.sp,
                 maxLines = 1
             )
             Text(
