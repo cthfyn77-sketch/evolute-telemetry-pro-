@@ -73,7 +73,7 @@ class SnapshotDbPersistenceTest {
             (0..8).forEach { km ->
                 db.insert(
                     TelemetrySnapshot(
-                        soc = 100.0 - km * 0.5,
+                        soc = 100.0 - km * 1.0,
                         odometer = km.toDouble(),
                         stockRange = 180.0,
                         online = true,
@@ -98,7 +98,7 @@ class SnapshotDbPersistenceTest {
 
             val latest = reopened.latest()
             assertNotNull(latest)
-            assertEquals(96.0, latest!!.soc, 0.001)
+            assertEquals(92.0, latest!!.soc, 0.001)
             assertEquals(8.0, latest.odometer, 0.001)
             assertEquals("12.8", latest.sensors["12VBatteryVoltage"])
 
@@ -111,10 +111,10 @@ class SnapshotDbPersistenceTest {
 
             val estimator = RangeEstimator()
             reopened.recentSamples().forEach(estimator::add)
-            val estimate = estimator.estimate(96.0, latest.stockRange)
+            val estimate = estimator.estimate(92.0, latest.stockRange)
             assertNotNull(estimate)
             assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, estimate!!.source)
-            assertEquals(192.0, estimate.rangeKm, 0.001)
+            assertEquals(92.0, estimate.rangeKm, 0.001)
         } finally {
             db.close()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
