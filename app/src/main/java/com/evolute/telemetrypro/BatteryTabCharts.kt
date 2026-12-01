@@ -239,7 +239,7 @@ private fun tempColor(value: Float): Color =
     androidx.compose.ui.graphics.lerp(Color(0xFF2878D0), Color(0xFFE7D64A),
         ((value + 10f) / 34f).coerceIn(0f, 1f))
 
-private fun consumptionColor(value: Float): Color =
+internal fun consumptionColor(value: Float): Color =
     androidx.compose.ui.graphics.lerp(Color(0xFF16A34A), Color(0xFFDC2626),
         ((value - 14f) / 12f).coerceIn(0f, 1f))
 
