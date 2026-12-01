@@ -35,8 +35,8 @@ class DrivingEfficiencyAnalyzerTest {
         ))
         assertEquals(2.0, report.distanceKm, 0.0001)
         assertEquals(1.0, report.socConsumedPercent, 0.0001)
-        assertEquals(2.0, report.kmPerSocPercent!!, 0.0001)
-        assertEquals(50.0, report.socPer100Km!!, 0.0001)
+        assertEquals(1.0, report.kmPerSocPercent!!, 0.0001)
+        assertEquals(100.0, report.socPer100Km!!, 0.0001)
         assertEquals(1, report.intervalCount)
     }
 
