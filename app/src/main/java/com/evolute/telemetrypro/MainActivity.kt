@@ -792,7 +792,7 @@ private fun HomeDashboard(
             stockRangeKm = stockRangeKm
         )
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.Stretch) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             DashboardMileageTile(
                 title = "ДНЕВНОЙ ПРОБЕГ",
                 value = dailyMileageKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${"%.1f".format(it)} км" } ?: "— км",
