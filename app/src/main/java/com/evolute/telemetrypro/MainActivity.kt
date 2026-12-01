@@ -1147,7 +1147,7 @@ private fun VehicleIllustration(
     headlightsOn: Boolean = false,
     alpha: Float = 1f
 ) {
-    val vehicleBitmap = remember { ImageBitmap.imageResource(id = R.drawable.vehicle_ijoy) }
+    val vehicleBitmap = ImageBitmap.imageResource(id = R.drawable.vehicle_ijoy)
     val verticalMotion = if (moving) {
         val transition = rememberInfiniteTransition(label = "moving-vehicle-illustration")
         transition.animateFloat(
