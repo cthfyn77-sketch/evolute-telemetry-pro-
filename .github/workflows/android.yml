@@ -44,7 +44,7 @@ jobs:
   build_apks:
     name: Build signed APKs (manual only)
     needs: verify
-    if: (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true)) || (github.event_name == 'push' && github.ref == 'refs/heads/work/339-18-tab-swipe-battery-current')
+    if: (github.event_name == 'workflow_dispatch' && (inputs.build_apk == true || inputs.build_debug_apk == true)) || (github.event_name == 'push' && (github.ref == 'refs/heads/work/339-18-tab-swipe-battery-current' || github.ref == 'refs/heads/work/339-19-tab-column-scroll'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,13 +81,13 @@ jobs:
 
       - name: Build Debug APK with permanent signature
         id: build_debug
-        if: inputs.build_debug_apk == true || (github.event_name == 'push' && github.ref == 'refs/heads/work/339-18-tab-swipe-battery-current')
+        if: inputs.build_debug_apk == true || (github.event_name == 'push' && (github.ref == 'refs/heads/work/339-18-tab-swipe-battery-current' || github.ref == 'refs/heads/work/339-19-tab-column-scroll'))
         env:
           SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/evolute-signing/release.jks
           SIGNING_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Verify permanent Debug APK certificate
         if: steps.build_debug.outcome == 'success'

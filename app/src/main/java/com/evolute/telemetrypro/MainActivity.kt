@@ -373,7 +373,7 @@ private fun TelemetryProApp(
         background = Graphite, surface = Panel, primary = Cyan,
         onBackground = Color.White, onSurface = Color.White
     )) {
-        Column(Modifier.fillMaxSize().background(Graphite).verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Column(Modifier.fillMaxSize().background(Graphite).then(if (!session) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(18.dp)) {
             Text("EVOLUTE", color = Cyan, fontSize = 13.sp)
             Text("Telemetry Pro", color = Color.White, fontSize = 28.sp)
             Text("i-JOY • локальная телеметрия", color = Muted)
@@ -440,7 +440,7 @@ private fun TelemetryProApp(
                 }
                 Spacer(Modifier.height(12.dp))
                 Box(
-                    Modifier.fillMaxWidth().pointerInput(tab) {
+                    Modifier.fillMaxWidth().weight(1f).pointerInput(tab) {
                         var totalDrag = 0f
                         detectHorizontalDragGestures(
                             onHorizontalDrag = { change, dragAmount ->
@@ -472,7 +472,7 @@ private fun TelemetryProApp(
                         label = "tab-content"
                     ) { activeTab ->
                         when (activeTab) {
-                    "Главная" -> {
+                    "Главная" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
                         val vehicleLabel = when {
                             stale || snapshot?.online == false -> "Нет связи"
@@ -510,7 +510,7 @@ private fun TelemetryProApp(
                             telemetryDetail = vehicleDetail
                         )
                     }
-                    "Батарея" -> {
+                    "Батарея" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         BatteryConsumptionTiles(batteryConsumptionReport)
                         if (batteryConsumptionLoading || batteryLoading) {
                             Text("Обновляем историю батареи…", color = Muted, fontSize = 11.sp)
@@ -559,7 +559,7 @@ private fun TelemetryProApp(
                             onSelect = { selectedVoltageIndex = it }
                         )
                     }
-                    "Поездки" -> {
+                    "Поездки" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val report = tripReport
                         MetricCard(
                             "История поездок",
@@ -674,7 +674,7 @@ private fun TelemetryProApp(
                             Text("Расстояние через разрывы телеметрии и скачки одометра не засчитывается. Маршрут и адреса не отображаются: подтверждённого API маршрутов пока нет.", color = Muted, fontSize = 11.sp)
                         }
                     }
-                    "Зарядки" -> {
+                    "Зарядки" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val report = chargingReport
                         MetricCard("История подключений кабеля", when {
                             chargingLoading -> "Загрузка…"
@@ -697,7 +697,7 @@ private fun TelemetryProApp(
                             }
                         }
                     }
-                    "Аналитика" -> {
+                    "Аналитика" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val report = efficiencyReport
                         MetricCard("Расход заряда", when {
                             efficiencyLoading -> "Расчёт…"
@@ -710,7 +710,7 @@ private fun TelemetryProApp(
                         }
                         Text("Из расчёта исключаются зарядка, офлайн-снимки, разрывы телеметрии, скачки одометра и резкие изменения SOC. Показатель SOC не равен энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
                     }
-                    else -> {
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         MetricCard("Технические датчики",
                             snapshot?.sensors?.entries?.joinToString("\\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
                             "Показываются только значения, реально полученные от API")
