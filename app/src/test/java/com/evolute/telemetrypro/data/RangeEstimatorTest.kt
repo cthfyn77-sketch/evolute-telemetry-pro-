@@ -140,7 +140,10 @@ class RangeEstimatorTest {
         estimator.add(sample(91.0, 17.0, 20, updatedAt = "2026-12-01T10:03:00Z"))
 
         val result = estimator.estimate(91.0, null, sessionStartedAtMillis = 0L)!!
-        assertEquals(17.0 / 9.0, result.rangeKm / 91.0, 0.0001)
+        val expectedKmPerPercent = (2.0 * 0.85 * 0.85 + 7.5 * 0.85 + 7.5) /
+            (3.0 * 0.85 * 0.85 + 3.0 * 0.85 + 3.0)
+        assertEquals(expectedKmPerPercent, result.rangeKm / 91.0, 0.0001)
+        assertEquals(17.0, result.distanceWindowKm, 0.0001)
     }
 
     @Test
