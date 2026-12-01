@@ -71,7 +71,14 @@ internal fun SocHistoryChart(
     val lastTime = samples.last().capturedAtMs
     val span = (lastTime - firstTime).coerceAtLeast(1L).toFloat()
     val useIndexScale = samples.zipWithNext().any { (a, b) -> b.capturedAtMs <= a.capturedAtMs }
-    Row(Modifier.fillMaxWidth().height(220.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.fillMaxWidth().height(220.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Заряд SOC", color = Color.White, fontSize = 14.sp)
+            Text(String.format(java.util.Locale("ru", "RU"), "%.1f%%", samples.last().soc),
+                color = socLevelColor(samples.last().soc), fontSize = 15.sp, maxLines = 1)
+        }
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Column(Modifier.width(38.dp).fillMaxHeight().padding(vertical = 8.dp),
             verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.End) {
             listOf("100%", "75%", "50%", "25%", "0%").forEach {
@@ -117,6 +124,7 @@ internal fun SocHistoryChart(
                 Text(fmt.format(java.time.Instant.ofEpochMilli(firstTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
                 Text(fmt.format(java.time.Instant.ofEpochMilli(lastTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
             }
+        }
         }
     }
 }
