@@ -3,11 +3,8 @@ package com.evolute.telemetrypro.data
 import java.time.Instant
 
 /**
- * Estimates range from real distance travelled per percentage point of SOC.
- *
- * Every interval is kept as one aggregate observation. A telemetry outage
- * that spans (for example) 3% SOC remains one 3%-interval; it is never
- * expanded into synthetic 1% observations.
+ * Estimates remaining range from a shared rolling eight-observation SOC
+ * efficiency window. A telemetry outage remains one aggregate observation.
  */
 class RangeEstimator {
     data class Sample(
@@ -34,8 +31,7 @@ class RangeEstimator {
 
     private data class Interval(
         val distanceKm: Double,
-        val socDropPercent: Double,
-        val capturedAtMillis: Long
+        val socDropPercent: Double
     )
 
     private val samples = ArrayList<Sample>()
@@ -49,7 +45,6 @@ class RangeEstimator {
         if (last != null && sample.capturedAtMillis <= last.capturedAtMillis) return
 
         // EVACONNECT may return the same vehicle snapshot on consecutive polls.
-        // Do not count a repeated vehicle-update timestamp as a new observation.
         if (sample.online && !sample.apiUpdatedAt.isNullOrBlank()) {
             val previousOnline = samples.asReversed().firstOrNull { it.online }
             val previousUpdate = previousOnline?.apiUpdatedAt
@@ -65,6 +60,7 @@ class RangeEstimator {
         if (samples.size > maxSamples) samples.removeAt(0)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     @Synchronized
     fun estimate(
         remainingSocPercent: Double,
@@ -73,53 +69,28 @@ class RangeEstimator {
     ): Estimate? {
         if (!remainingSocPercent.isFinite() || remainingSocPercent !in 0.0..100.0) return null
 
+        val stockRange = oemRangeKm?.takeIf { it.isFinite() && it >= 0.0 }
+        val initialRate = if (remainingSocPercent > EPSILON && stockRange != null) {
+            stockRange / remainingSocPercent
+        } else null
+        val window = SocEfficiencyWindow(initialRate)
         val intervals = buildIntervals()
-        // Use the persisted rolling history across foreground/background sessions.
-        val candidates = intervals
-        val window = selectWindow(candidates)
+        intervals.forEach { window.add(it.distanceKm, it.socDropPercent) }
 
-        if (window != null) {
-            // Exponential recency weighting. The newest observation has weight 1;
-            // older aggregate intervals gradually contribute less.
-            var weightedDistance = 0.0
-            var weightedSocDrop = 0.0
-            window.forEachIndexed { index, interval ->
-                val weight = Math.pow(RECENCY_WEIGHT, (window.lastIndex - index).toDouble())
-                weightedDistance += interval.distanceKm * weight
-                weightedSocDrop += interval.socDropPercent * weight
-            }
-            val kmPerPercent = weightedDistance / weightedSocDrop
-            if (kmPerPercent.isFinite() && kmPerPercent > 0.0) {
-                val measuredRange = remainingSocPercent * kmPerPercent
-                val measuredSocPoints = window.sumOf { it.socDropPercent }
-                // The first valid observation already contributes. Its influence
-                // grows linearly with measured SOC history and reaches 100% at 8 pp.
-                val confidence = (measuredSocPoints / MIN_CONFIDENT_SOC_PERCENT).coerceIn(0.0, 1.0)
-                val stock = oemRangeKm?.takeIf { it.isFinite() && it >= 0.0 }
-                val blendedRange = stock?.let { it + (measuredRange - it) * confidence }
-                    ?: measuredRange
-                return Estimate(
-                    rangeKm = blendedRange,
-                    socPer100Km = 100.0 / kmPerPercent,
-                    distanceWindowKm = window.sumOf { it.distanceKm },
-                    source = if (stock != null && confidence < 1.0) {
-                        Source.BLENDED_SOC_EFFICIENCY
-                    } else {
-                        Source.MEASURED_SOC_EFFICIENCY
-                    }
-                )
-            }
+        val state = window.state()
+        val kmPerPercent = state.kmPerSocPercent ?: return null
+        val source = when {
+            state.measuredObservations == 0 -> Source.OEM_RANGE
+            state.usesOemBaseline -> Source.BLENDED_SOC_EFFICIENCY
+            else -> Source.MEASURED_SOC_EFFICIENCY
         }
-
-        val stock = oemRangeKm?.takeIf { it.isFinite() && it >= 0.0 }
-        return stock?.let {
-            Estimate(
-                rangeKm = it,
-                socPer100Km = 0.0,
-                distanceWindowKm = 0.0,
-                source = Source.OEM_RANGE
-            )
-        }
+        return Estimate(
+            rangeKm = remainingSocPercent * kmPerPercent,
+            socPer100Km = 100.0 / kmPerPercent,
+            distanceWindowKm = intervals.takeLast(SocEfficiencyWindow.WINDOW_SIZE)
+                .sumOf { it.distanceKm },
+            source = source
+        )
     }
 
     private fun buildIntervals(): List<Interval> {
@@ -134,69 +105,67 @@ class RangeEstimator {
                 if (sample.charging) sawChargingDuringGap = true
                 continue
             }
+
             val previous = previousOnline
-            previousOnline = sample
             if (previous == null) {
+                previousOnline = sample
                 sawOffline = false
+                sawChargingDuringGap = false
                 continue
             }
 
             val distance = sample.odometerKm - previous.odometerKm
             val socDrop = previous.socPercent - sample.socPercent
             val elapsed = sample.capturedAtMillis - previous.capturedAtMillis
-            val gap = sawOffline || elapsed > TELEMETRY_GAP_MILLIS ||
-                distance > NORMAL_SAMPLE_DISTANCE_KM
-            sawOffline = false
-
-            // Charging observed at either endpoint or in persisted offline
-            // markers invalidates the aggregate interval across that gap.
+            val isTimeGap = sawOffline || elapsed > TELEMETRY_GAP_MILLIS
             val chargingAcrossInterval = sample.charging || previous.charging || sawChargingDuringGap
+            sawOffline = false
             sawChargingDuringGap = false
-            // Charging, odometer resets, stationary SOC changes and SOC gains
-            // cannot be treated as driving efficiency observations.
-            if (chargingAcrossInterval) continue
-            if (distance <= EPSILON || distance > MAX_INTERVAL_DISTANCE_KM) continue
-            if (socDrop <= EPSILON) continue
-            // A long gap may legitimately aggregate more than 12 SOC points.
-            // Keep the tighter limit for ordinary polling to reject bad jumps.
-            if (!gap && socDrop > MAX_NORMAL_INTERVAL_SOC_DROP_PERCENT) continue
-            if (gap && socDrop > MAX_GAP_INTERVAL_SOC_DROP_PERCENT) continue
 
-            // A large distance jump during normal polling is likely bad data.
-            if (!gap && distance > NORMAL_SAMPLE_DISTANCE_KM) continue
+            if (chargingAcrossInterval) {
+                previousOnline = sample
+                continue
+            }
 
-            result.add(
-                Interval(
-                    distanceKm = distance,
-                    socDropPercent = socDrop,
-                    capturedAtMillis = sample.capturedAtMillis
-                )
-            )
+            if (distance < -EPSILON) {
+                // Treat a rollback as a new odometer baseline, not a negative trip.
+                previousOnline = sample
+                continue
+            }
+
+            if (distance <= EPSILON) {
+                // A stationary SOC increase is a charge boundary; parked drain
+                // is not road consumption.
+                previousOnline = sample
+                continue
+            }
+
+            // A large odometer jump during normal polling is an implausible
+            // sample. Keep the last trusted endpoint for the next comparison.
+            if (distance > NORMAL_SAMPLE_DISTANCE_KM && !isTimeGap) continue
+            if (distance > MAX_INTERVAL_DISTANCE_KM) {
+                previousOnline = sample
+                continue
+            }
+
+            val isGap = isTimeGap || distance > NORMAL_SAMPLE_DISTANCE_KM
+            if (socDrop <= EPSILON) {
+                previousOnline = sample
+                continue
+            }
+            if (!isGap && socDrop > MAX_NORMAL_INTERVAL_SOC_DROP_PERCENT) {
+                previousOnline = sample
+                continue
+            }
+            if (isGap && socDrop > MAX_GAP_INTERVAL_SOC_DROP_PERCENT) {
+                previousOnline = sample
+                continue
+            }
+
+            result += Interval(distance, socDrop)
+            previousOnline = sample
         }
         return result
-    }
-
-    /**
-     * Select whole measured intervals from newest backwards. Even one valid
-     * interval is useful; confidence grows with the total measured SOC drop.
-     * The window targets 12 points and never splits aggregate observations.
-     */
-    private fun selectWindow(intervals: List<Interval>): List<Interval>? {
-        if (intervals.isEmpty()) return null
-        val selected = ArrayList<Interval>()
-        var socPoints = 0.0
-        for (interval in intervals.asReversed()) {
-            if (socPoints >= TARGET_WINDOW_SOC_PERCENT) break
-            if (socPoints + interval.socDropPercent > MAX_WINDOW_SOC_PERCENT) {
-                if (selected.isNotEmpty()) break
-                // One legitimate aggregate interval may itself be close to the
-                // 12-point target; the per-interval guard below bounds it.
-            }
-            selected.add(interval)
-            socPoints += interval.socDropPercent
-        }
-        if (socPoints <= EPSILON) return null
-        return selected.asReversed()
     }
 
     @Synchronized
@@ -205,15 +174,11 @@ class RangeEstimator {
     }
 
     companion object {
-        private const val MIN_CONFIDENT_SOC_PERCENT = 8.0
-        private const val TARGET_WINDOW_SOC_PERCENT = 12.0
-        private const val MAX_WINDOW_SOC_PERCENT = 12.0
         private const val MAX_NORMAL_INTERVAL_SOC_DROP_PERCENT = 12.0
         private const val MAX_GAP_INTERVAL_SOC_DROP_PERCENT = 100.0
         private const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
         private const val NORMAL_SAMPLE_DISTANCE_KM = 5.0
         private const val MAX_INTERVAL_DISTANCE_KM = 300.0
-        private const val RECENCY_WEIGHT = 0.85
         private const val EPSILON = 0.0001
 
         @Volatile
