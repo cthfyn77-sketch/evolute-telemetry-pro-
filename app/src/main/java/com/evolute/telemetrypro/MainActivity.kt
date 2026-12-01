@@ -1140,17 +1140,14 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
     } else {
         0f
     }
-    BoxWithConstraints(modifier = modifier.clipToBounds()) {
-        // Keep the original PNG and its aspect ratio. Center the tall source image
-        // vertically in the dashboard viewport instead of using a fixed crop offset.
-        val sourceImageHeight = maxWidth / (1272f / 2772f)
-        val verticalCrop = ((sourceImageHeight - maxHeight).coerceAtLeast(0.dp) / 2)
+    Box(modifier = modifier.clipToBounds()) {
+        // Display the uploaded landscape PNG in full, preserving its original aspect ratio.
         Image(
             painter = painterResource(id = R.drawable.vehicle_ijoy),
-            contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
+            contentDescription = "Загруженное изображение Evolute i-JOY",
             modifier = Modifier
-                .requiredSize(width = maxWidth, height = sourceImageHeight)
-                .offset(y = -verticalCrop + verticalMotion.dp),
+                .fillMaxSize()
+                .offset(y = verticalMotion.dp),
             contentScale = ContentScale.Fit,
             alpha = alpha
         )
