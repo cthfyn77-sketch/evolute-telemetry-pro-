@@ -663,6 +663,7 @@ private fun TelemetryProApp(
                     }
                     Text("Только чтение через evaconnect-mcp • ключ зашифрован Android Keystore • снимки хранятся локально", color = Muted, fontSize = 11.sp)
                 }
+            }
         }
     }
 }
