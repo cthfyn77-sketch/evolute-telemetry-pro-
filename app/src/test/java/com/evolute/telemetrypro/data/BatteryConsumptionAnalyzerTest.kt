@@ -31,6 +31,22 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(2, report.tripPoints.size)
     }
 
+
+    @Test fun interpolatesSubKilometreSamplesAtOneKilometreCheckpoints() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                sample(1, 100.0, 80.0),
+                sample(2, 100.5, 79.75),
+                sample(3, 101.0, 79.5)
+            ),
+            nowMs = dayStart + 10 * 60_000L,
+            zoneId = zone
+        )
+        assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
+        assertEquals(1.0, report.totalDistanceKm, 0.0001)
+        assertEquals(1, report.tripPoints.size)
+    }
+
     @Test fun recoversOfflineAndLongGapDistanceFromLastOnlineSamples() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
