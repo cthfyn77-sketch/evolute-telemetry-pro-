@@ -88,7 +88,6 @@ object BatteryConsumptionAnalyzer {
         var tripSocUsed = 0.0
         var chargeDistance = 0.0
         var chargeSocUsed = 0.0
-        var breakPending = false
 
         for (segment in built.segments) {
             all.add(segment)
@@ -107,7 +106,7 @@ object BatteryConsumptionAnalyzer {
                     distanceKm = chargeDistance,
                     consumptionKwhPer100Km = chargeAverage,
                     capturedAtMs = segment.capturedAtMs,
-                    gapBefore = breakPending || segment.recoveredGap
+                    gapBefore = segment.recoveredGap
                 )
             }
 
@@ -122,7 +121,6 @@ object BatteryConsumptionAnalyzer {
                 capturedAtMs = segment.capturedAtMs,
                 gapBefore = breakPending || segment.recoveredGap
             )
-            breakPending = false
         }
 
         return Report(
