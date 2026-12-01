@@ -1,0 +1,2 @@
+Temporary workflow trigger for the 339.16 permanently signed Debug APK build.
+Source commit: 947c2390f9e82933c81792a47369eb1e58c3cb21
