@@ -110,17 +110,23 @@ object BatteryConsumptionAnalyzer {
                 )
             }
 
-            tripDistance += segment.distanceKm
-            tripSocUsed += segment.socUsedPercent
-            val tripAverage = if (tripDistance > EPSILON) {
-                (tripSocUsed * BATTERY_CAPACITY_KWH / tripDistance).coerceAtLeast(0.0)
-            } else 0.0
-            tripPoints += Point(
-                distanceKm = tripDistance,
-                consumptionKwhPer100Km = tripAverage,
-                capturedAtMs = segment.capturedAtMs,
-                gapBefore = segment.recoveredGap
-            )
+            // The trip chart starts afresh after the latest charge boundary,
+            // while the overall and daily totals above retain earlier driving.
+            if (built.lastChargeBoundaryAtMs == null ||
+                segment.capturedAtMs >= built.lastChargeBoundaryAtMs
+            ) {
+                tripDistance += segment.distanceKm
+                tripSocUsed += segment.socUsedPercent
+                val tripAverage = if (tripDistance > EPSILON) {
+                    (tripSocUsed * BATTERY_CAPACITY_KWH / tripDistance).coerceAtLeast(0.0)
+                } else 0.0
+                tripPoints += Point(
+                    distanceKm = tripDistance,
+                    consumptionKwhPer100Km = tripAverage,
+                    capturedAtMs = segment.capturedAtMs,
+                    gapBefore = segment.recoveredGap
+                )
+            }
         }
 
         return Report(
