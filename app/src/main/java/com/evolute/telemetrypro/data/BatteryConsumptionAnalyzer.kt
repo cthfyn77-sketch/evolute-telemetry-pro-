@@ -224,6 +224,13 @@ object BatteryConsumptionAnalyzer {
                 continue
             }
 
+            // Match RangeEstimator.add(): a jump beyond 5 km within
+            // the normal 3-minute telemetry window is a bad odometer sample,
+            // not an outage. Ignore it without advancing the trusted baseline.
+            if (distance > MAX_SAMPLE_DISTANCE_KM && elapsed <= MAX_SAMPLE_GAP_MS) {
+                continue
+            }
+
             val isGap = sawOffline || elapsed > MAX_SAMPLE_GAP_MS ||
                 distance > MAX_SAMPLE_DISTANCE_KM
             if (isGap) {
