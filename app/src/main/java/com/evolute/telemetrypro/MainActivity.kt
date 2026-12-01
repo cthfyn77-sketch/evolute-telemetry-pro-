@@ -1143,7 +1143,9 @@ private fun VehicleIllustration(modifier: Modifier = Modifier, moving: Boolean =
         painter = painterResource(id = R.drawable.vehicle_ijoy),
         contentDescription = "Стилизованный белый Evolute i-JOY, вид слева спереди, преимущественно сбоку",
         modifier = modifier.offset(y = verticalMotion.dp),
-        contentScale = ContentScale.Fit,
+        // Scale the existing PNG to the dashboard width and crop only the surrounding
+        // image area; the source asset, vehicle proportions, angle and colours stay intact.
+        contentScale = ContentScale.Crop,
         alpha = alpha
     )
 }
