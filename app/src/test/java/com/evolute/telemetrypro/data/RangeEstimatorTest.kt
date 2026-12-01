@@ -14,17 +14,30 @@ class RangeEstimatorTest {
     ) = RangeEstimator.Sample(odo, soc, minute * 60_000L, charging, online, updatedAt)
 
     @Test
-    fun waitsForEightRealSocPercentagePointsThenUsesMeasuredEfficiency() {
+    fun firstValidIntervalGraduallyCorrectsStockRange() {
+        val estimator = RangeEstimator()
+        estimator.add(sample(80.0, 0.0, 0))
+        estimator.add(sample(78.0, 5.0, 10))
+
+        val result = estimator.estimate(78.0, 240.0, sessionStartedAtMillis = 0L)!!
+        assertEquals(RangeEstimator.Source.BLENDED_SOC_EFFICIENCY, result.source)
+        // Measured range is 195 km; 2 SOC points give 25% confidence.
+        assertEquals(228.75, result.rangeKm, 0.0001)
+        assertEquals(40.0, result.socPer100Km, 0.0001)
+        assertEquals(5.0, result.distanceWindowKm, 0.0001)
+    }
+
+    @Test
+    fun eightMeasuredSocPointsFullyReplaceStockRange() {
         val estimator = RangeEstimator()
         estimator.add(sample(100.0, 0.0, 0))
         estimator.add(sample(97.0, 7.5, 5))
         estimator.add(sample(94.0, 15.0, 10))
-        assertNull(estimator.estimate(94.0, null, sessionStartedAtMillis = 0L))
-
         estimator.add(sample(91.0, 22.5, 15))
-        val result = estimator.estimate(91.0, null, sessionStartedAtMillis = 0L)!!
+
+        val result = estimator.estimate(91.0, 240.0, sessionStartedAtMillis = 0L)!!
         assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, result.source)
-        assertEquals(2.5, result.rangeKm / 91.0, 0.0001)
+        assertEquals(227.5, result.rangeKm, 0.0001)
         assertEquals(40.0, result.socPer100Km, 0.0001)
         assertEquals(22.5, result.distanceWindowKm, 0.0001)
     }
@@ -116,13 +129,26 @@ class RangeEstimatorTest {
     }
 
     @Test
-    fun fallsBackToOemRangeUntilEightRealSocPointsAreAvailable() {
+    fun partialMeasuredHistoryBlendsWithStockRange() {
         val estimator = RangeEstimator()
         estimator.add(sample(80.0, 0.0, 0))
         estimator.add(sample(76.0, 10.0, 10))
         val result = estimator.estimate(76.0, 240.0, sessionStartedAtMillis = 0L)!!
-        assertEquals(RangeEstimator.Source.OEM_RANGE, result.source)
-        assertEquals(240.0, result.rangeKm, 0.0)
+        assertEquals(RangeEstimator.Source.BLENDED_SOC_EFFICIENCY, result.source)
+        // 4 SOC points give 50% confidence; measured range is 190 km.
+        assertEquals(215.0, result.rangeKm, 0.0001)
+    }
+
+    @Test
+    fun longOutageCanUseAggregateSocDropAboveTwelvePoints() {
+        val estimator = RangeEstimator()
+        estimator.add(sample(80.0, 100.0, 0))
+        estimator.add(sample(65.0, 175.0, 20))
+
+        val result = estimator.estimate(65.0, 240.0, sessionStartedAtMillis = 0L)!!
+        assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, result.source)
+        assertEquals(325.0, result.rangeKm, 0.0001)
+        assertEquals(75.0, result.distanceWindowKm, 0.0001)
     }
 
     @Test
