@@ -155,6 +155,22 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(5.2, report.averageKwhPer100Km!!, 0.0001)
     }
 
+
+    @Test fun ignoresOneOffOdometerRollbackWithoutCountingNegativeDistance() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                sample(1, 100.0, 80.0),
+                sample(2, 90.0, 79.5),
+                sample(3, 101.0, 79.5),
+                sample(4, 102.0, 79.0)
+            ),
+            nowMs = dayStart + 10 * 60_000L,
+            zoneId = zone
+        )
+        assertEquals(2.0, report.totalDistanceKm, 0.0001)
+        assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
+    }
+
     @Test fun parkedSocDropIsNotCountedAsDrivingConsumption() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
