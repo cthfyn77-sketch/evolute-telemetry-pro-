@@ -65,7 +65,7 @@ internal fun BatteryTabPeriodSelector(periodMs: Long?, onPeriodChange: (Long?) -
 internal fun BatteryTemperatureHistoryChart(points: List<BatteryHistoryAnalyzer.Point>) {
     if (points.isEmpty()) { EmptyChart("Температура батареи", "Нет измерений температуры батареи"); return }
     MetricChart("Температура батареи",
-        points.map { ChartPoint(it.at.toEpochMilli().toFloat(), it.value.toFloat(), it.at.toEpochMilli()) },
+        points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
         -10f, 24f, listOf("-10°", "0°", "12°", "24°"),
         listOf(Color(0xFF2878D0), Color(0xFF42B8D5), Color(0xFFE7D64A)),
         true, colorFor = ::tempColor)
@@ -98,7 +98,7 @@ internal fun BatteryVoltageHistoryChart(
             Text(String.format(java.util.Locale("ru", "RU"), "%.2f В", selected.value), color = Color.White, fontSize = 15.sp)
         }
         Text(stamp, color = TabMuted, fontSize = 10.sp)
-        MetricChart(null, points.map { ChartPoint(it.at.toEpochMilli().toFloat(), it.value.toFloat(), it.at.toEpochMilli()) },
+        MetricChart(null, points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
             11.5f, 15f, listOf("11,5", "12,5", "14,2", "15"),
             listOf(Color(0xFFE53935), Color(0xFF35B86B), Color(0xFFE53935)),
             false, selectedIndex = safeIndex, onSelect = onSelect, colorFor = ::voltageColor)
