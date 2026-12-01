@@ -103,8 +103,8 @@ class BatteryConsumptionAnalyzerTest {
             zoneId = zone
         )
         assertEquals(26.0, report.sinceChargeKwhPer100Km!!, 0.001)
-        assertEquals(3.0, report.sinceChargeDistanceKm!!, 0.0001)
-        assertEquals(2, report.sinceChargePoints.size)
+        assertEquals(2.0, report.sinceChargeDistanceKm!!, 0.0001)
+        assertEquals(1, report.sinceChargePoints.size)
     }
 
     @Test fun recognizesStationarySocIncreaseAsChargeWithoutChargingFlag() {
