@@ -79,7 +79,8 @@ private data class RefreshState(
     val snapshot: TelemetrySnapshot?,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
-    val batteryTempC: Double?,
+    val averageConsumptionKwhPer100Km: Double?,
+    val batteryTempC: Double?
     val outsideTempC: Double?,
     val dailyMileageKm: Double?,
     val distanceSinceLastChargeKm: Double?,
@@ -150,8 +151,10 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).distanceSinceLastChargeKm
-                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
+                    val tripSamples = db.tripHistorySamples()
+                    val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(tripSamples).distanceSinceLastChargeKm
+                    val averageConsumption = BatteryConsumptionAnalyzer.analyze(tripSamples).averageKwhPer100Km
+                    RefreshState(latest, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -222,6 +225,7 @@ private fun TelemetryProApp(
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
+    var averageConsumptionKwhPer100Km by remember { mutableStateOf<Double?>(null) }
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
     var outsideTempC by remember { mutableStateOf<Double?>(null) }
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
@@ -252,6 +256,7 @@ private fun TelemetryProApp(
                 snapshot = result.snapshot
                 count = result.count
                 estimate = result.estimate
+                averageConsumptionKwhPer100Km = result.averageConsumptionKwhPer100Km
                 batteryTempC = result.batteryTempC
                 outsideTempC = result.outsideTempC
                 dailyMileageKm = result.dailyMileageKm
@@ -498,6 +503,7 @@ private fun TelemetryProApp(
                         HomeDashboard(
                             soc = snapshot?.soc,
                             batteryTempC = batteryTempC,
+                            averageConsumptionKwhPer100Km = averageConsumptionKwhPer100Km,
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
@@ -726,7 +732,8 @@ private fun TelemetryProApp(
 private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
-    outsideTempC: Double?,
+    averageConsumptionKwhPer100Km: Double?,
+    outsideTempC: Double?
     dailyMileageKm: Double?,
     distanceSinceLastChargeKm: Double?,
     rangeKm: Double?,
@@ -755,6 +762,13 @@ private fun HomeDashboard(
         animationSpec = tween(durationMillis = 650),
         label = "dashboard-range-progress"
     ).value
+    val consumptionValue = averageConsumptionKwhPer100Km?.takeIf { it.isFinite() && it >= 0.0 }
+    val consumptionProgress = consumptionValue?.let { (1.0 - it / 30.0).coerceIn(0.0, 1.0).toFloat() } ?: 0f
+    val animatedConsumptionProgress = animateFloatAsState(
+        targetValue = consumptionProgress,
+        animationSpec = tween(durationMillis = 650),
+        label = "dashboard-consumption-progress"
+    ).value
     val statusColor = if (vehicleStatus == "В пути") Cyan
         else if (vehicleStatus == "Нет связи") Color(0xFFFF6B6B)
         else Color(0xFF62D69B)
@@ -774,7 +788,18 @@ private fun HomeDashboard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.Top
             ) {
-                Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
+                    val temperatureValue = batteryTempC?.takeIf { it.isFinite() }
+                    Text(
+                        "Температура батареи · " + (temperatureValue?.let {
+                            "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
+                        } ?: "— °C"),
+                        color = Muted,
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                }
                 Column(
                     horizontalAlignment = androidx.compose.ui.Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -796,9 +821,9 @@ private fun HomeDashboard(
                 }
             }
             Text(
-                outsideTempC?.takeIf { it.isFinite() }?.let {
+                "За бортом · " + (outsideTempC?.takeIf { it.isFinite() }?.let {
                     "${if (it > 0.0) "+" else ""}${it.roundToInt()} °C"
-                } ?: "— °C",
+                } ?: "— °C"),
                 color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = 18.sp
@@ -820,17 +845,13 @@ private fun HomeDashboard(
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false
             )
-            val temperatureValue = batteryTempC?.takeIf { it.isFinite() }
             DashboardRangeTile(
-                title = "ТЕМПЕРАТУРА БАТАРЕИ",
-                value = temperatureValue?.let {
-                    "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
-                } ?: "— °C",
-                detail = if (temperatureValue == null) "Нет данных датчика" else "Тяговая батарея",
-                progress = 1f,
+                title = "СРЕДНИЙ РАСХОД",
+                value = consumptionValue?.let { "${"%.1f".format(it)} кВт·ч" } ?: "— кВт·ч",
+                detail = if (consumptionValue == null) "Нет данных для расчёта" else "на 100 км · окно 8 интервалов",
+                progress = animatedConsumptionProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
-                aboveMaximum = false,
-                solidBarColor = temperatureValue?.let { batteryTemperatureColor(it.toFloat()) } ?: Color(0xFF35434B)
+                aboveMaximum = false
             )
         }
         DashboardRangeTile(
