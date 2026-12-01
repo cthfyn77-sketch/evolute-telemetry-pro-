@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.evolute.telemetrypro.data.SocSample
+import com.evolute.telemetrypro.data.ChargingTimelineAnalyzer
 
 internal fun selectedSocHistoryIndex(samples: List<SocSample>, previouslySelected: SocSample?): Int {
     if (samples.isEmpty()) return 0
@@ -56,12 +57,13 @@ private fun socLevelColor(soc: Double): Color {
 @Composable
 internal fun SocHistoryChart(
     samples: List<SocSample>,
+    chargingTimeline: ChargingTimelineAnalyzer.Timeline = ChargingTimelineAnalyzer.Timeline.empty(),
     selectedIndex: Int,
     loading: Boolean = false,
     onSelect: (Int) -> Unit
 ) {
     if (samples.isEmpty()) {
-        Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(238.dp), contentAlignment = Alignment.Center) {
             Text(if (loading) "Загрузка истории SOC…" else "За выбранный период измерений пока нет",
                 color = Color(0xFF9FB0BA))
         }
@@ -97,6 +99,20 @@ internal fun SocHistoryChart(
                 fun x(index: Int, time: Long) =
                     socHistoryPointX(index, time, firstTime, lastTime, left, right, samples.size, useIndexScale)
                 fun y(soc: Double) = bottom - (soc.coerceIn(0.0, 100.0).toFloat() / 100f) * (bottom - top)
+                fun eventX(atMs: Long): Float {
+                    val fraction = ((atMs - firstTime).toDouble() / (lastTime - firstTime).coerceAtLeast(1L).toDouble())
+                        .toFloat().coerceIn(0f, 1f)
+                    return left + fraction * (right - left)
+                }
+                chargingTimeline.periods.forEach { period ->
+                    val startX = eventX(period.startedAtMs)
+                    val endX = eventX(period.endedAtMs).coerceAtLeast(startX + 3.dp.toPx())
+                    drawRect(
+                        color = Color(0xFF35C978).copy(alpha = 0.14f),
+                        topLeft = Offset(startX, top),
+                        size = androidx.compose.ui.geometry.Size((endX - startX).coerceAtMost(right - startX), bottom - top)
+                    )
+                }
                 for (v in listOf(0, 25, 50, 75, 100)) {
                     val yy = y(v.toDouble())
                     drawLine(Color(0xFF78909C).copy(alpha = 0.22f), Offset(left, yy), Offset(right, yy), 1f)
@@ -116,6 +132,22 @@ internal fun SocHistoryChart(
                         style = Stroke(width = 3.5f, cap = StrokeCap.Round,
                             pathEffect = if (b.gapBefore) PathEffect.dashPathEffect(floatArrayOf(9f, 6f)) else null))
                 }
+                chargingTimeline.events.forEachIndexed { index, event ->
+                    val color = when (event.type) {
+                        ChargingTimelineAnalyzer.EventType.CABLE_CONNECTED -> Color(0xFF42B8D5)
+                        ChargingTimelineAnalyzer.EventType.CHARGING_STARTED -> Color(0xFF35C978)
+                        ChargingTimelineAnalyzer.EventType.CHARGING_ENDED -> Color(0xFFFFB74D)
+                    }
+                    val px = eventX(event.atMs)
+                    drawLine(
+                        color = color.copy(alpha = 0.9f),
+                        start = Offset(px, top),
+                        end = Offset(px, bottom),
+                        strokeWidth = 1.5f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))
+                    )
+                    drawCircle(color, radius = 4.dp.toPx(), center = Offset(px, top + 5.dp.toPx() + (index % 2) * 7.dp.toPx()))
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val fmt = java.time.format.DateTimeFormatter.ofPattern(
@@ -124,7 +156,20 @@ internal fun SocHistoryChart(
                 Text(fmt.format(java.time.Instant.ofEpochMilli(firstTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
                 Text(fmt.format(java.time.Instant.ofEpochMilli(lastTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                ChargingEventLegend(Color(0xFF42B8D5), "Подключение кабеля")
+                ChargingEventLegend(Color(0xFF35C978), "Начало зарядки")
+                ChargingEventLegend(Color(0xFFFFB74D), "Окончание")
+            }
         }
         }
+    }
+}
+
+@Composable
+private fun ChargingEventLegend(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Canvas(Modifier.size(6.dp)) { drawCircle(color) }
+        Text(label, color = Color(0xFF9FB0BA), fontSize = 8.sp, maxLines = 1)
     }
 }
