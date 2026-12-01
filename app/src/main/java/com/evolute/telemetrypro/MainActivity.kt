@@ -491,6 +491,7 @@ private fun TelemetryProApp(
                         }
                         val rangeDescription = when (estimate?.source) {
                             RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Собственный расчёт • км на 1% SOC"
+                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Корректировка по фактическому расходу"
                             RangeEstimator.Source.OEM_RANGE -> "Штатная оценка автомобиля"
                             null -> "Ожидание данных запаса хода"
                         }
