@@ -73,9 +73,8 @@ class RangeEstimator {
         if (!remainingSocPercent.isFinite() || remainingSocPercent !in 0.0..100.0) return null
 
         val intervals = buildIntervals()
-        val activeStart = intervals.indexOfLast { it.capturedAtMillis < sessionStartedAtMillis } + 1
-        val active = intervals.drop(activeStart)
-        val candidates = if (active.isEmpty()) intervals else intervals.takeLastWhile { it.capturedAtMillis < sessionStartedAtMillis } + active
+        // Use the persisted rolling history across foreground/background sessions.
+        val candidates = intervals
         val window = selectWindow(candidates)
 
         if (window != null) {
