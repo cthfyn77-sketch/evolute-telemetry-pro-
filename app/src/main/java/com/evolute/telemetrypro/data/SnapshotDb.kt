@@ -259,13 +259,14 @@ class SnapshotDb private constructor(context: Context) :
     /** Full chronological history for range estimation, including offline rows as continuity markers. */
     fun recentSamples(limit: Int = 20_000): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(
-            "SELECT odometer,soc,captured_ms,charging,online FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
+            "SELECT odometer,soc,captured_ms,charging,online,api_updated_at FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.coerceIn(2, 20_000).toString())
         ).use { c ->
             val result = ArrayList<RangeEstimator.Sample>()
             while (c.moveToNext()) result.add(
                 RangeEstimator.Sample(c.getDouble(0), c.getDouble(1), c.getLong(2),
-                    c.getInt(3) == 1, c.getInt(4) == 1)
+                    c.getInt(3) == 1, c.getInt(4) == 1,
+                    if (c.isNull(5)) null else c.getString(5))
             )
             result.reverse()
             result
