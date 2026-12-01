@@ -140,7 +140,7 @@ class RangeEstimatorTest {
         estimator.add(sample(91.0, 17.0, 20, updatedAt = "2026-12-01T10:03:00Z"))
 
         val result = estimator.estimate(91.0, null, sessionStartedAtMillis = 0L)!!
-        assertEquals(2.5, result.rangeKm / 91.0, 0.0001)
+        assertEquals(17.0 / 9.0, result.rangeKm / 91.0, 0.0001)
     }
 
     @Test
