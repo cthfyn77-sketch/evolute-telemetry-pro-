@@ -694,19 +694,8 @@ private fun TelemetryProApp(
                         }
                     }
                 }
-                if (tab != "Главная") {
-                    TextButton(onClick = { refresh() }) { Text("Обновить данные") }
-                    Text("Снимков в локальной базе: $count", color = Muted)
-                    Spacer(Modifier.height(12.dp))
-                    Text(status, color = Muted, fontSize = 12.sp)
-                    Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text("Диагностика сбора телеметрии", color = Cyan, fontSize = 13.sp)
-                            Text(diagnostics, color = Muted, fontSize = 11.sp)
-                        }
-                    }
-                    Text("Только чтение через evaconnect-mcp • ключ зашифрован Android Keystore • снимки хранятся локально", color = Muted, fontSize = 11.sp)
-                }
+                // Technical footer is intentionally hidden on every tab.
+                // Refresh, local persistence, status tracking and diagnostics remain active.
             }
         }
     }
