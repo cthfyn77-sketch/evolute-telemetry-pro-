@@ -50,6 +50,21 @@ class RangeEstimatorTest {
     }
 
     @Test
+    fun ninthRealObservationReplacesOldestRealObservationInRollingWindow() {
+        val estimator = RangeEstimator()
+        estimator.add(sample(100.0, 0.0, 0))
+        (1..8).forEach { n -> estimator.add(sample(100.0 - n, n * 2.0, n * 5)) }
+        estimator.add(sample(91.0, 20.0 + 4.0, 45))
+
+        val result = estimator.estimate(91.0, 273.0, sessionStartedAtMillis = 0L)!!
+        val expectedRate = (7.0 * 2.0 + 4.0) / 8.0
+        assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, result.source)
+        assertEquals(91.0 * expectedRate, result.rangeKm, 0.0001)
+        assertEquals(100.0 / expectedRate, result.socPer100Km, 0.0001)
+        assertEquals(18.0, result.distanceWindowKm, 0.0001)
+    }
+
+    @Test
     fun outageIsOneAggregateRealObservationAndReplacesOnlyOneSeedSlot() {
         val estimator = RangeEstimator()
         estimator.add(sample(80.0, 100.0, 0))
