@@ -80,7 +80,7 @@ private data class RefreshState(
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
     val averageConsumptionKwhPer100Km: Double?,
-    val batteryTempC: Double?
+    val batteryTempC: Double?,
     val outsideTempC: Double?,
     val dailyMileageKm: Double?,
     val distanceSinceLastChargeKm: Double?,
@@ -153,7 +153,9 @@ class MainActivity : ComponentActivity() {
                     )
                     val tripSamples = db.tripHistorySamples()
                     val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(tripSamples).distanceSinceLastChargeKm
-                    val averageConsumption = BatteryConsumptionAnalyzer.analyze(tripSamples).averageKwhPer100Km
+                    val averageConsumption = rangeEstimate?.socPer100Km?.let {
+                        it * BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH / 100.0
+                    }
                     RefreshState(latest, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
@@ -733,7 +735,7 @@ private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
     averageConsumptionKwhPer100Km: Double?,
-    outsideTempC: Double?
+    outsideTempC: Double?,
     dailyMileageKm: Double?,
     distanceSinceLastChargeKm: Double?,
     rangeKm: Double?,
