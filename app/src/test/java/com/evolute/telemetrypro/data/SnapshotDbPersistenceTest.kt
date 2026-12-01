@@ -78,7 +78,7 @@ class SnapshotDbPersistenceTest {
                         stockRange = 180.0,
                         online = true,
                         ready = false,
-                        updatedAt = "2026-11-27T12:00:00Z",
+                        updatedAt = "2026-11-27T12:${"%02d".format(km)}:00Z",
                         sensors = mapOf("12VBatteryVoltage" to (12.0 + km * 0.1).toString())
                     )
                 )
@@ -113,7 +113,7 @@ class SnapshotDbPersistenceTest {
             reopened.recentSamples().forEach(estimator::add)
             val estimate = estimator.estimate(96.0, latest.stockRange)
             assertNotNull(estimate)
-            assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimate!!.source)
+            assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, estimate!!.source)
             assertEquals(192.0, estimate.rangeKm, 0.001)
         } finally {
             db.close()
