@@ -1200,17 +1200,25 @@ private fun VehicleIllustration(
                 size.height / vehicleBitmap.height.toFloat()
             )
             val imageLeft = (size.width - vehicleBitmap.width * scale) / 2f
-            val imageTop = (size.height - vehicleBitmap.height * scale) / 2f
+            val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
 
             fun imagePoint(x: Float, y: Float): Offset =
                 Offset(imageLeft + x * scale, imageTop + y * scale)
 
+            fun pngPoint(x: Float, y: Float): Offset = imagePoint(
+                x / 1_244f * vehicleBitmap.width,
+                y / 658f * vehicleBitmap.height
+            )
+
             fun drawWheel(sourceCenterX: Int, sourceCenterY: Int, sourceRadius: Int) {
-                val center = imagePoint(sourceCenterX.toFloat(), sourceCenterY.toFloat())
-                val radius = sourceRadius * scale
-                val cropSize = sourceRadius * 2
-                val sourceLeft = (sourceCenterX - sourceRadius).coerceIn(0, vehicleBitmap.width - cropSize)
-                val sourceTop = (sourceCenterY - sourceRadius).coerceIn(0, vehicleBitmap.height - cropSize)
+                val bitmapCenterX = (sourceCenterX / 1_244f * vehicleBitmap.width).roundToInt()
+                val bitmapCenterY = (sourceCenterY / 658f * vehicleBitmap.height).roundToInt()
+                val bitmapRadius = (sourceRadius / 1_244f * vehicleBitmap.width).roundToInt().coerceAtLeast(1)
+                val center = imagePoint(bitmapCenterX.toFloat(), bitmapCenterY.toFloat())
+                val radius = bitmapRadius * scale
+                val cropSize = bitmapRadius * 2
+                val sourceLeft = (bitmapCenterX - bitmapRadius).coerceIn(0, vehicleBitmap.width - cropSize)
+                val sourceTop = (bitmapCenterY - bitmapRadius).coerceIn(0, vehicleBitmap.height - cropSize)
                 val destinationSize = (cropSize * scale).roundToInt().coerceAtLeast(1)
                 val destinationTopLeft = IntOffset(
                     (center.x - destinationSize / 2f).roundToInt(),
@@ -1242,8 +1250,8 @@ private fun VehicleIllustration(
             }
 
             if (headlightAlpha > 0.001f) {
-                val nearHeadlight = imagePoint(602f, 292f)
-                val farHeadlight = imagePoint(65f, 298f)
+                val nearHeadlight = pngPoint(602f, 292f)
+                val farHeadlight = pngPoint(65f, 298f)
                 val glowAlpha = headlightAlpha * alpha
 
                 drawOval(
@@ -1274,15 +1282,15 @@ private fun VehicleIllustration(
                 )
                 drawLine(
                     color = Color.White.copy(alpha = 0.92f * glowAlpha),
-                    start = imagePoint(565f, 291f),
-                    end = imagePoint(640f, 291f),
+                    start = pngPoint(565f, 291f),
+                    end = pngPoint(640f, 291f),
                     strokeWidth = 2.8f * scale,
                     cap = StrokeCap.Round
                 )
                 drawLine(
                     color = Color.White.copy(alpha = 0.88f * glowAlpha),
-                    start = imagePoint(53f, 298f),
-                    end = imagePoint(77f, 298f),
+                    start = pngPoint(53f, 298f),
+                    end = pngPoint(77f, 298f),
                     strokeWidth = 2.2f * scale,
                     cap = StrokeCap.Round
                 )
