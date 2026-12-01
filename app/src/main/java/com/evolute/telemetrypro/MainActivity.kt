@@ -73,6 +73,7 @@ private data class RefreshState(
     val batteryTempC: Double?,
     val outsideTempC: Double?,
     val dailyMileageKm: Double?,
+    val distanceSinceLastChargeKm: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
     val vehicleState: VehicleMovementState.State,
@@ -140,7 +141,8 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), db.latestCapturedAtMs(), gapReport,
+                    val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).distanceSinceLastChargeKm
+                    RefreshState(latest, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -213,6 +215,7 @@ private fun TelemetryProApp(
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
     var outsideTempC by remember { mutableStateOf<Double?>(null) }
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
+    var distanceSinceLastChargeKm by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(604_800_000L) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
@@ -241,6 +244,7 @@ private fun TelemetryProApp(
                 batteryTempC = result.batteryTempC
                 outsideTempC = result.outsideTempC
                 dailyMileageKm = result.dailyMileageKm
+                distanceSinceLastChargeKm = result.distanceSinceLastChargeKm
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
                 vehicleState = result.vehicleState
@@ -456,6 +460,7 @@ private fun TelemetryProApp(
                             batteryTempC = batteryTempC,
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
+                            distanceSinceLastChargeKm = distanceSinceLastChargeKm,
                             rangeKm = estimate?.rangeKm,
                             stockRangeKm = snapshot?.stockRange,
                             rangeDescription = rangeDescription,
@@ -669,6 +674,7 @@ private fun HomeDashboard(
     batteryTempC: Double?,
     outsideTempC: Double?,
     dailyMileageKm: Double?,
+    distanceSinceLastChargeKm: Double?,
     rangeKm: Double?,
     stockRangeKm: Double?,
     rangeDescription: String,
@@ -786,51 +792,73 @@ private fun HomeDashboard(
             stockRangeKm = stockRangeKm
         )
 
-        DashboardDailyMileageTile(dailyMileageKm = dailyMileageKm)
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DashboardMetric(
-                title = "ОДОМЕТР",
-                value = odometer?.takeIf { it.isFinite() }?.let { "${"%.1f".format(it)} км" } ?: "—",
-                detail = if (vehicleStatus == "Нет связи") "Последнее полученное значение" else "Общий пробег автомобиля",
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.Stretch) {
+            DashboardMileageTile(
+                title = "ДНЕВНОЙ ПРОБЕГ",
+                value = dailyMileageKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${"%.1f".format(it)} км" } ?: "— км",
+                detail = if (dailyMileageKm == null) "Нет времени авто" else "По времени авто",
                 modifier = Modifier.weight(1f)
             )
-            DashboardMetric(
-                title = "ТЕЛЕМЕТРИЯ ЗА 24 ЧАСА",
-                value = "$sampleCount измерений",
-                detail = gapDetail,
+            DashboardMileageTile(
+                title = "С ПОСЛЕДНЕЙ ЗАРЯДКИ",
+                value = distanceSinceLastChargeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${"%.1f".format(it)} км" } ?: "— км",
+                detail = if (distanceSinceLastChargeKm == null) "Нет данных о зарядке" else "После зарядки",
+                modifier = Modifier.weight(1f)
+            )
+            DashboardMileageTile(
+                title = "ОБЩИЙ ПРОБЕГ",
+                value = odometer?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${"%.1f".format(it)} км" } ?: "— км",
+                detail = if (vehicleStatus == "Нет связи") "Последнее значение" else "Одометр авто",
                 modifier = Modifier.weight(1f)
             )
         }
+        DashboardMetric(
+            title = "ТЕЛЕМЕТРИЯ ЗА 24 ЧАСА",
+            value = "$sampleCount измерений",
+            detail = gapDetail
+        )
     }
 }
 
 
 @Composable
-private fun DashboardDailyMileageTile(dailyMileageKm: Double?) {
+private fun DashboardMileageTile(
+    title: String,
+    value: String,
+    detail: String,
+    modifier: Modifier = Modifier
+) {
     Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        modifier.fillMaxWidth().height(112.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("ДНЕВНОЙ ПРОБЕГ", color = Muted, fontSize = 10.sp, letterSpacing = 0.65.sp)
             Text(
-                dailyMileageKm?.takeIf { it.isFinite() && it >= 0.0 }
-                    ?.let { "${"%.1f".format(it)} км" } ?: "— км",
+                title,
+                color = Muted,
+                fontSize = 9.sp,
+                lineHeight = 11.sp,
+                letterSpacing = 0.25.sp,
+                minLines = 2,
+                maxLines = 2
+            )
+            Text(
+                value,
                 color = Color.White,
-                fontSize = 27.sp,
-                lineHeight = 31.sp,
+                fontSize = 16.sp,
+                lineHeight = 19.sp,
                 maxLines = 1
             )
             Text(
-                if (dailyMileageKm == null) "Ожидание времени автомобиля EVACONNECT"
-                else "Пройдено с начала дня по времени автомобиля",
+                detail,
                 color = Muted,
-                fontSize = 11.sp
+                fontSize = 8.sp,
+                lineHeight = 10.sp,
+                maxLines = 2
             )
         }
     }
