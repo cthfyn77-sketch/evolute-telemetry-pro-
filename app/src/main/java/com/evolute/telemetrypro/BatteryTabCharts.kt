@@ -66,7 +66,7 @@ internal fun BatteryTemperatureHistoryChart(points: List<BatteryHistoryAnalyzer.
     if (points.isEmpty()) { EmptyChart("Температура батареи", "Нет измерений температуры батареи"); return }
     MetricChart("Температура батареи",
         points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
-        -10f, 24f, listOf("-10°", "0°", "12°", "24°"),
+        -10f, 24f, listOf("-10°", "7°", "24°"),
         listOf(Color(0xFFE7D64A), Color(0xFF42B8D5), Color(0xFF2878D0)),
         true, colorFor = ::tempColor)
 }
@@ -99,7 +99,7 @@ internal fun BatteryVoltageHistoryChart(
         }
         Text(stamp, color = TabMuted, fontSize = 10.sp)
         MetricChart(null, points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
-            11.5f, 15f, listOf("11,5", "12,5", "14,2", "15"),
+            11.5f, 15f, listOf("11,5", "13,25", "15"),
             listOf(Color(0xFFE53935), Color(0xFF35B86B), Color(0xFFE53935)),
             false, selectedIndex = safeIndex, onSelect = onSelect, colorFor = ::voltageColor,
             gradientStops = listOf(0f to Color(0xFFE53935), (0.8f / 3.5f) to Color(0xFF35B86B),
@@ -171,8 +171,9 @@ private fun MetricChart(
                     val spanX = (points.last().x - firstX).takeIf { it > 0f } ?: 1f
                     fun x(i: Int) = if (points.size <= 1) left else
                         left + ((points[i].x - firstX) / spanX).coerceIn(0f, 1f) * (right - left)
-                    for (i in 0..3) {
-                        val yy = top + (bottom - top) * i / 3f
+                    for (i in ticks.indices) {
+                        val fraction = if (ticks.size <= 1) 0f else i.toFloat() / (ticks.size - 1).toFloat()
+                        val yy = top + (bottom - top) * fraction
                         drawLine(Color(0xFF78909C).copy(alpha = 0.22f), Offset(left, yy), Offset(right, yy), 1f)
                     }
                     for (i in 1 until points.size) {
