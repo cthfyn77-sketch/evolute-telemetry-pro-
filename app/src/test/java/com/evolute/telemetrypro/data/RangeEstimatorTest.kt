@@ -53,7 +53,7 @@ class RangeEstimatorTest {
 
         val result = estimator.estimate(60.0, null, sessionStartedAtMillis = 0L)!!
         assertEquals(2.5, result.rangeKm / 60.0, 0.0001)
-        assertEquals(50.0, result.distanceWindowKm, 0.0001)
+        assertEquals(25.0, result.distanceWindowKm, 0.0001)
     }
 
     @Test
@@ -128,6 +128,19 @@ class RangeEstimatorTest {
     @Test
     fun returnsNullWhenNeitherMeasuredHistoryNorOemRangeExists() {
         assertNull(RangeEstimator().estimate(80.0, null, sessionStartedAtMillis = 0L))
+    }
+
+    @Test
+    fun olderVehicleUpdateTimestampIsIgnored() {
+        val estimator = RangeEstimator()
+        estimator.add(sample(100.0, 0.0, 0, updatedAt = "2026-12-01T10:00:00Z"))
+        estimator.add(sample(99.0, 1.0, 1, updatedAt = "2026-12-01T09:59:00Z"))
+        estimator.add(sample(97.0, 2.0, 2, updatedAt = "2026-12-01T10:01:00Z"))
+        estimator.add(sample(94.0, 9.5, 10, updatedAt = "2026-12-01T10:02:00Z"))
+        estimator.add(sample(91.0, 17.0, 20, updatedAt = "2026-12-01T10:03:00Z"))
+
+        val result = estimator.estimate(91.0, null, sessionStartedAtMillis = 0L)!!
+        assertEquals(2.5, result.rangeKm / 91.0, 0.0001)
     }
 
     @Test
