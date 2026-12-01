@@ -68,7 +68,10 @@ internal fun BatteryTemperatureHistoryChart(points: List<BatteryHistoryAnalyzer.
         points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
         -10f, 24f, listOf("-10°", "7°", "24°"),
         listOf(Color(0xFFE7D64A), Color(0xFF42B8D5), Color(0xFF2878D0)),
-        true, colorFor = ::tempColor)
+        true,
+        colorFor = ::tempColor,
+        headerValue = String.format(java.util.Locale("ru", "RU"), "%.1f °C", points.last().value),
+        headerColor = tempColor(points.last().value.toFloat()))
 }
 
 @Composable
@@ -80,7 +83,10 @@ internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryC
     MetricChart(title, chartPoints, 0f, upper,
         listOf("0", (upper / 2f).toInt().toString(), upper.toInt().toString()),
         listOf(Color(0xFFDC2626), Color(0xFFEAB308), Color(0xFF16A34A)),
-        true, listOf("0 км", "${chartPoints.last().x.toInt()} км"), colorFor = ::consumptionColor)
+        true, listOf("0 км", "${chartPoints.last().x.toInt()} км"),
+        colorFor = ::consumptionColor,
+        headerValue = String.format(java.util.Locale("ru", "RU"), "%.1f кВт·ч/100 км", chartPoints.last().y),
+        headerColor = consumptionColor(chartPoints.last().y))
 }
 
 @Composable
@@ -90,12 +96,14 @@ internal fun BatteryVoltageHistoryChart(
     if (points.isEmpty()) { EmptyChart("Напряжение АКБ", "Нет измерений напряжения АКБ"); return }
     val safeIndex = selectedIndex.coerceIn(points.indices)
     val selected = points[safeIndex]
+    val latest = points.last()
     val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
-        .withZone(ZoneId.systemDefault()).format(selected.at)
+        .withZone(ZoneId.systemDefault()).format(latest.at)
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Напряжение АКБ", color = Color.White, fontSize = 15.sp)
-            Text(String.format(java.util.Locale("ru", "RU"), "%.2f В", selected.value), color = Color.White, fontSize = 15.sp)
+            Text(String.format(java.util.Locale("ru", "RU"), "%.2f В", latest.value),
+                color = voltageColor(latest.value.toFloat()), fontSize = 15.sp, maxLines = 1)
         }
         Text(stamp, color = TabMuted, fontSize = 10.sp)
         MetricChart(null, points.mapIndexed { index, point -> ChartPoint(index.toFloat(), point.value.toFloat(), point.at.toEpochMilli()) },
@@ -131,12 +139,22 @@ private fun MetricChart(
     selectedIndex: Int? = null,
     onSelect: ((Int) -> Unit)? = null,
     colorFor: (Float) -> Color,
-    gradientStops: List<Pair<Float, Color>>? = null
+    gradientStops: List<Pair<Float, Color>>? = null,
+    headerValue: String? = null,
+    headerColor: Color? = null
 ) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = TabPanel)) {
         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (title != null) Text(title, color = Color.White, fontSize = 15.sp)
+            if (title != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1)
+                    headerValue?.let {
+                        Text(it, color = headerColor ?: Color.White, fontSize = 15.sp, maxLines = 1)
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth().height(154.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.width(34.dp).fillMaxHeight().padding(vertical = 7.dp),
                     verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.End) {
