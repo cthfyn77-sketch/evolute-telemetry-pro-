@@ -76,7 +76,7 @@ internal fun SocHistoryChart(
             }
         }
         Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 8.dp)
-            .background(Brush.verticalGradient(listOf(Color(0xFFE53935), Color(0xFFFFD740), Color(0xFF43A047))),
+            .background(Brush.verticalGradient(listOf(Color(0xFF43A047), Color(0xFFFFD740), Color(0xFFE53935))),
                 RoundedCornerShape(2.dp)))
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Canvas(Modifier.weight(1f).fillMaxWidth()) {
