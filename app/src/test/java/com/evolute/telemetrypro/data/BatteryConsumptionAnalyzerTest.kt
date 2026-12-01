@@ -90,6 +90,23 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(expected, report.tripPoints.single().consumptionKwhPer100Km, 0.0001)
     }
 
+    @Test fun ninthActualObservationReplacesOldestValueInTilesAndLastGraphPoint() {
+        val samples = buildList {
+            add(sample(1, 100.0, 100.0, stockRange = 300.0))
+            (1..8).forEach { n -> add(sample(1L + n, 100.0 + n * 2.0, 100.0 - n)) }
+            add(sample(10, 120.0, 91.0))
+        }
+        val report = BatteryConsumptionAnalyzer.analyze(
+            samples,
+            nowMs = dayStart + 20 * 60_000L,
+            zoneId = zone
+        )
+        val expected = 52.0 / ((7.0 * 2.0 + 4.0) / 8.0)
+        assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
+        assertEquals(expected, report.tripPoints.last().consumptionKwhPer100Km, 0.0001)
+        assertEquals(9, report.tripPoints.size)
+    }
+
     @Test fun startsSinceChargeAfterChargingBoundaryAndKeepsFollowingIntervals() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
