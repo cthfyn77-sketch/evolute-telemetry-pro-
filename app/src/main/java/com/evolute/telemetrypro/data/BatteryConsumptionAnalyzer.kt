@@ -155,6 +155,7 @@ object BatteryConsumptionAnalyzer {
         var baselineSoc = 0.0
         var nextCheckpoint = 0.0
         var hasBaseline = false
+        var pendingRollback: TripHistorySample? = null
         var lastChargeBoundaryAtMs: Long? = null
 
         fun resetBaseline(sample: TripHistorySample) {
@@ -178,6 +179,29 @@ object BatteryConsumptionAnalyzer {
                 continue
             }
 
+            val pending = pendingRollback
+            if (pending != null) {
+                when {
+                    sample.odometerKm < pending.odometerKm - EPSILON -> {
+                        pendingRollback = sample
+                        continue
+                    }
+                    sample.odometerKm < previous.odometerKm - EPSILON &&
+                        sample.odometerKm >= pending.odometerKm - EPSILON &&
+                        sample.odometerKm - pending.odometerKm <= MAX_SAMPLE_DISTANCE_KM &&
+                        sample.socPercent - pending.socPercent >= -MAX_NORMAL_SOC_CHANGE_PERCENT -> {
+                        // Confirmed odometer reset: establish a new baseline,
+                        // but do not count the reset itself as driving.
+                        pendingRollback = null
+                        lastOnline = sample
+                        resetBaseline(sample)
+                        sawOffline = false
+                        continue
+                    }
+                    else -> pendingRollback = null
+                }
+            }
+
             val distance = sample.odometerKm - previous.odometerKm
             val elapsed = sample.capturedAtMs - previous.capturedAtMs
             val socChange = sample.socPercent - previous.socPercent
@@ -192,10 +216,9 @@ object BatteryConsumptionAnalyzer {
             }
 
             if (distance < -EPSILON) {
-                // Odometer reset/rollback is a new baseline, never a negative trip.
-                lastOnline = sample
-                resetBaseline(sample)
-                sawOffline = false
+                // Wait for the next online sample to distinguish a real reset
+                // from a one-off odometer glitch, matching RangeEstimator.
+                pendingRollback = sample
                 continue
             }
 
