@@ -595,7 +595,7 @@ private fun TelemetryProApp(
                         val report = tripReport
                         val zone = java.time.ZoneId.of("Europe/Moscow")
                         val today = java.time.LocalDate.now(zone)
-                        val todayTrips = report?.trips.orEmpty().filter {
+                        val todayTrips = report?.completedTrips.orEmpty().filter {
                             java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zone).toLocalDate() == today
                         }
                         val todayDistance = todayTrips.sumOf { it.distanceKm }
@@ -667,7 +667,7 @@ private fun TelemetryProApp(
 
                         Spacer(Modifier.height(8.dp))
                         Text("Графики поездок", color = Cyan, fontSize = 16.sp)
-                        report?.trips?.forEachIndexed { index, trip ->
+                        report?.completedTrips?.forEachIndexed { index, trip ->
                             val startTime = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.startedAtMs))
                             val endTime = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
@@ -677,7 +677,7 @@ private fun TelemetryProApp(
                                 colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Поездка ${report.trips.size - index} • $startTime–$endTime",
+                                    Text("Поездка ${report.completedTrips.size - index} • $startTime–$endTime",
                                         color = Color.White, fontSize = 13.sp)
                                     Text("${"%.1f".format(trip.distanceKm)} км",
                                         color = Color.White, fontSize = 19.sp)
