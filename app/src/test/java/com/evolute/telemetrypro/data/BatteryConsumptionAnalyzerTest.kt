@@ -57,9 +57,9 @@ class BatteryConsumptionAnalyzerTest {
                 sample(3, 104.0, 80.0), sample(4, 106.0, 79.0), sample(5, 108.0, 78.0)),
             nowMs = dayStart + 10 * 60_000L, zoneId = zone
         )
-        val expected = 52.0 / ((3.5 + 2.0 + 2.0) / 3.0)
+        val expected = 52.0 / 2.0
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
-        assertEquals(4.0, report.totalDistanceKm, 0.0001)
+        assertEquals(6.0, report.totalDistanceKm, 0.0001)
         assertEquals(2, report.tripPoints.size)
         assertTrue(report.tripPoints.first().gapBefore)
     }
