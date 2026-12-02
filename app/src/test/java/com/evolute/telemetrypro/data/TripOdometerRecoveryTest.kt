@@ -29,6 +29,21 @@ class TripOdometerRecoveryTest {
     }
 
     @Test
+    fun connectionLossBefore15MinuteStationaryConfirmationKeepsCurrentTrip() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(0, 100.0),
+            sample(1, 100.2),
+            // Only 14 minutes without movement before the connection is lost.
+            sample(15, 100.2),
+            sample(16, 100.2, online = false),
+            sample(36, 105.2)
+        ))
+
+        assertEquals(1, report.trips.size)
+        assertEquals(5.2, report.trips.single().distanceKm, 0.0001)
+    }
+
+    @Test
     fun reconnectAfterConfirmedStationaryPeriodStartsNewTripAndIncludesGapDistance() {
         val stationaryConfirmedAt = 16L
         val report = TripHistoryAnalyzer.analyze(listOf(
