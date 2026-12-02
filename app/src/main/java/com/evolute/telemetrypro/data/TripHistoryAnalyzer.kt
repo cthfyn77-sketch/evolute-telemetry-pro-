@@ -33,7 +33,8 @@ object TripHistoryAnalyzer {
         val efficiencyIntervalCount: Int = 0,
         val efficiencyExcludedIntervalCount: Int = 0,
         val efficiencyKmPerSocPercent: Double? = null,
-        val chartPoints: List<TripChartPoint> = emptyList()
+        val chartPoints: List<TripChartPoint> = emptyList(),
+        val completed: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
         /** Per-trip consumption derived from the trip's measured SOC delta and odometer distance. */
@@ -88,6 +89,7 @@ object TripHistoryAnalyzer {
         val dailySummaries: List<DailySummary> = emptyList(),
         val odometerIntervals: List<OdometerInterval> = emptyList()
     ) {
+        val completedTrips: List<Trip> get() = trips.filter { it.completed }
         val totalDistanceKm: Double get() = trips.sumOf { it.distanceKm }
         val totalSocUsedPercent: Double get() = trips.sumOf { it.socUsedPercent }
         val averageDistanceKm: Double get() =
@@ -134,7 +136,7 @@ object TripHistoryAnalyzer {
         var excludedGaps = 0
         var ignoredJumps = 0
 
-        fun finish() {
+        fun finish(completed: Boolean = true) {
             val first = start
             val last = lastMovement
             if (first != null && last != null && distance > 0.0) {
@@ -158,7 +160,8 @@ object TripHistoryAnalyzer {
                     efficiencyIntervalCount = efficiency.intervalCount,
                     efficiencyExcludedIntervalCount = efficiency.excludedIntervalCount,
                     efficiencyKmPerSocPercent = efficiency.kmPerSocPercent,
-                    chartPoints = buildChartPoints(tripSamples)
+                    chartPoints = buildChartPoints(tripSamples),
+                    completed = completed
                 )
             }
             start = null
@@ -274,7 +277,8 @@ object TripHistoryAnalyzer {
             }
             previousOnline = sample
         }
-        // Do not flush the currently open trip: daily totals count completed trips only.
+        // Preserve the currently open trip for history/diagnostics, but mark it incomplete.
+        finish(completed = false)
 
         val orderedTrips = trips.asReversed()
         val dayStart = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
@@ -291,6 +295,7 @@ object TripHistoryAnalyzer {
         }
 
         val dailySummaries = orderedTrips
+            .filter { it.completed }
             .groupBy {
                 java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zoneId).toLocalDate()
             }
