@@ -111,7 +111,7 @@ internal object SocConsumptionEngine {
                 val deltaKm = sample.odometerKm - previousEvent.odometerKm
                 if (abs(deltaSoc) >= MIN_SOC_CHANGE_PERCENT) {
                     if (deltaSoc > 0.0) {
-                        lastChargeBoundaryAtMs = sample.capturedAtMs
+                        // A SOC rise without an explicit charging signal is not proof of a charge.
                         if (deltaKm > EPSILON) excluded++
                     } else if (deltaKm > EPSILON) {
                         excluded++
@@ -135,7 +135,7 @@ internal object SocConsumptionEngine {
                     deltaSoc > 0.0 -> {
                         // SOC recovery without movement only moves the baseline.
                         // Recovery with movement excludes that entire interval.
-                        lastChargeBoundaryAtMs = sample.capturedAtMs
+                        // Only an explicit charging/cable signal starts a charge window.
                         if (distance > EPSILON) {
                             excluded++
                             pendingGap = true
