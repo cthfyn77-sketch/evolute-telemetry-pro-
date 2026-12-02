@@ -13,11 +13,12 @@ class TripHistoryAnalyzerTest {
         zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
     ): TripHistoryAnalyzer.Report {
         val last = input.maxByOrNull { it.capturedAtMs } ?: return TripHistoryAnalyzer.analyze(input)
-        val closed = input + sample(
-            last.capturedAtMs + TripHistoryAnalyzer.STATIONARY_END_MS,
-            last.odometerKm,
-            last.socPercent
-        )
+        val closed = buildList {
+            addAll(input)
+            for (offset in 60_000L..TripHistoryAnalyzer.STATIONARY_END_MS step 60_000L) {
+                add(sample(last.capturedAtMs + offset, last.odometerKm, last.socPercent))
+            }
+        }
         return TripHistoryAnalyzer.analyze(
             closed,
             nowMs = nowMs ?: last.capturedAtMs + TripHistoryAnalyzer.STATIONARY_END_MS,
