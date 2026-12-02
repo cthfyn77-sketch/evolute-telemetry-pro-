@@ -36,7 +36,7 @@ object TripHistoryAnalyzer {
         val completed: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
-        /** Average trip speed uses the measured trip path and observed trip duration. */
+        /** Average trip speed is based only on measured vehicle speed samples. */
         val averageSpeedKmh: Double?
             get() = chartPoints.mapNotNull { it.speedKmh?.takeIf { value -> value.isFinite() && value in 0.0..250.0 } }
                 .takeIf { it.isNotEmpty() }?.average()
