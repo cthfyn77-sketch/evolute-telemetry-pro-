@@ -1,11 +1,31 @@
 package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripHistoryAnalyzerTest {
+    private fun analyzeCompleted(
+        input: List<TripHistorySample>,
+        nowMs: Long? = null,
+        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
+    ): TripHistoryAnalyzer.Report {
+        val last = input.maxByOrNull { it.capturedAtMs } ?: return TripHistoryAnalyzer.analyze(input)
+        val closed = buildList {
+            addAll(input)
+            for (offset in 60_000L..TripHistoryAnalyzer.STATIONARY_END_MS step 60_000L) {
+                add(sample(last.capturedAtMs + offset, last.odometerKm, last.socPercent))
+            }
+        }
+        return TripHistoryAnalyzer.analyze(
+            closed,
+            nowMs = nowMs ?: last.capturedAtMs + TripHistoryAnalyzer.STATIONARY_END_MS,
+            zoneId = zoneId
+        )
+    }
+
     private fun sample(
         t: Long,
         odo: Double,
@@ -15,7 +35,7 @@ class TripHistoryAnalyzerTest {
     ) = TripHistorySample(t, odo, soc, online, charging)
 
     @Test fun buildsTripFromObservedOdometerIncrements() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0, 90.0),
             sample(31_000, 10.2, 89.0),
             sample(61_000, 10.5, 88.0)
@@ -27,7 +47,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun connectionGapDoesNotEndTripWhenOdometerIncreasesAfterReconnect() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0), sample(31_000, 10.2),
             sample(300_000, 14.0), sample(330_000, 14.2)
         ))
@@ -37,7 +57,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun offlineSamplesDoNotEndTripAndReconnectOdometerDeltaIsCounted() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(61_000, 1.3, online = false),
@@ -56,12 +76,13 @@ class TripHistoryAnalyzerTest {
             sample(movementAt + 14 * 60_000L + 30_000L, 1.4)
         ))
         assertEquals(1, report.trips.size)
-        assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
+        assertFalse(report.trips.single().completed)
+        assertTrue(report.completedTrips.isEmpty())
     }
 
     @Test fun stationaryPauseOf15MinutesEndsTrip() {
         val movementAt = 31_000L
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(movementAt, 1.2),
             sample(movementAt + TripHistoryAnalyzer.STATIONARY_END_MS, 1.2),
@@ -73,7 +94,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun chargingPauseResumedWithin10MinutesKeepsOneTrip() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(61_000, 1.2, charging = true),
@@ -88,7 +109,7 @@ class TripHistoryAnalyzerTest {
 
     @Test fun chargingDoesNotExtendTripAfter15MinutePreChargeStop() {
         val chargeStartedAt = 931_000L
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(chargeStartedAt, 1.2, charging = true),
@@ -103,7 +124,7 @@ class TripHistoryAnalyzerTest {
 
     @Test fun noMovementFor10MinutesAfterChargeEndsClosesTrip() {
         val chargeEndedAt = 91_000L
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(61_000, 1.2, charging = true),
@@ -118,7 +139,7 @@ class TripHistoryAnalyzerTest {
 
     @Test fun movementMoreThan10MinutesAfterChargeStartsNewTrip() {
         val chargeEndedAt = 91_000L
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(61_000, 1.2, charging = true),
@@ -131,7 +152,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun chargingOdometerChangesAreNotAddedToRoadDistance() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(61_000, 1.2, charging = true),
@@ -144,7 +165,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun odometerRollbackAndImplausibleJumpDoNotEndCurrentTripOrAddDistance() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0),
             sample(31_000, 10.2),
             sample(61_000, 9.0),
@@ -157,7 +178,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun tripStillExistsWhenSocIsUnavailable() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0, Double.NaN),
             sample(31_000, 10.2, Double.NaN),
             sample(61_000, 10.4, Double.NaN)
@@ -169,7 +190,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun calculatesTripEfficiencyFromSharedSocEvents() {
-        val trip = TripHistoryAnalyzer.analyze(listOf(
+        val trip = analyzeCompleted(listOf(
             sample(1_000, 100.0, 80.0),
             sample(61_000, 102.0, 79.0),
             sample(121_000, 104.0, 80.0),
@@ -183,7 +204,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun regenerativeSocGainDoesNotProduceNegativeConsumptionEstimate() {
-        val trip = TripHistoryAnalyzer.analyze(listOf(
+        val trip = analyzeCompleted(listOf(
             sample(1_000, 100.0, 80.0),
             sample(61_000, 102.0, 81.0)
         )).trips.single()
@@ -193,7 +214,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun firstOdometerIncreaseAfterCableRemovalIsCounted() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0),
             sample(31_000, 11.0, charging = true),
             sample(61_000, 11.5),
@@ -205,7 +226,7 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun distanceSinceLastChargeIncludesResumedPartOfSameTrip() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0, charging = true),
             sample(31_000, 10.0),
             sample(61_000, 10.2),
@@ -226,7 +247,7 @@ class TripHistoryAnalyzerTest {
         val zone = java.time.ZoneId.of("Europe/Moscow")
         val start = java.time.LocalDate.of(2026, 11, 27)
             .atStartOfDay(zone).toInstant().toEpochMilli()
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(start + 1_000, 1.0),
             sample(start + 31_000, 1.2),
             sample(start + 300_000, 1.5)
@@ -240,7 +261,7 @@ class TripHistoryAnalyzerTest {
             java.time.LocalDate.of(2026, 11, day).atTime(hour, minute).atZone(zone)
                 .toInstant().toEpochMilli()
         val start = at(26, 23, 58)
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(start, 10.0),
             sample(start + 60_000, 10.2),
             sample(start + 3 * 60_000, 10.4),
@@ -249,6 +270,34 @@ class TripHistoryAnalyzerTest {
         assertEquals(1, report.dailySummaries.size)
         assertEquals(java.time.LocalDate.of(2026, 11, 26), report.dailySummaries.single().date)
         assertEquals(0.4, report.dailySummaries.single().totalDistanceKm, 0.0001)
+    }
+
+    @Test fun onlyCompletedTripsAreCountedAndTripAveragesUseSocDeltaAndDuration() {
+        val start = 1_000L
+        val report = analyzeCompleted(listOf(
+            sample(start, 100.0, 80.0),
+            sample(start + 60_000L, 101.0, 79.0),
+            sample(start + 120_000L, 102.0, 78.0)
+        ))
+        val trip = report.trips.single()
+        assertEquals(52.0, trip.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
+        assertTrue(trip.chartPoints.isNotEmpty())
+        assertEquals(1, report.dailySummaries.single().tripCount)
+        assertEquals(52.0, report.dailySummaries.single().averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+    }
+
+    @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 10.0, 90.0),
+            sample(31_000, 10.2, 89.0),
+            sample(61_000, 10.4, 88.0)
+        ))
+        assertEquals(1, report.trips.size)
+        assertFalse(report.trips.single().completed)
+        assertTrue(report.completedTrips.isEmpty())
+        assertTrue(report.dailySummaries.isEmpty())
     }
 
     @Test fun emptyHistoryDoesNotInventTrips() {

@@ -35,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -592,126 +593,113 @@ private fun TelemetryProApp(
                     }
                     "Поездки" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val report = tripReport
-                        MetricCard(
-                            "История поездок",
-                            when {
-                                tripLoading -> "Загрузка…"
-                                report == null -> "Нет данных"
-                                else -> "${report.trips.size} поездок"
-                            },
-                            report?.let {
-                                "Локальная реконструкция по одометру • ${it.sampleCount} снимков • разрывов связи: ${it.excludedGaps}, скачков одометра: ${it.ignoredOdometerJumps}"
-                            } ?: "Поездки определяются только по наблюдаемому изменению одометра"
+                        val zone = java.time.ZoneId.of("Europe/Moscow")
+                        val today = java.time.LocalDate.now(zone)
+                        val todayTrips = report?.completedTrips.orEmpty().filter {
+                            java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zone).toLocalDate() == today
+                        }
+                        val todayDistance = todayTrips.sumOf { it.distanceKm }
+                        val todayAverageDistance = todayTrips.takeIf { it.isNotEmpty() }?.let {
+                            todayDistance / it.size
+                        }
+                        val todayAverageConsumption = todayTrips.mapNotNull {
+                            it.averageConsumptionKwhPer100Km
+                        }.takeIf { it.isNotEmpty() }?.average()
+                        val todayAverageSpeed = todayTrips.mapNotNull {
+                            it.averageSpeedKmh
+                        }.takeIf { it.isNotEmpty() }?.average()
+
+                        Text("Поездки за день", color = Cyan, fontSize = 16.sp)
+                        if (tripLoading) {
+                            Text("Обновляем историю поездок…", color = Muted, fontSize = 11.sp)
+                        }
+                        TripStatTile(
+                            title = "Завершённые поездки",
+                            value = todayTrips.size.toString(),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        if (report != null) {
-                            MetricCard("Поездка за день", "${"%.1f".format(report.distanceTodayKm)} км",
-                                "Сумма подтверждённых поездок с начала сегодняшнего дня")
-                            MetricCard("С последней зарядки",
-                                report.distanceSinceLastChargeKm?.let { "${"%.1f".format(it)} км" } ?: "Нет данных",
-                                if (report.distanceSinceLastChargeKm == null) "В локальной истории ещё не зафиксирован достоверный признак зарядки"
-                                else "Пробег по подтверждённым участкам после последнего снимка с зарядкой")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
+                                "${"%.1f".format(todayDistance)} км"
+                            } ?: "—", Modifier.weight(1f))
+                            TripStatTile("Средний расход", todayAverageConsumption?.let {
+                                "${"%.1f".format(it)} кВт·ч/100 км"
+                            } ?: "—", Modifier.weight(1f))
                         }
-                        if (report != null && report.trips.isEmpty()) {
-                            MetricCard("Пока нет подтверждённых поездок", "—", "Нужны последовательные онлайн-снимки с увеличением одометра")
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TripStatTile("Средний пробег", todayAverageDistance?.let {
+                                "${"%.1f".format(it)} км"
+                            } ?: "—", Modifier.weight(1f))
+                            TripStatTile("Средняя скорость", todayAverageSpeed?.let {
+                                "${"%.1f".format(it)} км/ч"
+                            } ?: "—", Modifier.weight(1f))
                         }
-                        if (report != null && report.trips.isNotEmpty()) {
-                            MetricCard(
-                                "Сводка по подтверждённым поездкам",
-                                "${"%.1f".format(report.totalDistanceKm)} км",
-                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • расход SOC по достоверным интервалам ${"%.1f".format(report.totalSocUsedPercent)} п.п."
-                            )
-                        }
-                        if (report != null && report.dailySummaries.isNotEmpty()) {
-                            Text("Сводка по дням", color = Cyan, fontSize = 16.sp)
-                            report.dailySummaries.take(7).forEach { day ->
-                                val dayLabel = day.date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale.getDefault()))
-                                MetricCard(
-                                    "Поездки • $dayLabel",
-                                    "${day.tripCount} поездок • ${"%.1f".format(day.totalDistanceKm)} км",
-                                    "Группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • расход SOC по достоверным интервалам: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
+
+                        Spacer(Modifier.height(8.dp))
+                        Text("Сводка по дням", color = Cyan, fontSize = 16.sp)
+                        if (report == null || report.dailySummaries.isEmpty()) {
+                            Text("Завершённых поездок пока нет", color = Muted, fontSize = 12.sp)
+                        } else {
+                            report.dailySummaries.take(14).forEach { day ->
+                                val dayLabel = day.date.format(
+                                    java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale.getDefault())
                                 )
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = CardDefaults.cardColors(containerColor = Panel)
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Text(dayLabel, color = Cyan, fontSize = 13.sp)
+                                        Text("${day.tripCount} поездок • ${"%.1f".format(day.totalDistanceKm)} км",
+                                            color = Color.White, fontSize = 15.sp)
+                                        Text(
+                                            "Средний расход: ${day.averageConsumptionKwhPer100Km?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—"}",
+                                            color = Muted, fontSize = 11.sp
+                                        )
+                                        Text(
+                                            "Средний пробег: ${"%.1f".format(day.averageDistanceKm)} км • Средняя скорость: ${day.averageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "—"}",
+                                            color = Muted, fontSize = 11.sp
+                                        )
+                                    }
+                                }
                             }
                         }
-                        report?.trips?.forEachIndexed { index, trip ->
-                            val start = java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault())
+
+                        Spacer(Modifier.height(8.dp))
+                        Text("Графики поездок", color = Cyan, fontSize = 16.sp)
+                        report?.completedTrips?.forEachIndexed { index, trip ->
+                            val startTime = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.startedAtMs))
-                            val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                            val endTime = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
-                            val tripEfficiency = if (trip.efficiencyIntervalCount == 0) {
-                                "начальный коэффициент: 3,5 км на 1% SOC • достоверных измерений пока нет"
-                            } else {
-                                trip.socPer100Km?.let {
-                                    "расход SOC по трём последним измерениям: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
-                                } ?: "расход SOC на 100 км: недостаточно достоверных данных"
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = Panel)
+                            ) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Поездка ${report.completedTrips.size - index} • $startTime–$endTime",
+                                        color = Color.White, fontSize = 13.sp)
+                                    Text("${"%.1f".format(trip.distanceKm)} км",
+                                        color = Color.White, fontSize = 19.sp)
+                                    TripDualAxisChart(points = trip.chartPoints)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TripStatTile(
+                                            "Средний расход",
+                                            trip.averageConsumptionKwhPer100Km?.let {
+                                                "${"%.1f".format(it)} кВт·ч/100 км"
+                                            } ?: "—",
+                                            Modifier.weight(1f)
+                                        )
+                                        TripStatTile(
+                                            "Средняя скорость",
+                                            trip.averageSpeedKmh?.let {
+                                                "${"%.1f".format(it)} км/ч"
+                                            } ?: "—",
+                                            Modifier.weight(1f)
+                                        )
+                                    }
+                                }
                             }
-                            val tripSocSummary = trip.startSocPercent?.let { startSoc ->
-                                trip.endSocPercent?.let { endSoc ->
-                                    "SOC ${"%.1f".format(startSoc)}% → ${"%.1f".format(endSoc)}% • изменение ${if (endSoc - startSoc >= 0.0) "+" else ""}${"%.1f".format(endSoc - startSoc)} п.п."
-                                }
-                            } ?: "SOC: нет достоверных данных"
-                            MetricCard(
-                                "Поездка ${report.trips.size - index}",
-                                "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • $tripSocSummary • $tripEfficiency"
-                            )
-                            val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
-                                it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs
-                            }
-                            if (batteryComparison != null) {
-                                MetricCard(
-                                    "Показатели батареи • поездка ${report.trips.size - index}",
-                                    "SOC ${"%.1f".format(batteryComparison.startSocPercent)}% → ${"%.1f".format(batteryComparison.endSocPercent)}%",
-                                    "${batteryComparison.points.size} последовательных снимков • изменение SOC ${if (batteryComparison.socChangePercent >= 0) "+" else ""}${"%.1f".format(batteryComparison.socChangePercent)} п.п."
-                                )
-                                BatteryTrendChart(
-                                    title = "Заряд SOC",
-                                    values = batteryComparison.points.map { it.socPercent },
-                                    unit = "%"
-                                )
-                                val measuredTemperatures = batteryComparison.points.map { it.batteryTempC }
-                                if (measuredTemperatures.any { it != null }) {
-                                    BatteryTrendChart(
-                                        title = "Температура тяговой батареи",
-                                        values = measuredTemperatures,
-                                        unit = "°C"
-                                    )
-                                } else {
-                                    MetricCard("Температура тяговой батареи", "Нет измерений",
-                                        "Датчик не передал значения в этой поездке")
-                                }
-                                val voltageStart = batteryComparison.auxiliaryVoltageStart
-                                val voltageEnd = batteryComparison.auxiliaryVoltageEnd
-                                if (voltageStart != null && voltageEnd != null) {
-                                    MetricCard("Батарея 12 В",
-                                        "${"%.2f".format(voltageStart)} → ${"%.2f".format(voltageEnd)} В",
-                                        "Отдельный вспомогательный аккумулятор; промежуточные значения сохраняются в снимках")
-                                }
-                                val measuredVoltages = batteryComparison.points.map { it.auxiliaryVoltageV }
-                                if (measuredVoltages.any { it != null }) {
-                                    BatteryTrendChart(
-                                        title = "Напряжение вспомогательной батареи 12 В",
-                                        values = measuredVoltages,
-                                        unit = "В"
-                                    )
-                                } else {
-                                    MetricCard("Напряжение батареи 12 В", "Нет измерений",
-                                        "Датчик не передал значения в этой поездке")
-                                }
-                                val firstTime = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                                    .format(java.util.Date(batteryComparison.points.first().capturedAtMs))
-                                val lastTime = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                                    .format(java.util.Date(batteryComparison.points.last().capturedAtMs))
-                                Text("Время измерений: $firstTime — $lastTime • ${batteryComparison.points.size} снимков",
-                                    color = Muted, fontSize = 11.sp)
-                            } else {
-                                MetricCard("История батареи • поездка ${report.trips.size - index}",
-                                    "Недостаточно данных",
-                                    "Нужны минимум два последовательных онлайн-снимка без зарядки и разрывов более 90 секунд")
-                            }
-                        }
-                        if (report != null) {
-                            Text("Показываются только измеренные SOC, температура тяговой батареи и отдельное напряжение вспомогательной батареи 12 В. Пропуски датчика остаются разрывами графика; значения не интерполируются. Это не оценка ёмкости или энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
-                            Text("Расстояние через разрывы телеметрии и скачки одометра не засчитывается. Маршрут и адреса не отображаются: подтверждённого API маршрутов пока нет.", color = Muted, fontSize = 11.sp)
                         }
                     }
                     "Зарядки" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -760,6 +748,97 @@ private fun TelemetryProApp(
             }
             }
         }
+    }
+}
+
+
+@Composable
+private fun TripStatTile(title: String, value: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(title, color = Muted, fontSize = 11.sp)
+            Text(value, color = Color.White, fontSize = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) {
+    val consumptionValues = points.mapNotNull { it.consumptionKwhPer100Km }
+    val speedValues = points.mapNotNull { it.speedKmh }
+    if (points.isEmpty() || (consumptionValues.isEmpty() && speedValues.isEmpty())) {
+        Text("Недостаточно одновременных измерений для построения графика",
+            color = Muted, fontSize = 11.sp)
+        return
+    }
+    val consumptionMax = (consumptionValues.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.12
+    val speedMax = (speedValues.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.12
+    val firstAt = points.minOf { it.capturedAtMs }
+    val lastAt = points.maxOf { it.capturedAtMs }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.width(43.dp).height(150.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(consumptionMax.toInt().toString(), color = Color(0xFF22C55E), fontSize = 9.sp)
+            Text("0", color = Muted, fontSize = 9.sp)
+        }
+        Canvas(Modifier.weight(1f).height(150.dp)) {
+            val left = 2.dp.toPx()
+            val right = size.width - 2.dp.toPx()
+            val top = 7.dp.toPx()
+            val bottom = size.height - 7.dp.toPx()
+            val width = (right - left).coerceAtLeast(1f)
+            val height = (bottom - top).coerceAtLeast(1f)
+            repeat(4) { i ->
+                val y = top + height * i / 3f
+                drawLine(Color.White.copy(alpha = 0.12f), Offset(left, y), Offset(right, y), 1.dp.toPx())
+            }
+            drawLine(Color.White.copy(alpha = 0.35f), Offset(left, top), Offset(left, bottom), 1.dp.toPx())
+            drawLine(Color.White.copy(alpha = 0.35f), Offset(right, top), Offset(right, bottom), 1.dp.toPx())
+            val timeSpan = (lastAt - firstAt).coerceAtLeast(1L).toFloat()
+            fun drawSeries(value: (TripHistoryAnalyzer.TripChartPoint) -> Double?, max: Double, color: Color) {
+                val path = Path()
+                var connected = false
+                points.forEach { point ->
+                    val v = value(point)
+                    if (v == null || !v.isFinite()) {
+                        connected = false
+                    } else {
+                        val x = left + ((point.capturedAtMs - firstAt).toFloat() / timeSpan) * width
+                        val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
+                        if (!connected) path.moveTo(x, y) else path.lineTo(x, y)
+                        connected = true
+                    }
+                }
+                drawPath(path, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+            }
+            drawSeries({ it.consumptionKwhPer100Km }, consumptionMax, Color(0xFF22C55E))
+            drawSeries({ it.speedKmh }, speedMax, Color(0xFF3B82F6))
+        }
+        Column(
+            Modifier.width(43.dp).height(150.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End
+        ) {
+            Text(speedMax.toInt().toString(), color = Color(0xFF3B82F6), fontSize = 9.sp)
+            Text("0", color = Muted, fontSize = 9.sp)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Начало", color = Muted, fontSize = 9.sp)
+        Text("Время поездки", color = Muted, fontSize = 9.sp)
+        Text("Конец", color = Muted, fontSize = 9.sp)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("● Расход, кВт·ч/100 км", color = Color(0xFF22C55E), fontSize = 10.sp)
+        Text("● Скорость, км/ч", color = Color(0xFF3B82F6), fontSize = 10.sp)
     }
 }
 
