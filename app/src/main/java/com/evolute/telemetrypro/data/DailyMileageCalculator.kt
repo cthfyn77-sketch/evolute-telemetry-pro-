@@ -17,8 +17,8 @@ import java.time.format.DateTimeFormatter
 object DailyMileageCalculator {
     /** Retained as a diagnostic threshold; a long gap is not by itself a boundary. */
     const val MAX_SAMPLE_GAP_MS = 90_000L
-    const val MAX_PLAUSIBLE_INTERVAL_KM = 5.0
-    private const val MAX_PLAUSIBLE_SPEED_KMH = 220.0
+    /** Maximum average speed used to reject impossible odometer jumps. */
+    const val MAX_PLAUSIBLE_SPEED_KMH = 180.0
 
     data class Sample(
         val capturedAtMs: Long,
@@ -78,9 +78,7 @@ object DailyMileageCalculator {
         if (previousDate != today || currentDate != today) return 0.0
         val elapsed = current.capturedAtMs - previous.capturedAtMs
         val delta = current.odometerKm - previous.odometerKm
-        if (elapsed <= 0L || delta <= 0.0) return 0.0
-        val timeBasedLimit = elapsed / 3_600_000.0 * MAX_PLAUSIBLE_SPEED_KMH
-        return delta.takeIf { it <= maxOf(MAX_PLAUSIBLE_INTERVAL_KM, timeBasedLimit) } ?: 0.0
+        return delta.takeIf { OdometerDistanceValidator.isPlausible(it, elapsed) } ?: 0.0
     }
 
     internal fun vehicleDate(raw: String?): LocalDate? {
