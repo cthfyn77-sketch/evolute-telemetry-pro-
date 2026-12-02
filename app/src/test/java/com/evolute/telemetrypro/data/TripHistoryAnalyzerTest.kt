@@ -307,10 +307,11 @@ class TripHistoryAnalyzerTest {
             sample(31_000L, 10.5),
             sample(61_000L, 10.5),
             sample(91_000L, 10.5),
-            sample(121_000L, 11.0)
+            sample(121_000L, 10.5),
+            sample(151_000L, 11.0)
         )).trips.single()
 
-        assertEquals(20.0, trip.chartPoints.single { it.speedKmh != null }.speedKmh!!, 0.0001)
+        assertEquals(24.0, trip.chartPoints.single { it.speedKmh != null }.speedKmh!!, 0.0001)
     }
 
     @Test fun telemetryGapBreaksPerKilometreSpeedSeriesWithoutInventingValues() {
