@@ -2,30 +2,17 @@ package com.evolute.telemetrypro.data
 
 import java.util.ArrayDeque
 
-/**
- * Shared rolling SOC-efficiency model used by range, trip-efficiency and
- * battery-consumption calculations.
- *
- * The eight slots start with the vehicle's OEM range/SOC ratio. Each valid
- * real driving observation replaces exactly one oldest slot. Without an OEM
- * baseline, only real observations are averaged until the window fills.
- */
-internal class SocEfficiencyWindow(
-    initialKmPerSocPercent: Double?
-) {
+/** Shared rolling efficiency window: three slots seeded with 3.5 km per 1% SOC. */
+internal class SocEfficiencyWindow {
     private val values = ArrayDeque<Double>(WINDOW_SIZE)
     private var measuredObservations = 0
 
-    init {
-        val baseline = initialKmPerSocPercent
-            ?.takeIf { it.isFinite() && it > EPSILON }
-        if (baseline != null) repeat(WINDOW_SIZE) { values.addLast(baseline) }
-    }
+    init { repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) } }
 
     data class State(
-        val kmPerSocPercent: Double?,
+        val kmPerSocPercent: Double,
         val measuredObservations: Int,
-        val usesOemBaseline: Boolean
+        val usesInitialBaseline: Boolean
     )
 
     fun add(distanceKm: Double, socDropPercent: Double): State {
@@ -34,7 +21,7 @@ internal class SocEfficiencyWindow(
         ) {
             val rate = distanceKm / socDropPercent
             if (rate.isFinite() && rate > EPSILON) {
-                if (values.size == WINDOW_SIZE) values.removeFirst()
+                values.removeFirst()
                 values.addLast(rate)
                 measuredObservations = (measuredObservations + 1).coerceAtMost(WINDOW_SIZE)
             }
@@ -42,18 +29,11 @@ internal class SocEfficiencyWindow(
         return state()
     }
 
-    fun state(): State {
-        val average = values.takeIf { it.isNotEmpty() }?.average()
-            ?.takeIf { it.isFinite() && it > EPSILON }
-        return State(
-            kmPerSocPercent = average,
-            measuredObservations = measuredObservations,
-            usesOemBaseline = values.size == WINDOW_SIZE && measuredObservations < WINDOW_SIZE
-        )
-    }
+    fun state() = State(values.average(), measuredObservations, measuredObservations < WINDOW_SIZE)
 
     companion object {
-        const val WINDOW_SIZE = 8
+        const val WINDOW_SIZE = 3
+        const val DEFAULT_KM_PER_SOC_PERCENT = 3.5
         private const val EPSILON = 0.0001
     }
 }
