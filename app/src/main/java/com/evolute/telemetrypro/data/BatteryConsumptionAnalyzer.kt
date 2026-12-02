@@ -44,15 +44,6 @@ object BatteryConsumptionAnalyzer {
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
         val tripReport = TripHistoryAnalyzer.analyze(samples, nowMs, zoneId)
         val canonicalIntervals = tripReport.odometerIntervals
-        val lastChargeBoundaryAtMs: Long? = SocConsumptionEngine.analyze(
-            samples.map {
-                SocConsumptionEngine.Sample(
-                    it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
-                )
-            },
-            maxSampleGapMs = MAX_SAMPLE_GAP_MS
-        ).lastChargeBoundaryAtMs
-
         val history = SocConsumptionEngine.analyze(
             samples.map {
                 SocConsumptionEngine.Sample(
@@ -61,6 +52,7 @@ object BatteryConsumptionAnalyzer {
             },
             maxSampleGapMs = MAX_SAMPLE_GAP_MS
         )
+        val lastChargeBoundaryAtMs = history.lastChargeBoundaryAtMs
         val allWindow = SocEfficiencyWindow()
         val todayWindow = SocEfficiencyWindow()
         val sinceChargeWindow = SocEfficiencyWindow()
