@@ -3,7 +3,7 @@ package com.evolute.telemetrypro.data
 import java.time.Instant
 import java.time.ZoneId
 
-/** Battery consumption from the same SOC events and three-value window as range estimation. */
+/** Battery consumption from the shared SOC events; road distance comes from TripHistoryAnalyzer. */
 object BatteryConsumptionAnalyzer {
     const val BATTERY_CAPACITY_KWH = 52.0
     const val MAX_SAMPLE_GAP_MS = 3 * 60_000L
@@ -42,7 +42,18 @@ object BatteryConsumptionAnalyzer {
             .toList()
         val dayStart = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val tripReport = TripHistoryAnalyzer.analyze(samples, nowMs, zoneId)\n        val canonicalOdometerIntervals = tripReport.odometerIntervals\n        val history = SocConsumptionEngine.analyze(
+        val tripReport = TripHistoryAnalyzer.analyze(samples, nowMs, zoneId)
+        val canonicalIntervals = tripReport.odometerIntervals
+        val lastChargeBoundaryAtMs: Long? = SocConsumptionEngine.analyze(
+            samples.map {
+                SocConsumptionEngine.Sample(
+                    it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
+                )
+            },
+            maxSampleGapMs = MAX_SAMPLE_GAP_MS
+        ).lastChargeBoundaryAtMs
+
+        val history = SocConsumptionEngine.analyze(
             samples.map {
                 SocConsumptionEngine.Sample(
                     it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
@@ -50,46 +61,44 @@ object BatteryConsumptionAnalyzer {
             },
             maxSampleGapMs = MAX_SAMPLE_GAP_MS
         )
-
         val allWindow = SocEfficiencyWindow()
         val todayWindow = SocEfficiencyWindow()
         val sinceChargeWindow = SocEfficiencyWindow()
         val tripWindow = SocEfficiencyWindow()
         val tripPoints = mutableListOf<Point>()
         val sinceChargePoints = mutableListOf<Point>()
-        var totalDistance = 0.0
-        var todayDistance = 0.0
-        var sinceChargeDistance = 0.0
-        var tripDistance = 0.0
-        var chargeDistance = 0.0
+
+        fun canonicalDistanceAt(atMs: Long, sinceMs: Long? = null): Double =
+            canonicalIntervals.asSequence()
+                .filter { it.toAtMs <= atMs && (sinceMs == null || it.fromAtMs >= sinceMs) }
+                .sumOf { it.distanceKm }
 
         for (interval in history.intervals) {
-            totalDistance += interval.distanceKm
             allWindow.add(interval.distanceKm, interval.socDropPercent)
             if (interval.capturedAtMs in dayStart..nowMs) {
-                todayDistance += interval.distanceKm
                 todayWindow.add(interval.distanceKm, interval.socDropPercent)
             }
 
-            val inLastChargeCycle = history.lastChargeBoundaryAtMs == null ||
-                interval.capturedAtMs >= history.lastChargeBoundaryAtMs
+            val inLastChargeCycle = lastChargeBoundaryAtMs == null ||
+                interval.capturedAtMs >= lastChargeBoundaryAtMs
             if (inLastChargeCycle) {
-                tripDistance += interval.distanceKm
                 val state = tripWindow.add(interval.distanceKm, interval.socDropPercent)
                 tripPoints += Point(
-                    tripDistance, consumptionFrom(state.kmPerSocPercent),
-                    interval.capturedAtMs, interval.gapBefore
+                    canonicalDistanceAt(interval.capturedAtMs, lastChargeBoundaryAtMs),
+                    consumptionFrom(state.kmPerSocPercent),
+                    interval.capturedAtMs,
+                    interval.gapBefore
                 )
             }
-            if (history.lastChargeBoundaryAtMs != null &&
-                interval.capturedAtMs >= history.lastChargeBoundaryAtMs
+            if (lastChargeBoundaryAtMs != null &&
+                interval.capturedAtMs >= lastChargeBoundaryAtMs
             ) {
-                sinceChargeDistance += interval.distanceKm
-                chargeDistance += interval.distanceKm
                 val state = sinceChargeWindow.add(interval.distanceKm, interval.socDropPercent)
                 sinceChargePoints += Point(
-                    chargeDistance, consumptionFrom(state.kmPerSocPercent),
-                    interval.capturedAtMs, interval.gapBefore
+                    canonicalDistanceAt(interval.capturedAtMs, lastChargeBoundaryAtMs),
+                    consumptionFrom(state.kmPerSocPercent),
+                    interval.capturedAtMs,
+                    interval.gapBefore
                 )
             }
         }
@@ -97,14 +106,14 @@ object BatteryConsumptionAnalyzer {
         return Report(
             averageKwhPer100Km = consumptionFrom(allWindow.state().kmPerSocPercent),
             todayKwhPer100Km = consumptionFrom(todayWindow.state().kmPerSocPercent),
-            sinceChargeKwhPer100Km = if (history.lastChargeBoundaryAtMs != null) {
+            sinceChargeKwhPer100Km = if (lastChargeBoundaryAtMs != null) {
                 consumptionFrom(sinceChargeWindow.state().kmPerSocPercent)
             } else null,
             tripPoints = tripPoints,
             sinceChargePoints = sinceChargePoints,
-            totalDistanceKm = totalDistance,
-            todayDistanceKm = todayDistance,
-            sinceChargeDistanceKm = history.lastChargeBoundaryAtMs?.let { sinceChargeDistance }
+            totalDistanceKm = canonicalIntervals.sumOf { it.distanceKm },
+            todayDistanceKm = tripReport.distanceTodayKm,
+            sinceChargeDistanceKm = tripReport.distanceSinceLastChargeKm
         )
     }
 
