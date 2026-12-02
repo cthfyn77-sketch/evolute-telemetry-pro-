@@ -668,7 +668,8 @@ private fun TelemetryProApp(
                                             tripSummary.averageConsumptionKwhPer100Km?.let {
                                                 "${"%.1f".format(it)} кВт·ч/100 км"
                                             } ?: "—",
-                                            Modifier.weight(1f)
+                                            Modifier.weight(1f),
+                                            valueColor = tripSummary.averageConsumptionKwhPer100Km?.let { consumptionColor(it.toFloat()) } ?: Color.White
                                         )
                                         TripStatTile(
                                             "Средняя скорость",
