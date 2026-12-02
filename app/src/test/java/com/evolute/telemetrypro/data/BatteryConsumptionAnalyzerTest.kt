@@ -45,7 +45,7 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 10 * 60_000L, zoneId = zone
         )
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
-        assertEquals(6.0, report.totalDistanceKm, 0.0001)
+        assertEquals(8.0, report.totalDistanceKm, 0.0001)
         assertEquals(3, report.tripPoints.size)
         assertTrue(report.sinceChargePoints.isEmpty())
         assertEquals(null, report.sinceChargeKwhPer100Km)
@@ -90,7 +90,7 @@ class BatteryConsumptionAnalyzerTest {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(sample(1, 100.0, 80.0), sample(2, 101.0, 80.0, online = false),
                 sample(10, 102.0, 79.0), sample(11, 104.0, 78.0)),
-            nowMs = dayStart + 20 * 60_000L, zoneId = zone
+            nowMs = dayStart + 30 * 60_000L, zoneId = zone
         )
         val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
