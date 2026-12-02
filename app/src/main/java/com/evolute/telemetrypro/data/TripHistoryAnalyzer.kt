@@ -219,12 +219,20 @@ object TripHistoryAnalyzer {
             val delta = sample.odometerKm - previous.odometerKm
             when {
                 delta > 0.0 -> {
-                    if (chargeEndedAtMs != null &&
-                        sample.capturedAtMs - chargeEndedAtMs!! > CHARGE_RESUME_WINDOW_MS
-                    ) {
-                        finish()
-                    }
                     if (isPlausibleDistance(delta, elapsed)) {
+                        val last = lastMovement
+                        if (last != null &&
+                            sample.capturedAtMs - last.capturedAtMs >= STATIONARY_END_MS
+                        ) {
+                            // A confirmed stop closes the previous trip even when
+                            // the next positive odometer delta arrives after reconnect.
+                            finish()
+                        }
+                        if (chargeEndedAtMs != null &&
+                            sample.capturedAtMs - chargeEndedAtMs!! > CHARGE_RESUME_WINDOW_MS
+                        ) {
+                            finish()
+                        }
                         addMovement(previous, sample, delta)
                         chargeEndedAtMs = null
                     } else {
