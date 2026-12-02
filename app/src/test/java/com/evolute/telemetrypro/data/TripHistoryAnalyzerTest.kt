@@ -6,6 +6,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripHistoryAnalyzerTest {
+    private fun analyzeCompleted(
+        input: List<TripHistorySample>,
+        nowMs: Long? = null,
+        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
+    ): TripHistoryAnalyzer.Report {
+        val last = input.maxByOrNull { it.capturedAtMs } ?: return TripHistoryAnalyzer.analyze(input)
+        val closed = input + sample(
+            last.capturedAtMs + TripHistoryAnalyzer.STATIONARY_END_MS,
+            last.odometerKm,
+            last.socPercent
+        )
+        return TripHistoryAnalyzer.analyze(
+            closed,
+            nowMs = nowMs ?: last.capturedAtMs + TripHistoryAnalyzer.STATIONARY_END_MS,
+            zoneId = zoneId
+        )
+    }
+
     private fun sample(
         t: Long,
         odo: Double,
@@ -15,7 +33,7 @@ class TripHistoryAnalyzerTest {
     ) = TripHistorySample(t, odo, soc, online, charging)
 
     @Test fun buildsTripFromObservedOdometerIncrements() {
-        val report = TripHistoryAnalyzer.analyze(listOf(
+        val report = analyzeCompleted(listOf(
             sample(1_000, 10.0, 90.0),
             sample(31_000, 10.2, 89.0),
             sample(61_000, 10.5, 88.0)
@@ -249,6 +267,32 @@ class TripHistoryAnalyzerTest {
         assertEquals(1, report.dailySummaries.size)
         assertEquals(java.time.LocalDate.of(2026, 11, 26), report.dailySummaries.single().date)
         assertEquals(0.4, report.dailySummaries.single().totalDistanceKm, 0.0001)
+    }
+
+    @Test fun onlyCompletedTripsAreCountedAndTripAveragesUseSocDeltaAndDuration() {
+        val start = 1_000L
+        val report = analyzeCompleted(listOf(
+            sample(start, 100.0, 80.0),
+            sample(start + 60_000L, 101.0, 79.0),
+            sample(start + 120_000L, 102.0, 78.0)
+        ))
+        val trip = report.trips.single()
+        assertEquals(52.0, trip.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(30.0, trip.averageSpeedKmh!!, 0.0001)
+        assertTrue(trip.chartPoints.isNotEmpty())
+        assertEquals(1, report.dailySummaries.single().tripCount)
+        assertEquals(52.0, report.dailySummaries.single().averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(30.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+    }
+
+    @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 10.0, 90.0),
+            sample(31_000, 10.2, 89.0),
+            sample(61_000, 10.4, 88.0)
+        ))
+        assertTrue(report.trips.isEmpty())
+        assertTrue(report.dailySummaries.isEmpty())
     }
 
     @Test fun emptyHistoryDoesNotInventTrips() {
