@@ -600,7 +600,7 @@ private fun TelemetryProApp(
                                 else -> "${report.trips.size} поездок"
                             },
                             report?.let {
-                                "Локальная реконструкция по одометру • ${it.sampleCount} снимков • исключено разрывов: ${it.excludedGaps}, скачков одометра: ${it.ignoredOdometerJumps}"
+                                "Локальная реконструкция по одометру • ${it.sampleCount} снимков • разрывов связи: ${it.excludedGaps}, скачков одометра: ${it.ignoredOdometerJumps}"
                             } ?: "Поездки определяются только по наблюдаемому изменению одометра"
                         )
                         if (report != null) {
