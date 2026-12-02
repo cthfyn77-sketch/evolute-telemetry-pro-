@@ -622,7 +622,7 @@ private fun TelemetryProApp(
                             Text("Обновляем историю поездок и график батареи…", color = Muted, fontSize = 11.sp)
                         }
                         TripStatTile(
-                            title = "Завершённые поездки",
+                            title = "Количество поездок",
                             value = todayTrips.size.toString(),
                             modifier = Modifier.fillMaxWidth()
                         )
