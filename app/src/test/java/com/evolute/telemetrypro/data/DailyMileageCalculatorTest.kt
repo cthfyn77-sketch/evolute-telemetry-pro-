@@ -1,7 +1,6 @@
 package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DailyMileageCalculatorTest {
@@ -12,7 +11,10 @@ class DailyMileageCalculatorTest {
         online: Boolean = true,
         charging: Boolean = false
     ) = DailyMileageCalculator.Sample(
-        capturedAtMs = timestamp.toLongOrNull()?.let { if (kotlin.math.abs(it) >= 100_000_000_000L) it else it * 1_000L }\n            ?: runCatching { java.time.OffsetDateTime.parse(timestamp).toInstant().toEpochMilli() }.getOrNull()\n            ?: runCatching { java.time.Instant.parse(timestamp).toEpochMilli() }.getOrNull()\n            ?: (minute + 1L) * 60_000L,
+        capturedAtMs = timestamp.toLongOrNull()?.let { if (kotlin.math.abs(it) >= 100_000_000_000L) it else it * 1_000L }
+            ?: runCatching { java.time.OffsetDateTime.parse(timestamp).toInstant().toEpochMilli() }.getOrNull()
+            ?: runCatching { java.time.Instant.parse(timestamp).toEpochMilli() }.getOrNull()
+            ?: (minute + 1L) * 60_000L,
         vehicleUpdatedAt = timestamp,
         odometerKm = odometer,
         online = online,
@@ -100,11 +102,11 @@ class DailyMileageCalculatorTest {
     }
 
     @Test
-    fun doesNotUsePhoneClockWhenVehicleTimestampIsUnavailable() {
-        assertNull(DailyMileageCalculator.distanceTodayKm(listOf(
+    fun usesCaptureTimeWhenVehicleTimestampIsUnavailable() {
+        assertEquals(0.0, DailyMileageCalculator.distanceTodayKm(listOf(
             sample(1, 10.0, ""),
             sample(2, 11.0, "")
-        )))
+        ))!!, 0.001)
     }
 
     @Test
