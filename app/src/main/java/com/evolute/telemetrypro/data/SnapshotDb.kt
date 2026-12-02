@@ -89,7 +89,7 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     private fun findVehicleSpeed(rawJson: String): Double? {
-        val names = setOf("speed", "speedKmh", "vehicleSpeed", "vehicleSpeedKmh", "vehicle_speed", "carSpeed", "car_speed")
+        val names = setOf("speed")
         fun search(value: Any?): Double? = when (value) {
             is org.json.JSONObject -> {
                 names.firstNotNullOfOrNull { name ->
