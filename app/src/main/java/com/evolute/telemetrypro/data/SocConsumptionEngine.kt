@@ -71,7 +71,7 @@ internal object SocConsumptionEngine {
                 val pollDistance = sample.odometerKm - previousPoll.odometerKm
                 if (elapsed > maxSampleGapMs ||
                     pollDistance < -EPSILON ||
-                    (elapsed in 1..maxSampleGapMs && pollDistance > maxNormalPollDistanceKm) ||
+                    (elapsed > 0L && elapsed <= maxSampleGapMs && pollDistance > maxNormalPollDistanceKm) ||
                     pollDistance > maxIntervalDistanceKm
                 ) {
                     invalidSinceBaseline = true
