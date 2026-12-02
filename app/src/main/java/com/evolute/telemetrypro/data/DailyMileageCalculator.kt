@@ -22,7 +22,7 @@ object DailyMileageCalculator {
 
     fun distanceTodayKm(
         input: List<Sample>,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = input.maxOfOrNull { it.capturedAtMs } ?: System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.of("Europe/Moscow")
     ): Double? {
         val samples = input.map {
