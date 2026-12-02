@@ -94,8 +94,10 @@ class BatteryConsumptionAnalyzerTest {
         )
         val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
-        assertEquals(2.0, report.totalDistanceKm, 0.0001)
+        assertEquals(4.0, report.totalDistanceKm, 0.0001)
+        assertEquals(4.0, report.todayDistanceKm, 0.0001)
         assertEquals(1, report.tripPoints.size)
+        assertEquals(4.0, report.tripPoints.single().distanceKm, 0.0001)
         assertTrue(report.tripPoints.single().gapBefore)
     }
 
