@@ -618,7 +618,7 @@ private fun TelemetryProApp(
                             MetricCard(
                                 "Сводка по подтверждённым поездкам",
                                 "${"%.1f".format(report.totalDistanceKm)} км",
-                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • снижение SOC суммарно ${"%.1f".format(report.totalSocUsedPercent)} п.п. (скорость рассчитана по одометру и времени, не является показанием датчика)"
+                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • расход SOC по достоверным интервалам ${"%.1f".format(report.totalSocUsedPercent)} п.п. (скорость рассчитана по одометру и времени, не является показанием датчика)"
                             )
                         }
                         if (report != null && report.dailySummaries.isNotEmpty()) {
@@ -884,7 +884,7 @@ private fun HomeDashboard(
             DashboardRangeTile(
                 title = "СРЕДНИЙ РАСХОД",
                 value = consumptionValue?.let { "${"%.1f".format(it)} кВт·ч" } ?: "— кВт·ч",
-                detail = if (consumptionValue == null) "Нет данных для расчёта" else "на 100 км · окно 8 интервалов",
+                detail = if (consumptionValue == null) "Нет данных для расчёта" else "на 100 км · окно 3 измерения",
                 progress = animatedConsumptionProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false,
