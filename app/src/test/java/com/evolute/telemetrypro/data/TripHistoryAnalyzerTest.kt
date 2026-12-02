@@ -1,6 +1,7 @@
 package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,7 +74,9 @@ class TripHistoryAnalyzerTest {
             sample(movementAt + 14 * 60_000L, 1.2),
             sample(movementAt + 14 * 60_000L + 30_000L, 1.4)
         ))
-        assertTrue(report.trips.isEmpty())
+        assertEquals(1, report.trips.size)
+        assertFalse(report.trips.single().completed)
+        assertTrue(report.completedTrips.isEmpty())
     }
 
     @Test fun stationaryPauseOf15MinutesEndsTrip() {
@@ -290,7 +293,9 @@ class TripHistoryAnalyzerTest {
             sample(31_000, 10.2, 89.0),
             sample(61_000, 10.4, 88.0)
         ))
-        assertTrue(report.trips.isEmpty())
+        assertEquals(1, report.trips.size)
+        assertFalse(report.trips.single().completed)
+        assertTrue(report.completedTrips.isEmpty())
         assertTrue(report.dailySummaries.isEmpty())
     }
 
