@@ -64,7 +64,9 @@ object TripHistoryAnalyzer {
     data class TripChartPoint(
         val capturedAtMs: Long,
         val consumptionKwhPer100Km: Double?,
-        val speedKmh: Double?
+        val speedKmh: Double?,
+        val breakBeforeConsumption: Boolean = false,
+        val breakBeforeSpeed: Boolean = false
     )
 
     data class Report(
@@ -321,7 +323,7 @@ object TripHistoryAnalyzer {
         fun addGap(atMs: Long) {
             val last = result.lastOrNull()
             if (last == null || last.consumptionKwhPer100Km != null || last.speedKmh != null) {
-                result += TripChartPoint(atMs, null, null)
+                result += TripChartPoint(atMs, null, null, breakBeforeSpeed = true)
             }
         }
 
