@@ -24,8 +24,8 @@ object TripHistoryAnalyzer {
         val startOdometerKm: Double,
         val endOdometerKm: Double,
         val distanceKm: Double,
-        val startSocPercent: Double,
-        val endSocPercent: Double,
+        val startSocPercent: Double?,
+        val endSocPercent: Double?,
         /** Distance covered by intervals with trustworthy SOC deltas. */
         val efficiencyDistanceKm: Double = 0.0,
         /** SOC consumption summed only across intervals accepted by the shared SOC-event model. */
@@ -87,8 +87,7 @@ object TripHistoryAnalyzer {
     ): Report {
         val samples = input.asSequence()
             .filter {
-                it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 &&
-                    it.socPercent.isFinite() && it.socPercent in 0.0..100.0
+                it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0
             }
             .sortedBy { it.capturedAtMs }
             .distinctBy { it.capturedAtMs }
@@ -114,14 +113,17 @@ object TripHistoryAnalyzer {
                     it.capturedAtMs in first.capturedAtMs..last.capturedAtMs
                 }
                 val efficiency = DrivingEfficiencyAnalyzer.analyze(tripSamples)
+                val validSoc = tripSamples.mapNotNull { sample ->
+                    sample.socPercent.takeIf { it.isFinite() && it in 0.0..100.0 }
+                }
                 trips += Trip(
                     startedAtMs = first.capturedAtMs,
                     endedAtMs = last.capturedAtMs,
                     startOdometerKm = first.odometerKm,
                     endOdometerKm = last.odometerKm,
                     distanceKm = distance,
-                    startSocPercent = first.socPercent,
-                    endSocPercent = last.socPercent,
+                    startSocPercent = validSoc.firstOrNull(),
+                    endSocPercent = validSoc.lastOrNull(),
                     efficiencyDistanceKm = efficiency.distanceKm,
                     efficiencySocConsumedPercent = efficiency.socConsumedPercent,
                     efficiencyIntervalCount = efficiency.intervalCount,

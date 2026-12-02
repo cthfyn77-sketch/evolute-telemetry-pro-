@@ -644,10 +644,15 @@ private fun TelemetryProApp(
                                     "расход SOC по трём последним измерениям: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
                                 } ?: "расход SOC на 100 км: недостаточно достоверных данных"
                             }
+                            val tripSocSummary = trip.startSocPercent?.let { startSoc ->
+                                trip.endSocPercent?.let { endSoc ->
+                                    "SOC ${"%.1f".format(startSoc)}% → ${"%.1f".format(endSoc)}% • изменение ${if (endSoc - startSoc >= 0.0) "+" else ""}${"%.1f".format(endSoc - startSoc)} п.п."
+                                }
+                            } ?: "SOC: нет достоверных данных"
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • изменение ${if (trip.endSocPercent - trip.startSocPercent >= 0.0) "+" else ""}${"%.1f".format(trip.endSocPercent - trip.startSocPercent)} п.п. • $tripEfficiency"
+                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • $tripSocSummary • $tripEfficiency"
                             )
                             val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
                                 it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs
