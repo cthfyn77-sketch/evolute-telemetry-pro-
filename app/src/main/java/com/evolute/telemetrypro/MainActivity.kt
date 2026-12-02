@@ -254,7 +254,6 @@ private fun TelemetryProApp(
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
     var distanceSinceLastChargeKm by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
-    var tripConsumptionPeriod by rememberSaveable { mutableStateOf("День") }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
