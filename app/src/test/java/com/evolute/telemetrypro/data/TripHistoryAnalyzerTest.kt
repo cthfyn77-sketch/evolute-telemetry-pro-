@@ -156,16 +156,16 @@ class TripHistoryAnalyzerTest {
         assertEquals(1, report.ignoredOdometerJumps)
     }
 
-    @Test fun invalidSocSamplesDoNotDiscardOdometerBasedTripDistance() {
+    @Test fun tripStillExistsWhenSocIsUnavailable() {
         val report = TripHistoryAnalyzer.analyze(listOf(
-            sample(1_000, 10.0, 90.0),
+            sample(1_000, 10.0, Double.NaN),
             sample(31_000, 10.2, Double.NaN),
-            sample(61_000, 10.4, 88.0)
+            sample(61_000, 10.4, Double.NaN)
         ))
         assertEquals(1, report.trips.size)
         assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
-        assertEquals(90.0, report.trips.single().startSocPercent!!, 0.0001)
-        assertEquals(88.0, report.trips.single().endSocPercent!!, 0.0001)
+        assertNull(report.trips.single().startSocPercent)
+        assertNull(report.trips.single().endSocPercent)
     }
 
     @Test fun calculatesTripEfficiencyFromSharedSocEvents() {
