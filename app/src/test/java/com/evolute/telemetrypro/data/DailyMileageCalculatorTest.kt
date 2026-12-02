@@ -12,7 +12,7 @@ class DailyMileageCalculatorTest {
         online: Boolean = true,
         charging: Boolean = false
     ) = DailyMileageCalculator.Sample(
-        capturedAtMs = minute * 60_000L,
+        capturedAtMs = (minute + 1L) * 60_000L,
         vehicleUpdatedAt = timestamp,
         odometerKm = odometer,
         online = online,
