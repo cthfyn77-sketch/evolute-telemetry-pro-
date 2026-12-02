@@ -624,7 +624,8 @@ private fun TelemetryProApp(
                         TripStatTile(
                             title = "Количество поездок",
                             value = todayTrips.size.toString(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            largeTitle = true
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
@@ -732,10 +733,10 @@ private fun TelemetryProApp(
 
 
 @Composable
-private fun TripStatTile(title: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color.White) {
+private fun TripStatTile(title: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color.White, largeTitle: Boolean = false) {
     Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Panel)) {
         Column(Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
-            Text(title, color = Color(0xFF22C55E), fontSize = 12.sp)
+            Text(title, color = Color(0xFF22C55E), fontSize = if (largeTitle) 14.sp else 12.sp)
             Spacer(Modifier.height(6.dp))
             Text(value, color = valueColor, fontSize = 17.sp)
         }
