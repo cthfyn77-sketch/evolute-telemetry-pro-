@@ -42,7 +42,7 @@ object BatteryConsumptionAnalyzer {
             .toList()
         val dayStart = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val history = SocConsumptionEngine.analyze(
+        val tripReport = TripHistoryAnalyzer.analyze(samples, nowMs, zoneId)\n        val canonicalOdometerIntervals = tripReport.odometerIntervals\n        val history = SocConsumptionEngine.analyze(
             samples.map {
                 SocConsumptionEngine.Sample(
                     it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
