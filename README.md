@@ -56,3 +56,5 @@ Push в feature-ветку запускает Unit-тесты и сборку De
 - Средняя скорость не выводится, поскольку подтверждённого источника скорости для этого показателя нет.
 
 Это правило едино для журнала поездок, истории, сводок и показателей пробега.
+
+- Signed Debug APK builds for the 339.28 trip-rules branch are enabled through the Android workflow.
