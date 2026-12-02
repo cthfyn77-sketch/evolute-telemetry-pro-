@@ -72,7 +72,7 @@ object TripHistoryAnalyzer {
         }
     }
 
-    private data class OdometerInterval(
+    data class OdometerInterval(
         val fromAtMs: Long,
         val toAtMs: Long,
         val distanceKm: Double
