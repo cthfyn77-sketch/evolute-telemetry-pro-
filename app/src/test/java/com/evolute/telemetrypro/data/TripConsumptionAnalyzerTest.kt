@@ -49,9 +49,9 @@ class TripConsumptionAnalyzerTest {
         val summary = result.completedTrips.single()
         assertEquals(25.0, summary.averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(3, summary.chartPoints.size)
-        assertEquals(null, summary.chartPoints.first().consumptionKwhPer100Km)
-        assertEquals(20.0, summary.chartPoints[1].consumptionKwhPer100Km!!, 0.0001)
-        assertEquals(30.0, summary.chartPoints[2].consumptionKwhPer100Km!!, 0.0001)
+        assertEquals(20.0, summary.chartPoints[0].consumptionKwhPer100Km!!, 0.0001)
+        assertEquals(30.0, summary.chartPoints[1].consumptionKwhPer100Km!!, 0.0001)
+        assertNull(summary.chartPoints[2].consumptionKwhPer100Km)
     }
 
     @Test fun dailyAverageIsArithmeticMeanOfCompletedTripGraphAverages() {
