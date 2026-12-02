@@ -9,7 +9,7 @@ package com.evolute.telemetrypro.data
  * must not make large jumps look valid.
  */
 internal object OdometerDistanceValidator {
-    private const val MAX_PLAUSIBLE_SPEED_KMH = 180.0
+    const val MAX_PLAUSIBLE_SPEED_KMH = 180.0
     private const val ODOMETER_RESOLUTION_KM = 0.1
 
     fun isPlausible(deltaKm: Double, elapsedMs: Long): Boolean {
