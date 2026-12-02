@@ -15,7 +15,6 @@ object TripHistoryAnalyzer {
     const val MAX_SAMPLE_GAP_MS = 90_000L
     const val STATIONARY_END_MS = 15 * 60_000L
     const val CHARGE_RESUME_WINDOW_MS = 10 * 60_000L
-    private const val MAX_PLAUSIBLE_SPEED_KMH = 180.0
 
     data class Trip(
         val startedAtMs: Long,
