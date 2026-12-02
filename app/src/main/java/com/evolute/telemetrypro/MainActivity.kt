@@ -517,9 +517,9 @@ private fun TelemetryProApp(
                             else -> "Состояние автомобиля неизвестно"
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Собственный расчёт • км на 1% SOC"
-                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Корректировка по фактическому расходу"
-                            RangeEstimator.Source.OEM_RANGE -> "Штатная оценка автомобиля"
+                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
+                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Начальная оценка уточняется по телеметрии"
+                            RangeEstimator.Source.DEFAULT_BASELINE -> "Начальный коэффициент • 3,5 км на 1% SOC"
                             null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
@@ -637,9 +637,13 @@ private fun TelemetryProApp(
                                 .format(java.util.Date(trip.startedAtMs))
                             val end = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
-                            val tripEfficiency = trip.socPer100Km?.let {
-                                "расход SOC по скользящему окну: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
-                            } ?: "расход SOC на 100 км: недостаточно достоверных данных"
+                            val tripEfficiency = if (trip.efficiencyIntervalCount == 0) {
+                                "начальный коэффициент: 3,5 км на 1% SOC • достоверных измерений пока нет"
+                            } else {
+                                trip.socPer100Km?.let {
+                                    "расход SOC по трём последним измерениям: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
+                                } ?: "расход SOC на 100 км: недостаточно достоверных данных"
+                            }
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
@@ -734,12 +738,12 @@ private fun TelemetryProApp(
                             efficiencyLoading -> "Расчёт…"
                             report?.socPer100Km != null -> "${"%.1f".format(report.socPer100Km)} п.п. / 100 км"
                             else -> "Недостаточно данных"
-                        }, "Расход по скользящим 8 изменениям SOC; при нехватке фактических измерений используется штатный прогноз")
+                        }, "Расход по трём последним достоверным изменениям SOC; начальный коэффициент — 3,5 км на 1% SOC")
                         if (report != null) {
                             MetricCard("Пробег в расчёте", "${"%.1f".format(report.distanceKm)} км", "${report.intervalCount} валидных интервалов • исключено: ${report.excludedIntervalCount}")
-                            MetricCard("Пробег на 1% SOC", report.kmPerSocPercent?.let { "${"%.2f".format(it)} км" } ?: "Недостаточно данных", "Единая скользящая модель из 8 замеров; штатные значения постепенно заменяются фактическими")
+                            MetricCard("Пробег на 1% SOC", report.kmPerSocPercent?.let { "${"%.2f".format(it)} км" } ?: "Недостаточно данных", "Среднее трёх последних измерений; начальное значение 3,5 км постепенно заменяется фактическими")
                         }
-                        Text("Используются последние 8 изменений SOC. При нехватке фактических данных окно заполняется соотношением из штатного запаса хода; каждый новый достоверный замер заменяет одно расчётное значение. Зарядка, стоянка без пробега и недостоверные скачки исключаются; разрыв связи учитывается одним замером между последними и первыми онлайн-показаниями. SOC не является прямым счётчиком энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
+                        Text("Фиксируются изменения SOC не менее чем на 1 процентный пункт и сопоставляются с пробегом между такими событиями. Рост SOC без изменения пробега только переносит точку отсчёта; рост SOC вместе с пробегом исключает этот интервал. Сглаживание — по трём последним достоверным измерениям; до их накопления используется 3,5 км на 1% SOC. Зарядка, стоянка без пробега, откат одометра и разрывы телеметрии не формируют расход. SOC не является прямым счётчиком энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
                     }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         MetricCard("Технические датчики",
