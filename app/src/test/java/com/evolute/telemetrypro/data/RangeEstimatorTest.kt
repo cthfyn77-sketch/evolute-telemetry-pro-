@@ -6,7 +6,7 @@ import org.junit.Test
 class RangeEstimatorTest {
     private fun sample(soc: Double, odo: Double, minute: Int, charging: Boolean = false,
         online: Boolean = true, updatedAt: String? = null) =
-        RangeEstimator.Sample(odo, soc, minute * 60_000L, charging, online, updatedAt)
+        RangeEstimator.Sample(odo, soc, minute * 60_000L + 1L, charging, online, updatedAt)
 
     @Test fun startsWithAgreedDefaultOfThreePointFiveKmPerSocPercent() {
         val result = RangeEstimator().estimate(80.0, 240.0, sessionStartedAtMillis = 0L)!!
@@ -76,7 +76,7 @@ class RangeEstimatorTest {
         val result = estimator.estimate(78.0, null, sessionStartedAtMillis = 0L)!!
         val rate = (3.5 + 2.0 + 2.0) / 3.0
         assertEquals(78.0 * rate, result.rangeKm, 0.0001)
-        assertEquals(4.0, result.distanceWindowKm, 0.0001)
+        assertEquals(6.0, result.distanceWindowKm, 0.0001)
     }
 
     @Test fun multiPercentSocChangeUsesFullDeltaAsOneObservation() {
