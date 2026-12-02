@@ -103,7 +103,7 @@ class DailyMileageCalculatorTest {
 
     @Test
     fun usesCaptureTimeWhenVehicleTimestampIsUnavailable() {
-        assertEquals(0.0, DailyMileageCalculator.distanceTodayKm(listOf(
+        assertEquals(1.0, DailyMileageCalculator.distanceTodayKm(listOf(
             sample(1, 10.0, ""),
             sample(2, 11.0, "")
         ))!!, 0.001)
