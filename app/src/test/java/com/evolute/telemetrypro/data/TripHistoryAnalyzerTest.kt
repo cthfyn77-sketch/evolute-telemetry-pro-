@@ -272,7 +272,7 @@ class TripHistoryAnalyzerTest {
         assertEquals(0.4, report.dailySummaries.single().totalDistanceKm, 0.0001)
     }
 
-    @Test fun onlyCompletedTripsAreCountedAndTripAveragesUseSocDeltaAndDuration() {
+    @Test fun tripHistoryDoesNotDeriveEnergyConsumptionFromSocDelta() {
         val start = 1_000L
         val report = analyzeCompleted(listOf(
             sample(start, 100.0, 80.0),
@@ -280,11 +280,10 @@ class TripHistoryAnalyzerTest {
             sample(start + 120_000L, 102.0, 78.0)
         ))
         val trip = report.trips.single()
-        assertEquals(52.0, trip.averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
         assertTrue(trip.chartPoints.isNotEmpty())
+        assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
-        assertEquals(52.0, report.dailySummaries.single().averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
     }
 

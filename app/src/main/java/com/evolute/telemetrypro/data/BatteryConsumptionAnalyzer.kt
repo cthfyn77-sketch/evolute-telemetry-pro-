@@ -24,7 +24,9 @@ object BatteryConsumptionAnalyzer {
         val sinceChargePoints: List<Point>,
         val totalDistanceKm: Double,
         val todayDistanceKm: Double,
-        val sinceChargeDistanceKm: Double?
+        val sinceChargeDistanceKm: Double?,
+        /** Same rolling consumption series used by the Battery tab graph, across all retained history. */
+        val historyPoints: List<Point> = emptyList()
     )
 
     fun analyze(
@@ -59,6 +61,7 @@ object BatteryConsumptionAnalyzer {
         val tripWindow = SocEfficiencyWindow()
         val tripPoints = mutableListOf<Point>()
         val sinceChargePoints = mutableListOf<Point>()
+        val historyPoints = mutableListOf<Point>()
 
         fun canonicalDistanceAt(atMs: Long, sinceMs: Long? = null): Double =
             canonicalIntervals.asSequence()
@@ -67,6 +70,13 @@ object BatteryConsumptionAnalyzer {
 
         for (interval in history.intervals) {
             allWindow.add(interval.distanceKm, interval.socDropPercent)
+            val allState = allWindow.state()
+            historyPoints += Point(
+                canonicalDistanceAt(interval.capturedAtMs),
+                consumptionFrom(allState.kmPerSocPercent),
+                interval.capturedAtMs,
+                interval.gapBefore
+            )
             if (interval.capturedAtMs in dayStart..nowMs) {
                 todayWindow.add(interval.distanceKm, interval.socDropPercent)
             }
@@ -105,7 +115,8 @@ object BatteryConsumptionAnalyzer {
             sinceChargePoints = sinceChargePoints,
             totalDistanceKm = canonicalIntervals.sumOf { it.distanceKm },
             todayDistanceKm = tripReport.distanceTodayKm,
-            sinceChargeDistanceKm = tripReport.distanceSinceLastChargeKm
+            sinceChargeDistanceKm = tripReport.distanceSinceLastChargeKm,
+            historyPoints = historyPoints
         )
     }
 

@@ -77,7 +77,8 @@ internal fun BatteryTemperatureHistoryChart(points: List<BatteryHistoryAnalyzer.
 @Composable
 internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryConsumptionAnalyzer.Point>) {
     if (points.isEmpty()) { EmptyChart(title, "Недостаточно достоверных данных для графика"); return }
-    val chartPoints = points.map { ChartPoint(it.distanceKm.toFloat(),
+    val firstDistanceKm = points.first().distanceKm
+    val chartPoints = points.map { ChartPoint((it.distanceKm - firstDistanceKm).toFloat(),
         it.consumptionKwhPer100Km.toFloat(), it.capturedAtMs, it.gapBefore) }
     val upper = (ceil(chartPoints.maxOf { it.y }.coerceAtLeast(30f) / 10f) * 10f).coerceAtMost(100f)
     MetricChart(title, chartPoints, 0f, upper,

@@ -111,6 +111,8 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(6.0, report.totalDistanceKm, 0.0001)
         assertEquals(2, report.tripPoints.size)
         assertEquals(2, report.sinceChargePoints.size)
+        assertEquals(3, report.historyPoints.size)
+        assertTrue(report.historyPoints.first().capturedAtMs < report.sinceChargePoints.first().capturedAtMs)
         assertEquals(52.0 / 2.5, report.sinceChargeKwhPer100Km!!, 0.0001)
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(4.0, report.sinceChargeDistanceKm!!, 0.0001)
