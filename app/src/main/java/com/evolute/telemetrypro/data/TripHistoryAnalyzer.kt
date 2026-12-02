@@ -55,7 +55,8 @@ object TripHistoryAnalyzer {
         val sampleCount: Int,
         val distanceTodayKm: Double,
         val distanceSinceLastChargeKm: Double?,
-        val dailySummaries: List<DailySummary> = emptyList()
+        val dailySummaries: List<DailySummary> = emptyList(),
+        val odometerIntervals: List<OdometerInterval> = emptyList()
     ) {
         val totalDistanceKm: Double get() = trips.sumOf { it.distanceKm }
         val totalSocUsedPercent: Double get() = trips.sumOf { it.socUsedPercent }
@@ -275,7 +276,7 @@ object TripHistoryAnalyzer {
             }
         return Report(
             orderedTrips, excludedGaps, ignoredJumps, samples.size,
-            distanceToday, sinceLastCharge, dailySummaries
+            distanceToday, sinceLastCharge, dailySummaries, odometerIntervals
         )
     }
 
