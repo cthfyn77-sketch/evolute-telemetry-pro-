@@ -5,12 +5,12 @@ import org.junit.Test
 
 class DrivingEfficiencyAnalyzerTest {
     private fun sample(time: Long, odo: Double, soc: Double, online: Boolean = true,
-        charging: Boolean = false) = TripHistorySample(time, odo, soc, online, charging, null)
+        charging: Boolean = false) = TripHistorySample(time * 2L, odo, soc, online, charging, null)
 
     @Test fun startsWithDefaultAndGraduallyReplacesItWithThreeSocEvents() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
-            sample(1_000, 100.0, 80.0), sample(61_000, 102.0, 79.0),
-            sample(121_000, 104.0, 78.0), sample(91_000, 108.0, 76.0)
+            sample(1_000, 100.0, 80.0), sample(31_000, 102.0, 79.0),
+            sample(61_000, 104.0, 78.0), sample(91_000, 108.0, 76.0)
         ))
         assertEquals(8.0, report.distanceKm, 0.0001)
         assertEquals(4.0, report.socConsumedPercent, 0.0001)
@@ -21,8 +21,8 @@ class DrivingEfficiencyAnalyzerTest {
 
     @Test fun socRiseWithoutDistanceKeepsEarlierObservations() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
-            sample(1_000, 100.0, 80.0), sample(61_000, 102.0, 79.0),
-            sample(121_000, 102.0, 80.0), sample(91_000, 104.0, 79.0),
+            sample(1_000, 100.0, 80.0), sample(31_000, 102.0, 79.0),
+            sample(61_000, 102.0, 80.0), sample(91_000, 104.0, 79.0),
             sample(121_000, 106.0, 78.0)
         ))
         assertEquals(6.0, report.distanceKm, 0.0001)
@@ -32,8 +32,8 @@ class DrivingEfficiencyAnalyzerTest {
 
     @Test fun socRiseWithDistanceExcludesOnlyThatInterval() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
-            sample(1_000, 100.0, 80.0), sample(61_000, 102.0, 79.0),
-            sample(121_000, 104.0, 80.0), sample(91_000, 106.0, 79.0),
+            sample(1_000, 100.0, 80.0), sample(31_000, 102.0, 79.0),
+            sample(61_000, 104.0, 80.0), sample(91_000, 106.0, 79.0),
             sample(121_000, 108.0, 78.0)
         ))
         assertEquals(6.0, report.distanceKm, 0.0001)
@@ -43,7 +43,7 @@ class DrivingEfficiencyAnalyzerTest {
 
     @Test fun multiPercentSocDropIsOneFullObservation() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
-            sample(1_000, 100.0, 80.0), sample(61_000, 104.0, 78.0)
+            sample(1_000, 100.0, 80.0), sample(31_000, 104.0, 78.0)
         ))
         assertEquals(4.0, report.distanceKm, 0.0001)
         assertEquals(2.0, report.socConsumedPercent, 0.0001)
@@ -53,7 +53,7 @@ class DrivingEfficiencyAnalyzerTest {
 
     @Test fun excludesTelemetryGapAndResetsBaselineAfterReconnect() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
-            sample(1_000, 100.0, 80.0), sample(61_000, 101.0, 80.0, online = false),
+            sample(1_000, 100.0, 80.0), sample(31_000, 101.0, 80.0, online = false),
             sample(260_000, 102.0, 79.0), sample(290_000, 104.0, 78.0)
         ))
         assertEquals(2.0, report.distanceKm, 0.0001)
@@ -63,8 +63,8 @@ class DrivingEfficiencyAnalyzerTest {
 
     @Test fun excludesChargingAndUsesFreshBaselineAfterCableRemoval() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
-            sample(1_000, 100.0, 80.0), sample(61_000, 100.0, 80.0, charging = true),
-            sample(121_000, 100.0, 90.0, charging = true), sample(91_000, 100.0, 90.0),
+            sample(1_000, 100.0, 80.0), sample(31_000, 100.0, 80.0, charging = true),
+            sample(61_000, 100.0, 90.0, charging = true), sample(91_000, 100.0, 90.0),
             sample(121_000, 102.0, 89.0)
         ))
         assertEquals(2.0, report.distanceKm, 0.0001)
