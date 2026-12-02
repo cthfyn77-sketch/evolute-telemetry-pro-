@@ -253,6 +253,7 @@ private fun TelemetryProApp(
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
     var distanceSinceLastChargeKm by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
+    var tripConsumptionPeriod by rememberSaveable { mutableStateOf("День") }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
@@ -572,7 +573,7 @@ private fun TelemetryProApp(
                         val consumption = batteryConsumptionReport
                         BatteryConsumptionHistoryChart(
                             title = "Расход за поездку",
-                            points = consumption?.tripPoints.orEmpty().filter { it.capturedAtMs >= consumptionCutoff }
+                            points = consumption?.historyPoints.orEmpty().filter { it.capturedAtMs >= consumptionCutoff }
                         )
                         BatteryConsumptionHistoryChart(
                             title = "Расход с последней зарядки",
@@ -592,13 +593,19 @@ private fun TelemetryProApp(
                         )
                     }
                     "Поездки" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        val report = tripReport
                         val zone = java.time.ZoneId.of("Europe/Moscow")
                         val today = java.time.LocalDate.now(zone)
-                        val todayTrips = report?.completedTrips.orEmpty().filter {
-                            java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zone).toLocalDate() == today
+                        val report = tripReport?.let {
+                            TripConsumptionAnalyzer.analyze(
+                                it,
+                                batteryConsumptionReport?.historyPoints.orEmpty(),
+                                zone
+                            )
                         }
-                        val todayDistance = todayTrips.sumOf { it.distanceKm }
+                        val todayTrips = report?.completedTrips.orEmpty().filter {
+                            java.time.Instant.ofEpochMilli(it.trip.startedAtMs).atZone(zone).toLocalDate() == today
+                        }
+                        val todayDistance = todayTrips.sumOf { it.trip.distanceKm }
                         val todayAverageDistance = todayTrips.takeIf { it.isNotEmpty() }?.let {
                             todayDistance / it.size
                         }
@@ -606,12 +613,12 @@ private fun TelemetryProApp(
                             it.averageConsumptionKwhPer100Km
                         }.takeIf { it.isNotEmpty() }?.average()
                         val todayAverageSpeed = todayTrips.mapNotNull {
-                            it.averageSpeedKmh
+                            it.trip.averageSpeedKmh
                         }.takeIf { it.isNotEmpty() }?.average()
 
                         Text("Поездки за день", color = Cyan, fontSize = 16.sp)
-                        if (tripLoading) {
-                            Text("Обновляем историю поездок…", color = Muted, fontSize = 11.sp)
+                        if (tripLoading || batteryConsumptionLoading) {
+                            Text("Обновляем историю поездок и график батареи…", color = Muted, fontSize = 11.sp)
                         }
                         TripStatTile(
                             title = "Завершённые поездки",
@@ -622,7 +629,7 @@ private fun TelemetryProApp(
                             TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
                                 "${"%.1f".format(todayDistance)} км"
                             } ?: "—", Modifier.weight(1f))
-                            TripStatTile("Средний расход", todayAverageConsumption?.let {
+                            TripStatTile("Средний расход за день", todayAverageConsumption?.let {
                                 "${"%.1f".format(it)} кВт·ч/100 км"
                             } ?: "—", Modifier.weight(1f))
                         }
@@ -633,6 +640,32 @@ private fun TelemetryProApp(
                             TripStatTile("Средняя скорость", todayAverageSpeed?.let {
                                 "${"%.1f".format(it)} км/ч"
                             } ?: "—", Modifier.weight(1f))
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+                        Text("Средний расход за период", color = Cyan, fontSize = 16.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("День", "Неделя", "Месяц").forEach { period ->
+                                FilterChip(
+                                    selected = tripConsumptionPeriod == period,
+                                    onClick = { tripConsumptionPeriod = period },
+                                    label = { Text(period, fontSize = 10.sp) }
+                                )
+                            }
+                        }
+                        if (tripConsumptionPeriod != "День") {
+                            val now = System.currentTimeMillis()
+                            val periodMs = if (tripConsumptionPeriod == "Неделя") 7L * 86_400_000L else 30L * 86_400_000L
+                            val average = TripConsumptionAnalyzer.averageForPeriod(
+                                batteryConsumptionReport?.historyPoints.orEmpty(),
+                                now - periodMs,
+                                now
+                            )
+                            TripStatTile(
+                                title = "За ${tripConsumptionPeriod.lowercase(java.util.Locale("ru", "RU"))}",
+                                value = average?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
                         Spacer(Modifier.height(8.dp))
@@ -667,7 +700,8 @@ private fun TelemetryProApp(
 
                         Spacer(Modifier.height(8.dp))
                         Text("Графики поездок", color = Cyan, fontSize = 16.sp)
-                        report?.completedTrips?.forEachIndexed { index, trip ->
+                        report?.completedTrips?.forEachIndexed { index, tripSummary ->
+                            val trip = tripSummary.trip
                             val startTime = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.startedAtMs))
                             val endTime = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
@@ -681,11 +715,11 @@ private fun TelemetryProApp(
                                         color = Color.White, fontSize = 13.sp)
                                     Text("${"%.1f".format(trip.distanceKm)} км",
                                         color = Color.White, fontSize = 19.sp)
-                                    TripDualAxisChart(points = trip.chartPoints)
+                                    TripDualAxisChart(points = tripSummary.chartPoints)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TripStatTile(
                                             "Средний расход",
-                                            trip.averageConsumptionKwhPer100Km?.let {
+                                            tripSummary.averageConsumptionKwhPer100Km?.let {
                                                 "${"%.1f".format(it)} кВт·ч/100 км"
                                             } ?: "—",
                                             Modifier.weight(1f)

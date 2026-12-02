@@ -1,0 +1,86 @@
+package com.evolute.telemetrypro.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+
+class TripConsumptionAnalyzerTest {
+    private val zone = ZoneId.of("Europe/Moscow")
+    private fun trip(start: Long, end: Long, distance: Double) = TripHistoryAnalyzer.Trip(
+        startedAtMs = start,
+        endedAtMs = end,
+        startOdometerKm = 100.0,
+        endOdometerKm = 100.0 + distance,
+        distanceKm = distance,
+        startSocPercent = 80.0,
+        endSocPercent = 70.0,
+        chartPoints = listOf(
+            TripHistoryAnalyzer.TripChartPoint(start + 1_000L, null, 30.0),
+            TripHistoryAnalyzer.TripChartPoint(end - 1_000L, null, 40.0)
+        )
+    )
+    private fun graph(at: Long, value: Double) =
+        BatteryConsumptionAnalyzer.Point(0.0, value, at)
+
+    private fun report(vararg trips: TripHistoryAnalyzer.Trip) =
+        TripHistoryAnalyzer.Report(
+            trips = trips.toList(),
+            excludedGaps = 0,
+            ignoredOdometerJumps = 0,
+            sampleCount = 0,
+            distanceTodayKm = 0.0,
+            distanceSinceLastChargeKm = null
+        )
+
+    @Test fun tripAverageUsesOnlyBatteryGraphPointsInsideTripAndKeepsUnknownValues() {
+        val trip = trip(1_000L, 10_000L, 4.0)
+        val result = TripConsumptionAnalyzer.analyze(
+            report(trip),
+            listOf(
+                graph(500L, 99.0),
+                graph(2_000L, 20.0),
+                graph(5_000L, 30.0),
+                graph(11_000L, 99.0)
+            ),
+            zone
+        )
+        val summary = result.completedTrips.single()
+        assertEquals(25.0, summary.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(3, summary.chartPoints.size)
+        assertEquals(null, summary.chartPoints.first().consumptionKwhPer100Km)
+        assertEquals(20.0, summary.chartPoints[1].consumptionKwhPer100Km!!, 0.0001)
+        assertEquals(30.0, summary.chartPoints[2].consumptionKwhPer100Km!!, 0.0001)
+    }
+
+    @Test fun dailyAverageIsArithmeticMeanOfCompletedTripGraphAverages() {
+        val start = LocalDate.of(2026, 12, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val first = trip(start + 1_000L, start + 10_000L, 3.0)
+        val second = trip(start + 20_000L, start + 30_000L, 5.0)
+        val result = TripConsumptionAnalyzer.analyze(
+            report(first, second),
+            listOf(
+                graph(start + 2_000L, 10.0),
+                graph(start + 3_000L, 20.0),
+                graph(start + 21_000L, 30.0)
+            ),
+            zone
+        )
+        val day = result.dailySummaries.single()
+        assertEquals(2, day.tripCount)
+        assertEquals(22.5, day.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(4.0, day.averageDistanceKm, 0.0001)
+    }
+
+    @Test fun weekAndMonthPeriodAveragesUseWholeBatteryGraphWindow() {
+        val points = listOf(
+            graph(1_000L, 10.0),
+            graph(2_000L, 20.0),
+            graph(3_000L, 30.0)
+        )
+        assertEquals(25.0, TripConsumptionAnalyzer.averageForPeriod(points, 2_000L, 3_000L)!!, 0.0001)
+        assertEquals(20.0, TripConsumptionAnalyzer.averageForPeriod(points, 1_000L, 3_000L)!!, 0.0001)
+        assertNull(TripConsumptionAnalyzer.averageForPeriod(points, 4_000L, 5_000L))
+    }
+}
