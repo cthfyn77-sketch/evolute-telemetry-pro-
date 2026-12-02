@@ -618,7 +618,7 @@ private fun TelemetryProApp(
                             MetricCard(
                                 "Сводка по подтверждённым поездкам",
                                 "${"%.1f".format(report.totalDistanceKm)} км",
-                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • расход SOC по достоверным интервалам ${"%.1f".format(report.totalSocUsedPercent)} п.п. (скорость рассчитана по одометру и времени, не является показанием датчика)"
+                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • расход SOC по достоверным интервалам ${"%.1f".format(report.totalSocUsedPercent)} п.п."
                             )
                         }
                         if (report != null && report.dailySummaries.isNotEmpty()) {
@@ -647,7 +647,7 @@ private fun TelemetryProApp(
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • изменение ${if (trip.endSocPercent - trip.startSocPercent >= 0.0) "+" else ""}${"%.1f".format(trip.endSocPercent - trip.startSocPercent)} п.п. • $tripEfficiency"
+                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: не рассчитывается • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • изменение ${if (trip.endSocPercent - trip.startSocPercent >= 0.0) "+" else ""}${"%.1f".format(trip.endSocPercent - trip.startSocPercent)} п.п. • $tripEfficiency"
                             )
                             val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
                                 it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs

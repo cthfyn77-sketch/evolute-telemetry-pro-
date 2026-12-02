@@ -7,15 +7,18 @@ import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Reconstructs today's distance from consecutive odometer samples.
+ * Reconstructs today's distance from odometer increments.
  *
+ * Offline snapshots do not terminate continuity. Cable-connected intervals are
+ * excluded; the first online snapshot after cable removal becomes a fresh baseline.
  * The calendar day is taken only from EVACONNECT's carStateUpdatedAt value:
- * explicit offsets are preserved; UTC and Unix timestamps remain UTC. Phone
- * timezone is deliberately never used as a fallback.
+ * explicit offsets are preserved; UTC and Unix timestamps remain UTC.
  */
 object DailyMileageCalculator {
+    /** Retained as a diagnostic threshold; a long gap is not by itself a boundary. */
     const val MAX_SAMPLE_GAP_MS = 90_000L
     const val MAX_PLAUSIBLE_INTERVAL_KM = 5.0
+    private const val MAX_PLAUSIBLE_SPEED_KMH = 220.0
 
     data class Sample(
         val capturedAtMs: Long,
@@ -29,23 +32,55 @@ object DailyMileageCalculator {
         val samples = input.asSequence()
             .filter { it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 }
             .sortedBy { it.capturedAtMs }
+            .distinctBy { it.capturedAtMs }
             .toList()
-        val vehicleDates = samples.map { vehicleDate(it.vehicleUpdatedAt) }
-        val today = vehicleDates.lastOrNull { it != null } ?: return null
+        val dates = samples.map { vehicleDate(it.vehicleUpdatedAt) }
+        val today = dates.lastOrNull { it != null } ?: return null
 
-        return samples.indices.drop(1).sumOf { index ->
-            val previous = samples[index - 1]
-            val current = samples[index]
-            val elapsed = current.capturedAtMs - previous.capturedAtMs
-            val delta = current.odometerKm - previous.odometerKm
-            if (vehicleDates[index - 1] == today &&
-                vehicleDates[index] == today &&
-                previous.online && current.online &&
-                !previous.charging && !current.charging &&
-                elapsed in 1..MAX_SAMPLE_GAP_MS &&
-                delta > 0.0 && delta <= MAX_PLAUSIBLE_INTERVAL_KM
-            ) delta else 0.0
+        var baseline: Pair<Sample, LocalDate?>? = null
+        var chargingSinceBaseline = false
+        var total = 0.0
+
+        for (index in samples.indices) {
+            val sample = samples[index]
+            val sampleDate = dates[index]
+
+            if (sample.charging) {
+                if (sample.online) {
+                    val previous = baseline
+                    if (previous != null && !chargingSinceBaseline) {
+                        total += acceptedDelta(previous.first, sample, previous.second, sampleDate, today)
+                    }
+                    baseline = sample to sampleDate
+                }
+                chargingSinceBaseline = true
+                continue
+            }
+            if (!sample.online) continue
+
+            val previous = baseline
+            if (previous != null && !chargingSinceBaseline) {
+                total += acceptedDelta(previous.first, sample, previous.second, sampleDate, today)
+            }
+            baseline = sample to sampleDate
+            chargingSinceBaseline = false
         }
+        return total
+    }
+
+    private fun acceptedDelta(
+        previous: Sample,
+        current: Sample,
+        previousDate: LocalDate?,
+        currentDate: LocalDate?,
+        today: LocalDate
+    ): Double {
+        if (previousDate != today || currentDate != today) return 0.0
+        val elapsed = current.capturedAtMs - previous.capturedAtMs
+        val delta = current.odometerKm - previous.odometerKm
+        if (elapsed <= 0L || delta <= 0.0) return 0.0
+        val timeBasedLimit = elapsed / 3_600_000.0 * MAX_PLAUSIBLE_SPEED_KMH
+        return delta.takeIf { it <= maxOf(MAX_PLAUSIBLE_INTERVAL_KM, timeBasedLimit) } ?: 0.0
     }
 
     internal fun vehicleDate(raw: String?): LocalDate? {

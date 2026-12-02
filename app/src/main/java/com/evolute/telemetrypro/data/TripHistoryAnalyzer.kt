@@ -1,6 +1,6 @@
 package com.evolute.telemetrypro.data
 
-/** A locally captured telemetry point used for conservative trip reconstruction. */
+/** A locally captured telemetry point used for conservative odometer-only trip reconstruction. */
 data class TripHistorySample(
     val capturedAtMs: Long,
     val odometerKm: Double,
@@ -11,9 +11,12 @@ data class TripHistorySample(
 )
 
 object TripHistoryAnalyzer {
+    /** Retained for analyses that require dense, continuous telemetry (not for trip boundaries). */
     const val MAX_SAMPLE_GAP_MS = 90_000L
-    const val MAX_STATIONARY_MS = 5 * 60_000L
+    const val STATIONARY_END_MS = 15 * 60_000L
+    const val CHARGE_RESUME_WINDOW_MS = 10 * 60_000L
     private const val MAX_PLAUSIBLE_INTERVAL_KM = 5.0
+    private const val MAX_PLAUSIBLE_SPEED_KMH = 220.0
 
     data class Trip(
         val startedAtMs: Long,
@@ -35,16 +38,8 @@ object TripHistoryAnalyzer {
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
-        /** Observed timestamp span; may include short stationary pauses. */
+        /** Observed interval from the first odometer baseline to the last observed increase. */
         val observedDurationMs: Long get() = (endedAtMs - startedAtMs).coerceAtLeast(0L)
-        /**
-         * Derived average speed over the observed interval, not a vehicle speed sensor.
-         * The interval may include short stationary pauses, so this is not instantaneous speed.
-         */
-        val estimatedAverageSpeedKmh: Double?
-            get() = observedDurationMs.takeIf { it > 0L }?.let {
-                distanceKm / (it / 3_600_000.0)
-            }?.takeIf { it.isFinite() && it >= 0.0 }
     }
 
     data class DailySummary(
@@ -79,10 +74,22 @@ object TripHistoryAnalyzer {
         }
     }
 
-    fun analyze(input: List<TripHistorySample>, nowMs: Long = System.currentTimeMillis(), zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")): Report {
+    private data class OdometerInterval(
+        val fromAtMs: Long,
+        val toAtMs: Long,
+        val distanceKm: Double
+    )
+
+    fun analyze(
+        input: List<TripHistorySample>,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
+    ): Report {
         val samples = input.asSequence()
-            .filter { it.capturedAtMs > 0 && it.odometerKm.isFinite() && it.odometerKm >= 0.0 &&
-                it.socPercent.isFinite() && it.socPercent in 0.0..100.0 }
+            .filter {
+                it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 &&
+                    it.socPercent.isFinite() && it.socPercent in 0.0..100.0
+            }
             .sortedBy { it.capturedAtMs }
             .distinctBy { it.capturedAtMs }
             .toList()
@@ -92,6 +99,10 @@ object TripHistoryAnalyzer {
         var start: TripHistorySample? = null
         var lastMovement: TripHistorySample? = null
         var distance = 0.0
+        var previousOnline: TripHistorySample? = null
+        var chargingActive = false
+        var lastChargingAtMs: Long? = null
+        var chargeEndedAtMs: Long? = null
         var excludedGaps = 0
         var ignoredJumps = 0
 
@@ -104,8 +115,13 @@ object TripHistoryAnalyzer {
                 }
                 val efficiency = DrivingEfficiencyAnalyzer.analyze(tripSamples)
                 trips += Trip(
-                    first.capturedAtMs, last.capturedAtMs, first.odometerKm,
-                    last.odometerKm, distance, first.socPercent, last.socPercent,
+                    startedAtMs = first.capturedAtMs,
+                    endedAtMs = last.capturedAtMs,
+                    startOdometerKm = first.odometerKm,
+                    endOdometerKm = last.odometerKm,
+                    distanceKm = distance,
+                    startSocPercent = first.socPercent,
+                    endSocPercent = last.socPercent,
                     efficiencyDistanceKm = efficiency.distanceKm,
                     efficiencySocConsumedPercent = efficiency.socConsumedPercent,
                     efficiencyIntervalCount = efficiency.intervalCount,
@@ -118,59 +134,129 @@ object TripHistoryAnalyzer {
             distance = 0.0
         }
 
-        for (i in 1 until samples.size) {
-            val previous = samples[i - 1]
-            val current = samples[i]
-            val elapsed = current.capturedAtMs - previous.capturedAtMs
-            if (elapsed <= 0L) continue
-            if (elapsed > MAX_SAMPLE_GAP_MS || !previous.online || !current.online || previous.charging || current.charging) {
-                if (elapsed > MAX_SAMPLE_GAP_MS) excludedGaps++
-                finish()
+        fun addMovement(from: TripHistorySample, to: TripHistorySample, deltaKm: Double) {
+            if (start == null) start = from
+            distance += deltaKm
+            lastMovement = to
+        }
+
+        for (sample in samples) {
+            if (sample.charging) {
+                if (sample.online) {
+                    val previous = previousOnline
+                    if (previous != null && !chargingActive && !previous.charging) {
+                        val elapsed = sample.capturedAtMs - previous.capturedAtMs
+                        val delta = sample.odometerKm - previous.odometerKm
+                        if (delta > 0.0) {
+                            if (isPlausibleDistance(delta, elapsed)) {
+                                // This increment was observed before/at cable insertion.
+                                addMovement(previous, sample, delta)
+                            } else {
+                                ignoredJumps++
+                            }
+                        }
+                    }
+                    previousOnline = sample
+                }
+                chargingActive = true
+                lastChargingAtMs = sample.capturedAtMs
+                chargeEndedAtMs = null
                 continue
             }
 
-            val delta = current.odometerKm - previous.odometerKm
-            if (delta < 0.0) {
-                finish()
+            // Offline snapshots are continuity markers only. They never close a trip.
+            if (!sample.online) continue
+
+            val previous = previousOnline
+            if (chargingActive || previous?.charging == true) {
+                val delta = previous?.let { sample.odometerKm - it.odometerKm } ?: 0.0
+                val elapsedFromCharge = sample.capturedAtMs -
+                    (lastChargingAtMs ?: previous?.capturedAtMs ?: sample.capturedAtMs)
+
+                // Count a positive increment across the observed cable-removal boundary only
+                // when the previous online point was a charging point and the interval is short.
+                if (previous?.charging == true && delta > 0.0) {
+                    if (isPlausibleDistance(delta, sample.capturedAtMs - previous.capturedAtMs)) {
+                        if (elapsedFromCharge > CHARGE_RESUME_WINDOW_MS) finish()
+                        addMovement(previous, sample, delta)
+                        chargeEndedAtMs = null
+                    } else {
+                        ignoredJumps++
+                        chargeEndedAtMs = sample.capturedAtMs
+                    }
+                } else {
+                    chargeEndedAtMs = sample.capturedAtMs
+                }
+                chargingActive = false
+                lastChargingAtMs = null
+                previousOnline = sample
                 continue
             }
-            if (delta > MAX_PLAUSIBLE_INTERVAL_KM) {
-                ignoredJumps++
-                finish()
+
+            if (previous == null) {
+                previousOnline = sample
                 continue
             }
-            if (delta > 0.0) {
-                if (start == null) start = previous
-                distance += delta
-                lastMovement = current
-            } else {
-                val last = lastMovement
-                if (last != null && current.capturedAtMs - last.capturedAtMs > MAX_STATIONARY_MS) {
-                    finish()
+
+            val elapsed = sample.capturedAtMs - previous.capturedAtMs
+            if (elapsed > MAX_SAMPLE_GAP_MS) excludedGaps++
+
+            val delta = sample.odometerKm - previous.odometerKm
+            when {
+                delta > 0.0 -> {
+                    if (chargeEndedAtMs != null &&
+                        sample.capturedAtMs - chargeEndedAtMs!! > CHARGE_RESUME_WINDOW_MS
+                    ) {
+                        finish()
+                    }
+                    if (isPlausibleDistance(delta, elapsed)) {
+                        addMovement(previous, sample, delta)
+                        chargeEndedAtMs = null
+                    } else {
+                        ignoredJumps++
+                    }
+                }
+                delta == 0.0 -> {
+                    val chargeEnd = chargeEndedAtMs
+                    if (chargeEnd != null) {
+                        if (sample.capturedAtMs - chargeEnd >= CHARGE_RESUME_WINDOW_MS) finish()
+                    } else {
+                        val last = lastMovement
+                        if (last != null &&
+                            sample.capturedAtMs - last.capturedAtMs >= STATIONARY_END_MS
+                        ) finish()
+                    }
+                }
+                else -> {
+                    // An odometer rollback is an invalid reading, not a trip boundary.
+                    val chargeEnd = chargeEndedAtMs
+                    if (chargeEnd != null &&
+                        sample.capturedAtMs - chargeEnd >= CHARGE_RESUME_WINDOW_MS
+                    ) finish()
                 }
             }
+            previousOnline = sample
         }
         finish()
+
         val orderedTrips = trips.asReversed()
-        val dayStartMs = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
+        val dayStart = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val distanceToday = samples.zipWithNext().sumOf { (previous, current) ->
-            val elapsed = current.capturedAtMs - previous.capturedAtMs
-            val delta = current.odometerKm - previous.odometerKm
-            if (current.capturedAtMs >= dayStartMs && current.capturedAtMs <= nowMs &&
-                previous.capturedAtMs >= dayStartMs && previous.online && current.online &&
-                !previous.charging && !current.charging &&
-                elapsed in 1..MAX_SAMPLE_GAP_MS && delta > 0.0 && delta <= MAX_PLAUSIBLE_INTERVAL_KM
-            ) delta else 0.0
+        val odometerIntervals = acceptedOdometerIntervals(samples)
+        val distanceToday = odometerIntervals.sumOf { interval ->
+            if (interval.fromAtMs >= dayStart && interval.toAtMs >= dayStart &&
+                interval.toAtMs <= nowMs
+            ) interval.distanceKm else 0.0
         }
         val lastChargeAtMs = samples.lastOrNull { it.charging }?.capturedAtMs
         val sinceLastCharge = lastChargeAtMs?.let { chargeAt ->
-            orderedTrips.filter { it.startedAtMs >= chargeAt }.sumOf { it.distanceKm }
+            odometerIntervals.filter { it.fromAtMs >= chargeAt }.sumOf { it.distanceKm }
         }
-        // Attribute each complete reconstructed trip to its local start date.
-        // This avoids splitting or shifting a trip's totals across calendar days.
+
         val dailySummaries = orderedTrips
-            .groupBy { java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zoneId).toLocalDate() }
+            .groupBy {
+                java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zoneId).toLocalDate()
+            }
             .entries
             .sortedByDescending { it.key }
             .map { (date, dayTrips) ->
@@ -182,6 +268,52 @@ object TripHistoryAnalyzer {
                     totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent }
                 )
             }
-        return Report(orderedTrips, excludedGaps, ignoredJumps, samples.size, distanceToday, sinceLastCharge, dailySummaries)
+        return Report(
+            orderedTrips, excludedGaps, ignoredJumps, samples.size,
+            distanceToday, sinceLastCharge, dailySummaries
+        )
+    }
+
+    private fun acceptedOdometerIntervals(samples: List<TripHistorySample>): List<OdometerInterval> {
+        val result = ArrayList<OdometerInterval>()
+        var baseline: TripHistorySample? = null
+        var chargingSinceBaseline = false
+
+        for (sample in samples) {
+            if (sample.charging) {
+                if (sample.online) {
+                    val previous = baseline
+                    if (previous != null && !chargingSinceBaseline) {
+                        val elapsed = sample.capturedAtMs - previous.capturedAtMs
+                        val delta = sample.odometerKm - previous.odometerKm
+                        if (delta > 0.0 && isPlausibleDistance(delta, elapsed)) {
+                            result += OdometerInterval(previous.capturedAtMs, sample.capturedAtMs, delta)
+                        }
+                    }
+                    baseline = sample
+                }
+                chargingSinceBaseline = true
+                continue
+            }
+            if (!sample.online) continue
+
+            val previous = baseline
+            if (previous != null && !chargingSinceBaseline) {
+                val elapsed = sample.capturedAtMs - previous.capturedAtMs
+                val delta = sample.odometerKm - previous.odometerKm
+                if (delta > 0.0 && isPlausibleDistance(delta, elapsed)) {
+                    result += OdometerInterval(previous.capturedAtMs, sample.capturedAtMs, delta)
+                }
+            }
+            baseline = sample
+            chargingSinceBaseline = false
+        }
+        return result
+    }
+
+    private fun isPlausibleDistance(deltaKm: Double, elapsedMs: Long): Boolean {
+        if (!deltaKm.isFinite() || deltaKm <= 0.0 || elapsedMs <= 0L) return false
+        val timeBasedLimit = elapsedMs / 3_600_000.0 * MAX_PLAUSIBLE_SPEED_KMH
+        return deltaKm <= maxOf(MAX_PLAUSIBLE_INTERVAL_KM, timeBasedLimit)
     }
 }
