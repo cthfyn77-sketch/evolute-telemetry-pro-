@@ -652,16 +652,16 @@ private fun TelemetryProApp(
                             val endTime = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
                             Card(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                                 colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("Поездка ${report.completedTrips.size - index} • $startTime–$endTime",
                                         color = Color.White, fontSize = 13.sp)
                                     Text("${"%.1f".format(trip.distanceKm)} км",
                                         color = Color.White, fontSize = 19.sp)
                                     TripDualAxisChart(points = tripSummary.chartPoints)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TripStatTile(
                                             "Средний расход",
                                             tripSummary.averageConsumptionKwhPer100Km?.let {
@@ -779,20 +779,50 @@ private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) 
             drawLine(Color.White.copy(alpha = 0.35f), Offset(right, top), Offset(right, bottom), 1.dp.toPx())
             val timeSpan = (lastAt - firstAt).coerceAtLeast(1L).toFloat()
             fun drawSeries(value: (TripHistoryAnalyzer.TripChartPoint) -> Double?, max: Double, color: Color) {
-                val path = Path()
-                var connected = false
-                points.forEach { point ->
-                    val v = value(point)
-                    if (v == null || !v.isFinite()) {
-                        connected = false
+                var segment = mutableListOf<Offset>()
+
+                fun flushSegment() {
+                    if (segment.isEmpty()) return
+                    if (segment.size == 1) {
+                        drawCircle(color, radius = 1.4.dp.toPx(), center = segment.single())
                     } else {
-                        val x = left + ((point.capturedAtMs - firstAt).toFloat() / timeSpan) * width
-                        val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
-                        if (!connected) path.moveTo(x, y) else path.lineTo(x, y)
-                        connected = true
+                        val path = Path().apply {
+                            moveTo(segment.first().x, segment.first().y)
+                            for (i in 0 until segment.lastIndex) {
+                                val p0 = segment[(i - 1).coerceAtLeast(0)]
+                                val p1 = segment[i]
+                                val p2 = segment[i + 1]
+                                val p3 = segment[(i + 2).coerceAtMost(segment.lastIndex)]
+                                val c1 = Offset(
+                                    (p1.x + (p2.x - p0.x) / 6f).coerceIn(p1.x, p2.x),
+                                    (p1.y + (p2.y - p0.y) / 6f).coerceIn(top, bottom)
+                                )
+                                val c2 = Offset(
+                                    (p2.x - (p3.x - p1.x) / 6f).coerceIn(p1.x, p2.x),
+                                    (p2.y - (p3.y - p1.y) / 6f).coerceIn(top, bottom)
+                                )
+                                cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+                            }
+                        }
+                        drawPath(path, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                    }
+                    segment = mutableListOf()
+                }
+
+                points.forEach { point ->
+                    // A null/null point is an explicit gap; a null in the other series is not.
+                    if (point.consumptionKwhPer100Km == null && point.speedKmh == null) {
+                        flushSegment()
+                    } else {
+                        val v = value(point)
+                        if (v != null && v.isFinite()) {
+                            val x = left + ((point.capturedAtMs - firstAt).toFloat() / timeSpan) * width
+                            val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
+                            segment += Offset(x, y)
+                        }
                     }
                 }
-                drawPath(path, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                flushSegment()
             }
             drawSeries({ it.consumptionKwhPer100Km }, consumptionMax, Color(0xFF22C55E))
             drawSeries({ it.speedKmh }, speedMax, Color(0xFF3B82F6))
