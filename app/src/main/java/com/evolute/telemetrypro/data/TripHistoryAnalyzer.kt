@@ -11,6 +11,8 @@ data class TripHistorySample(
 )
 
 object TripHistoryAnalyzer {
+    const val BATTERY_CAPACITY_KWH = 52.0
+
     /** Retained for analyses that require dense, continuous telemetry (not for trip boundaries). */
     const val MAX_SAMPLE_GAP_MS = 90_000L
     const val STATIONARY_END_MS = 15 * 60_000L
@@ -30,9 +32,25 @@ object TripHistoryAnalyzer {
         val efficiencySocConsumedPercent: Double = 0.0,
         val efficiencyIntervalCount: Int = 0,
         val efficiencyExcludedIntervalCount: Int = 0,
-        val efficiencyKmPerSocPercent: Double? = null
+        val efficiencyKmPerSocPercent: Double? = null,
+        val chartPoints: List<TripChartPoint> = emptyList()
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
+        /** Per-trip consumption derived from the trip's measured SOC delta and odometer distance. */
+        val averageConsumptionKwhPer100Km: Double?
+            get() {
+                val start = startSocPercent ?: return null
+                val end = endSocPercent ?: return null
+                val drop = start - end
+                return if (distanceKm > 0.0 && drop > 0.0) {
+                    drop * BATTERY_CAPACITY_KWH / distanceKm
+                } else null
+            }
+        /** Average trip speed uses the measured trip path and observed trip duration. */
+        val averageSpeedKmh: Double?
+            get() = if (distanceKm > 0.0 && observedDurationMs > 0L) {
+                distanceKm * 3_600_000.0 / observedDurationMs
+            } else null
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
@@ -45,7 +63,19 @@ object TripHistoryAnalyzer {
         val tripCount: Int,
         val totalDistanceKm: Double,
         val totalObservedDurationMs: Long,
-        val totalSocUsedPercent: Double
+        val totalSocUsedPercent: Double,
+        val averageConsumptionKwhPer100Km: Double?,
+        val averageSpeedKmh: Double?
+    ) {
+        val averageDistanceKm: Double
+            get() = if (tripCount > 0) totalDistanceKm / tripCount else 0.0
+    }
+
+    /** Factual interval values for the combined per-trip consumption/speed chart. */
+    data class TripChartPoint(
+        val capturedAtMs: Long,
+        val consumptionKwhPer100Km: Double?,
+        val speedKmh: Double?
     )
 
     data class Report(
@@ -127,7 +157,8 @@ object TripHistoryAnalyzer {
                     efficiencySocConsumedPercent = efficiency.socConsumedPercent,
                     efficiencyIntervalCount = efficiency.intervalCount,
                     efficiencyExcludedIntervalCount = efficiency.excludedIntervalCount,
-                    efficiencyKmPerSocPercent = efficiency.kmPerSocPercent
+                    efficiencyKmPerSocPercent = efficiency.kmPerSocPercent,
+                    chartPoints = buildChartPoints(tripSamples)
                 )
             }
             start = null
@@ -243,7 +274,7 @@ object TripHistoryAnalyzer {
             }
             previousOnline = sample
         }
-        finish()
+        // Do not flush the currently open trip: daily totals count completed trips only.
 
         val orderedTrips = trips.asReversed()
         val dayStart = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
@@ -271,7 +302,13 @@ object TripHistoryAnalyzer {
                     tripCount = dayTrips.size,
                     totalDistanceKm = dayTrips.sumOf { it.distanceKm },
                     totalObservedDurationMs = dayTrips.sumOf { it.observedDurationMs },
-                    totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent }
+                    totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent },
+                    averageConsumptionKwhPer100Km = dayTrips.mapNotNull {
+                        it.averageConsumptionKwhPer100Km
+                    }.takeIf { it.isNotEmpty() }?.average(),
+                    averageSpeedKmh = dayTrips.mapNotNull {
+                        it.averageSpeedKmh
+                    }.takeIf { it.isNotEmpty() }?.average()
                 )
             }
         return Report(
@@ -279,6 +316,31 @@ object TripHistoryAnalyzer {
             distanceToday, sinceLastCharge, dailySummaries, odometerIntervals
         )
     }
+
+    private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> =
+        samples.zipWithNext().mapNotNull { (from, to) ->
+            val elapsedMs = to.capturedAtMs - from.capturedAtMs
+            val distanceKm = to.odometerKm - from.odometerKm
+            val validRoadInterval = from.online && to.online &&
+                !from.charging && !to.charging &&
+                elapsedMs in 1..MAX_SAMPLE_GAP_MS &&
+                distanceKm > 0.0 && isPlausibleDistance(distanceKm, elapsedMs)
+            if (!validRoadInterval) return@mapNotNull null
+
+            val speedKmh = distanceKm * 3_600_000.0 / elapsedMs
+            val socDrop = from.socPercent - to.socPercent
+            val consumption = if (
+                from.socPercent.isFinite() && to.socPercent.isFinite() &&
+                from.socPercent in 0.0..100.0 && to.socPercent in 0.0..100.0 &&
+                socDrop > 0.0
+            ) socDrop * BATTERY_CAPACITY_KWH / distanceKm else null
+
+            TripChartPoint(
+                capturedAtMs = to.capturedAtMs,
+                consumptionKwhPer100Km = consumption,
+                speedKmh = speedKmh
+            )
+        }
 
     private fun acceptedOdometerIntervals(samples: List<TripHistorySample>): List<OdometerInterval> {
         val result = ArrayList<OdometerInterval>()
