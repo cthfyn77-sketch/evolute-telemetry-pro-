@@ -165,7 +165,7 @@ class TripHistoryAnalyzerTest {
         )).trips.single()
         assertEquals(4.0, trip.efficiencyDistanceKm, 0.0001)
         assertEquals(3.0, trip.efficiencySocConsumedPercent, 0.0001)
-        assertEquals(3, trip.socUsedPercent, 0.0001)
+        assertEquals(3.0, trip.socUsedPercent, 0.0001)
         assertEquals(46.1538, trip.socPer100Km!!, 0.001)
         assertEquals(2, trip.efficiencyIntervalCount)
     }
