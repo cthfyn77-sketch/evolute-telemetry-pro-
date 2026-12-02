@@ -86,6 +86,21 @@ class TripHistoryAnalyzerTest {
         assertEquals(0.6, report.trips.single().distanceKm, 0.0001)
     }
 
+    @Test fun chargingDoesNotExtendTripAfter15MinutePreChargeStop() {
+        val chargeStartedAt = 931_000L
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 1.0),
+            sample(31_000, 1.2),
+            sample(chargeStartedAt, 1.2, charging = true),
+            sample(chargeStartedAt + 30_000L, 1.2),
+            sample(chargeStartedAt + 60_000L, 1.4),
+            sample(chargeStartedAt + 90_000L, 1.6)
+        ))
+        assertEquals(2, report.trips.size)
+        assertEquals(0.4, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
+    }
+
     @Test fun noMovementFor10MinutesAfterChargeEndsClosesTrip() {
         val chargeEndedAt = 91_000L
         val report = TripHistoryAnalyzer.analyze(listOf(

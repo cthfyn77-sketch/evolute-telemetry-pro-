@@ -154,6 +154,11 @@ object TripHistoryAnalyzer {
                             } else {
                                 ignoredJumps++
                             }
+                        } else if (delta == 0.0) {
+                            val last = lastMovement
+                            if (last != null &&
+                                sample.capturedAtMs - last.capturedAtMs >= STATIONARY_END_MS
+                            ) finish()
                         }
                     }
                     previousOnline = sample
