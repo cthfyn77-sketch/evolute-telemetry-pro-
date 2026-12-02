@@ -322,7 +322,7 @@ class TripHistoryAnalyzerTest {
             sample(360_000L, 12.0)
         )).trips.single()
 
-        assertTrue(trip.chartPoints.any { it.speedKmh == null })
+        assertTrue(trip.chartPoints.any { it.breakBeforeSpeed })
         assertEquals(listOf(60.0), trip.chartPoints.mapNotNull { it.speedKmh })
     }
 
