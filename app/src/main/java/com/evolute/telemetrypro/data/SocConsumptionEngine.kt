@@ -71,7 +71,7 @@ internal object SocConsumptionEngine {
                 val pollDistance = sample.odometerKm - previousPoll.odometerKm
                 if (elapsed > maxSampleGapMs ||
                     pollDistance < -EPSILON ||
-                    (elapsed > 0L && elapsed <= maxSampleGapMs && pollDistance > maxNormalPollDistanceKm) ||
+                    (pollDistance > EPSILON && !OdometerDistanceValidator.isPlausible(pollDistance, elapsed)) ||
                     pollDistance > maxIntervalDistanceKm
                 ) {
                     invalidSinceBaseline = true
@@ -127,8 +127,10 @@ internal object SocConsumptionEngine {
             val deltaSoc = sample.socPercent - previousEvent.socPercent
             if (abs(deltaSoc) >= MIN_SOC_CHANGE_PERCENT) {
                 val distance = sample.odometerKm - previousEvent.odometerKm
+                val elapsedFromEvent = sample.capturedAtMs - previousEvent.capturedAtMs
                 when {
-                    distance < -EPSILON || distance > maxIntervalDistanceKm -> {
+                    distance < -EPSILON || distance > maxIntervalDistanceKm ||
+                        (distance > EPSILON && !OdometerDistanceValidator.isPlausible(distance, elapsedFromEvent)) -> {
                         excluded++
                         pendingGap = true
                     }

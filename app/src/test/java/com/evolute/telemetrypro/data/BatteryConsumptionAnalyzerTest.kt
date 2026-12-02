@@ -12,7 +12,7 @@ class BatteryConsumptionAnalyzerTest {
 
     private fun sample(minute: Long, odo: Double, soc: Double, online: Boolean = true,
         charging: Boolean = false) =
-        TripHistorySample(dayStart + minute * 60_000L, odo, soc, online, charging, null)
+        TripHistorySample(dayStart + minute * 120_000L, odo, soc, online, charging, null)
 
     @Test fun usesThreeObservationSmoothingAnd52KwhCapacity() {
         val report = BatteryConsumptionAnalyzer.analyze(
@@ -60,7 +60,7 @@ class BatteryConsumptionAnalyzerTest {
         )
         val expected = 52.0 / 2.0
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
-        assertEquals(6.0, report.totalDistanceKm, 0.0001)
+        assertEquals(8.0, report.totalDistanceKm, 0.0001)
         assertEquals(3, report.tripPoints.size)
         assertTrue(!report.tripPoints.first().gapBefore)
         assertTrue(report.tripPoints[1].gapBefore)
@@ -90,12 +90,14 @@ class BatteryConsumptionAnalyzerTest {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(sample(1, 100.0, 80.0), sample(2, 101.0, 80.0, online = false),
                 sample(10, 102.0, 79.0), sample(11, 104.0, 78.0)),
-            nowMs = dayStart + 20 * 60_000L, zoneId = zone
+            nowMs = dayStart + 30 * 60_000L, zoneId = zone
         )
         val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
-        assertEquals(2.0, report.totalDistanceKm, 0.0001)
+        assertEquals(4.0, report.totalDistanceKm, 0.0001)
+        assertEquals(4.0, report.todayDistanceKm, 0.0001)
         assertEquals(1, report.tripPoints.size)
+        assertEquals(4.0, report.tripPoints.single().distanceKm, 0.0001)
         assertTrue(report.tripPoints.single().gapBefore)
     }
 

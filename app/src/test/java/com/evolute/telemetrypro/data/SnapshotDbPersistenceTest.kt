@@ -110,7 +110,12 @@ class SnapshotDbPersistenceTest {
                 .getDouble("12VBatteryVoltage"), 0.001)
 
             val estimator = RangeEstimator()
-            reopened.recentSamples().forEach(estimator::add)
+            // The database test inserts snapshots milliseconds apart. Replay
+            // their persisted values on a realistic synthetic one-minute cadence
+            // so the shared 180 km/h odometer validator is tested, not wall-clock jitter.
+            reopened.recentSamples().forEachIndexed { index, sample ->
+                estimator.add(sample.copy(capturedAtMillis = index * 60_000L + 1L))
+            }
             val estimate = estimator.estimate(92.0, latest.stockRange)
             assertNotNull(estimate)
             assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, estimate!!.source)

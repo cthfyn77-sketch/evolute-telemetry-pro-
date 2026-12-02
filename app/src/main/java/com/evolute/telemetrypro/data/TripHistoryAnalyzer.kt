@@ -15,8 +15,6 @@ object TripHistoryAnalyzer {
     const val MAX_SAMPLE_GAP_MS = 90_000L
     const val STATIONARY_END_MS = 15 * 60_000L
     const val CHARGE_RESUME_WINDOW_MS = 10 * 60_000L
-    private const val MAX_PLAUSIBLE_INTERVAL_KM = 5.0
-    private const val MAX_PLAUSIBLE_SPEED_KMH = 220.0
 
     data class Trip(
         val startedAtMs: Long,
@@ -57,7 +55,8 @@ object TripHistoryAnalyzer {
         val sampleCount: Int,
         val distanceTodayKm: Double,
         val distanceSinceLastChargeKm: Double?,
-        val dailySummaries: List<DailySummary> = emptyList()
+        val dailySummaries: List<DailySummary> = emptyList(),
+        val odometerIntervals: List<OdometerInterval> = emptyList()
     ) {
         val totalDistanceKm: Double get() = trips.sumOf { it.distanceKm }
         val totalSocUsedPercent: Double get() = trips.sumOf { it.socUsedPercent }
@@ -74,7 +73,7 @@ object TripHistoryAnalyzer {
         }
     }
 
-    private data class OdometerInterval(
+    data class OdometerInterval(
         val fromAtMs: Long,
         val toAtMs: Long,
         val distanceKm: Double
@@ -211,12 +210,12 @@ object TripHistoryAnalyzer {
             val delta = sample.odometerKm - previous.odometerKm
             when {
                 delta > 0.0 -> {
-                    if (chargeEndedAtMs != null &&
-                        sample.capturedAtMs - chargeEndedAtMs!! > CHARGE_RESUME_WINDOW_MS
-                    ) {
-                        finish()
-                    }
                     if (isPlausibleDistance(delta, elapsed)) {
+                        if (chargeEndedAtMs != null &&
+                            sample.capturedAtMs - chargeEndedAtMs!! > CHARGE_RESUME_WINDOW_MS
+                        ) {
+                            finish()
+                        }
                         addMovement(previous, sample, delta)
                         chargeEndedAtMs = null
                     } else {
@@ -277,7 +276,7 @@ object TripHistoryAnalyzer {
             }
         return Report(
             orderedTrips, excludedGaps, ignoredJumps, samples.size,
-            distanceToday, sinceLastCharge, dailySummaries
+            distanceToday, sinceLastCharge, dailySummaries, odometerIntervals
         )
     }
 
@@ -318,9 +317,6 @@ object TripHistoryAnalyzer {
         return result
     }
 
-    private fun isPlausibleDistance(deltaKm: Double, elapsedMs: Long): Boolean {
-        if (!deltaKm.isFinite() || deltaKm <= 0.0 || elapsedMs <= 0L) return false
-        val timeBasedLimit = elapsedMs / 3_600_000.0 * MAX_PLAUSIBLE_SPEED_KMH
-        return deltaKm <= maxOf(MAX_PLAUSIBLE_INTERVAL_KM, timeBasedLimit)
-    }
+    private fun isPlausibleDistance(deltaKm: Double, elapsedMs: Long): Boolean =
+        OdometerDistanceValidator.isPlausible(deltaKm, elapsedMs)
 }

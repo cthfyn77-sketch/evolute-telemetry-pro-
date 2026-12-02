@@ -5,7 +5,7 @@ import org.junit.Test
 
 class DrivingEfficiencyAnalyzerTest {
     private fun sample(time: Long, odo: Double, soc: Double, online: Boolean = true,
-        charging: Boolean = false) = TripHistorySample(time, odo, soc, online, charging, null)
+        charging: Boolean = false) = TripHistorySample(time * 3L, odo, soc, online, charging, null)
 
     @Test fun startsWithDefaultAndGraduallyReplacesItWithThreeSocEvents() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
