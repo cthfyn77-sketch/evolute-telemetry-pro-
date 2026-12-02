@@ -41,8 +41,15 @@ object TripConsumptionAnalyzer {
             val tripGraphPoints = validGraphPoints.filter {
                 it.capturedAtMs in trip.startedAtMs..trip.endedAtMs
             }
-            val consumptionByTime = tripGraphPoints.associate {
-                it.capturedAtMs to it.consumptionKwhPer100Km
+            val consumptionByTime = linkedMapOf<Long, Double?>()
+            var previousConsumptionAtMs: Long? = null
+            tripGraphPoints.sortedBy { it.capturedAtMs }.forEach { point ->
+                val previousAt = previousConsumptionAtMs
+                if (point.gapBefore && previousAt != null && point.capturedAtMs > previousAt) {
+                    consumptionByTime[previousAt + (point.capturedAtMs - previousAt) / 2L] = null
+                }
+                consumptionByTime[point.capturedAtMs] = point.consumptionKwhPer100Km
+                previousConsumptionAtMs = point.capturedAtMs
             }
             val speedByTime = trip.chartPoints.associate {
                 it.capturedAtMs to it.speedKmh

@@ -31,8 +31,9 @@ class TripHistoryAnalyzerTest {
         odo: Double,
         soc: Double = 90.0,
         online: Boolean = true,
-        charging: Boolean = false
-    ) = TripHistorySample(t, odo, soc, online, charging)
+        charging: Boolean = false,
+        speed: Double? = null
+    ) = TripHistorySample(t, odo, soc, online, charging, speedKmh = speed)
 
     @Test fun buildsTripFromObservedOdometerIncrements() {
         val report = analyzeCompleted(listOf(
@@ -275,16 +276,27 @@ class TripHistoryAnalyzerTest {
     @Test fun tripHistoryDoesNotDeriveEnergyConsumptionFromSocDelta() {
         val start = 1_000L
         val report = analyzeCompleted(listOf(
-            sample(start, 100.0, 80.0),
-            sample(start + 60_000L, 101.0, 79.0),
-            sample(start + 120_000L, 102.0, 78.0)
+            sample(start, 100.0, 80.0, speed = 40.0),
+            sample(start + 60_000L, 101.0, 79.0, speed = 50.0),
+            sample(start + 120_000L, 102.0, 78.0, speed = 45.0)
         ))
         val trip = report.trips.single()
-        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
+        assertEquals(45.0, trip.averageSpeedKmh!!, 0.0001)
         assertTrue(trip.chartPoints.isNotEmpty())
         assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
-        assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+        assertEquals(45.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+    }
+
+    @Test fun speedChartUsesOnlyMeasuredValuesAndLeavesLargeTelemetryGapsOpen() {
+        val trip = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000L, 10.0, speed = 40.0),
+            sample(31_000L, 10.2, speed = 50.0),
+            sample(300_000L, 10.4, speed = 60.0)
+        )).trips.single()
+        assertEquals(listOf(40.0, 50.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertTrue(trip.chartPoints.any { it.speedKmh == null })
+        assertEquals(50.0, trip.averageSpeedKmh!!, 0.0001)
     }
 
     @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {

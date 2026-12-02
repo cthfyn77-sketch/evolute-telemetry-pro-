@@ -7,7 +7,8 @@ data class TripHistorySample(
     val socPercent: Double,
     val online: Boolean,
     val charging: Boolean = false,
-    val stockRangeKm: Double? = null
+    val stockRangeKm: Double? = null,
+    val speedKmh: Double? = null
 )
 
 object TripHistoryAnalyzer {
@@ -35,11 +36,10 @@ object TripHistoryAnalyzer {
         val completed: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
-        /** Average trip speed uses the measured trip path and observed trip duration. */
+        /** Average trip speed is based only on measured vehicle speed samples. */
         val averageSpeedKmh: Double?
-            get() = if (distanceKm > 0.0 && observedDurationMs > 0L) {
-                distanceKm * 3_600_000.0 / observedDurationMs
-            } else null
+            get() = chartPoints.mapNotNull { it.speedKmh?.takeIf { value -> value.isFinite() && value in 0.0..250.0 } }
+                .takeIf { it.isNotEmpty() }?.average()
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
@@ -306,23 +306,27 @@ object TripHistoryAnalyzer {
         )
     }
 
-    private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> =
-        samples.zipWithNext().mapNotNull { (from, to) ->
-            val elapsedMs = to.capturedAtMs - from.capturedAtMs
-            val distanceKm = to.odometerKm - from.odometerKm
-            val validRoadInterval = from.online && to.online &&
-                !from.charging && !to.charging &&
-                elapsedMs in 1..MAX_SAMPLE_GAP_MS &&
-                distanceKm > 0.0 && isPlausibleDistance(distanceKm, elapsedMs)
-            if (!validRoadInterval) return@mapNotNull null
-
-            val speedKmh = distanceKm * 3_600_000.0 / elapsedMs
-            TripChartPoint(
-                capturedAtMs = to.capturedAtMs,
-                consumptionKwhPer100Km = null,
-                speedKmh = speedKmh
-            )
+    private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
+        val result = mutableListOf<TripChartPoint>()
+        var previousSpeedAtMs: Long? = null
+        for (sample in samples) {
+            val speed = sample.speedKmh?.takeIf { it.isFinite() && it in 0.0..250.0 }
+            if (!sample.online || sample.charging || speed == null) {
+                if (previousSpeedAtMs != null) {
+                    result += TripChartPoint(sample.capturedAtMs, null, null)
+                }
+                previousSpeedAtMs = null
+                continue
+            }
+            val previousAt = previousSpeedAtMs
+            if (previousAt != null && sample.capturedAtMs - previousAt > MAX_SAMPLE_GAP_MS) {
+                result += TripChartPoint(previousAt + (sample.capturedAtMs - previousAt) / 2L, null, null)
+            }
+            result += TripChartPoint(sample.capturedAtMs, null, speed)
+            previousSpeedAtMs = sample.capturedAtMs
         }
+        return result
+    }
 
     private fun acceptedOdometerIntervals(samples: List<TripHistorySample>): List<OdometerInterval> {
         val result = ArrayList<OdometerInterval>()

@@ -254,7 +254,6 @@ private fun TelemetryProApp(
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
     var distanceSinceLastChargeKm by remember { mutableStateOf<Double?>(null) }
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
-    var tripConsumptionPeriod by rememberSaveable { mutableStateOf("День") }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
@@ -622,17 +621,18 @@ private fun TelemetryProApp(
                             Text("Обновляем историю поездок и график батареи…", color = Muted, fontSize = 11.sp)
                         }
                         TripStatTile(
-                            title = "Завершённые поездки",
+                            title = "Количество поездок",
                             value = todayTrips.size.toString(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            largeTitle = true
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
                                 "${"%.1f".format(todayDistance)} км"
                             } ?: "—", Modifier.weight(1f))
-                            TripStatTile("Средний расход за день", todayAverageConsumption?.let {
+                            TripStatTile("Средний расход", todayAverageConsumption?.let {
                                 "${"%.1f".format(it)} кВт·ч/100 км"
-                            } ?: "—", Modifier.weight(1f))
+                            } ?: "—", Modifier.weight(1f), valueColor = todayAverageConsumption?.let { consumptionColor(it.toFloat()) } ?: Color.White)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Средний пробег", todayAverageDistance?.let {
@@ -641,62 +641,6 @@ private fun TelemetryProApp(
                             TripStatTile("Средняя скорость", todayAverageSpeed?.let {
                                 "${"%.1f".format(it)} км/ч"
                             } ?: "—", Modifier.weight(1f))
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text("Средний расход за период", color = Cyan, fontSize = 16.sp)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            listOf("День", "Неделя", "Месяц").forEach { period ->
-                                FilterChip(
-                                    selected = tripConsumptionPeriod == period,
-                                    onClick = { tripConsumptionPeriod = period },
-                                    label = { Text(period, fontSize = 10.sp) }
-                                )
-                            }
-                        }
-                        if (tripConsumptionPeriod != "День") {
-                            val now = System.currentTimeMillis()
-                            val periodMs = if (tripConsumptionPeriod == "Неделя") 7L * 86_400_000L else 30L * 86_400_000L
-                            val average = TripConsumptionAnalyzer.averageForPeriod(
-                                batteryConsumptionReport?.historyPoints.orEmpty(),
-                                now - periodMs,
-                                now
-                            )
-                            TripStatTile(
-                                title = "За ${tripConsumptionPeriod.lowercase(java.util.Locale("ru", "RU"))}",
-                                value = average?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text("Сводка по дням", color = Cyan, fontSize = 16.sp)
-                        if (report == null || report.dailySummaries.isEmpty()) {
-                            Text("Завершённых поездок пока нет", color = Muted, fontSize = 12.sp)
-                        } else {
-                            report.dailySummaries.take(14).forEach { day ->
-                                val dayLabel = day.date.format(
-                                    java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale.getDefault())
-                                )
-                                Card(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = Panel)
-                                ) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Text(dayLabel, color = Cyan, fontSize = 13.sp)
-                                        Text("${day.tripCount} поездок • ${"%.1f".format(day.totalDistanceKm)} км",
-                                            color = Color.White, fontSize = 15.sp)
-                                        Text(
-                                            "Средний расход: ${day.averageConsumptionKwhPer100Km?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—"}",
-                                            color = Muted, fontSize = 11.sp
-                                        )
-                                        Text(
-                                            "Средний пробег: ${"%.1f".format(day.averageDistanceKm)} км • Средняя скорость: ${day.averageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "—"}",
-                                            color = Muted, fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                            }
                         }
 
                         Spacer(Modifier.height(8.dp))
@@ -723,7 +667,8 @@ private fun TelemetryProApp(
                                             tripSummary.averageConsumptionKwhPer100Km?.let {
                                                 "${"%.1f".format(it)} кВт·ч/100 км"
                                             } ?: "—",
-                                            Modifier.weight(1f)
+                                            Modifier.weight(1f),
+                                            valueColor = tripSummary.averageConsumptionKwhPer100Km?.let { consumptionColor(it.toFloat()) } ?: Color.White
                                         )
                                         TripStatTile(
                                             "Средняя скорость",
@@ -788,17 +733,12 @@ private fun TelemetryProApp(
 
 
 @Composable
-private fun TripStatTile(title: String, value: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Panel)
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(title, color = Muted, fontSize = 11.sp)
-            Text(value, color = Color.White, fontSize = 16.sp)
+private fun TripStatTile(title: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color.White, largeTitle: Boolean = false) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
+            Text(title, color = Color(0xFF22C55E), fontSize = if (largeTitle) 14.sp else 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(value, color = valueColor, fontSize = 17.sp)
         }
     }
 }
