@@ -183,7 +183,16 @@ object TripHistoryAnalyzer {
                 // when the previous online point was a charging point and the interval is short.
                 if (previous?.charging == true && delta > 0.0) {
                     if (isPlausibleDistance(delta, sample.capturedAtMs - previous.capturedAtMs)) {
-                        if (elapsedFromCharge > CHARGE_RESUME_WINDOW_MS) finish()
+                        val last = lastMovement
+                        if (last != null &&
+                            sample.capturedAtMs - last.capturedAtMs >= STATIONARY_END_MS
+                        ) {
+                            // A confirmed 15-minute stop before the connection gap closes
+                            // the previous trip; the full odometer delta starts a new trip.
+                            finish()
+                        } else if (elapsedFromCharge > CHARGE_RESUME_WINDOW_MS) {
+                            finish()
+                        }
                         addMovement(previous, sample, delta)
                         chargeEndedAtMs = null
                     } else {
