@@ -20,13 +20,16 @@ class TripHistoryAnalyzerTest {
     }
 
     @Test fun calculatesTripEfficiencyFromTheRollingWindowAndDoesNotUseRegenAsConsumption() {
-        val trip = TripHistoryAnalyzer.analyze(listOf(
+        val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1_000, 100.0, 80.0),
             sample(31_000, 102.0, 79.0),
             sample(61_000, 104.0, 80.0),
             sample(91_000, 106.0, 78.0)
-        )).trips.single()
+        ))
+        val trip = report.trips.single()
 
+        assertEquals(3.0, report.totalSocUsedPercent, 0.0001)
+        assertEquals(3.0, report.dailySummaries.single().totalSocUsedPercent, 0.0001)
         assertEquals(6.0, trip.distanceKm, 0.0001)
         assertEquals(4.0, trip.efficiencyDistanceKm, 0.0001)
         assertEquals(3.0, trip.efficiencySocConsumedPercent, 0.0001)
