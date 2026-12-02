@@ -18,7 +18,7 @@ object DailyMileageCalculator {
     /** Retained as a diagnostic threshold; a long gap is not by itself a boundary. */
     const val MAX_SAMPLE_GAP_MS = 90_000L
     /** Maximum average speed used to reject impossible odometer jumps. */
-    const val MAX_PLAUSIBLE_SPEED_KMH = 180.0
+    const val MAX_PLAUSIBLE_SPEED_KMH = OdometerDistanceValidator.MAX_PLAUSIBLE_SPEED_KMH
 
     data class Sample(
         val capturedAtMs: Long,
