@@ -1,6 +1,7 @@
 package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -179,7 +180,7 @@ class TripHistoryAnalyzerTest {
             listOf(sample(1_000, 1.0), sample(31_000, 1.2)),
             nowMs = 100_000
         )
-        assertEquals(null, report.distanceSinceLastChargeKm)
+        assertNull(report.distanceSinceLastChargeKm)
     }
 
     @Test fun distanceTodayUsesOdometerAcrossConnectionGap() {
