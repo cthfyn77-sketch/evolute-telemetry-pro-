@@ -12,7 +12,7 @@ class BatteryConsumptionAnalyzerTest {
 
     private fun sample(minute: Long, odo: Double, soc: Double, online: Boolean = true,
         charging: Boolean = false) =
-        TripHistorySample(dayStart + minute * 60_000L, odo, soc, online, charging, null)
+        TripHistorySample(dayStart + minute * 120_000L, odo, soc, online, charging, null)
 
     @Test fun usesThreeObservationSmoothingAnd52KwhCapacity() {
         val report = BatteryConsumptionAnalyzer.analyze(
