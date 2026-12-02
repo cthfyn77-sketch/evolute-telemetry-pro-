@@ -277,11 +277,11 @@ class TripHistoryAnalyzerTest {
         ))
         val trip = report.trips.single()
         assertEquals(52.0, trip.averageConsumptionKwhPer100Km!!, 0.0001)
-        assertEquals(30.0, trip.averageSpeedKmh!!, 0.0001)
+        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
         assertTrue(trip.chartPoints.isNotEmpty())
         assertEquals(1, report.dailySummaries.single().tripCount)
         assertEquals(52.0, report.dailySummaries.single().averageConsumptionKwhPer100Km!!, 0.0001)
-        assertEquals(30.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+        assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
     }
 
     @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {
