@@ -12,7 +12,7 @@ class DailyMileageCalculatorTest {
         online: Boolean = true,
         charging: Boolean = false
     ) = DailyMileageCalculator.Sample(
-        capturedAtMs = (minute + 1L) * 60_000L,
+        capturedAtMs = timestamp.toLongOrNull()?.let { if (kotlin.math.abs(it) >= 100_000_000_000L) it else it * 1_000L }\n            ?: runCatching { java.time.OffsetDateTime.parse(timestamp).toInstant().toEpochMilli() }.getOrNull()\n            ?: runCatching { java.time.Instant.parse(timestamp).toEpochMilli() }.getOrNull()\n            ?: (minute + 1L) * 60_000L,
         vehicleUpdatedAt = timestamp,
         odometerKm = odometer,
         online = online,
