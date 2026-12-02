@@ -6,7 +6,7 @@ import org.junit.Test
 class RangeEstimatorTest {
     private fun sample(soc: Double, odo: Double, minute: Int, charging: Boolean = false,
         online: Boolean = true, updatedAt: String? = null) =
-        RangeEstimator.Sample(odo, soc, minute * 60_000L + 1L, charging, online, updatedAt)
+        RangeEstimator.Sample(odo, soc, minute * 120_000L + 1L, charging, online, updatedAt)
 
     @Test fun startsWithAgreedDefaultOfThreePointFiveKmPerSocPercent() {
         val result = RangeEstimator().estimate(80.0, 240.0, sessionStartedAtMillis = 0L)!!
