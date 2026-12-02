@@ -36,9 +36,9 @@ class DrivingEfficiencyAnalyzerTest {
             sample(61_000, 104.0, 80.0), sample(91_000, 106.0, 79.0),
             sample(121_000, 108.0, 78.0)
         ))
-        assertEquals(4.0, report.distanceKm, 0.0001)
-        assertEquals(2, report.intervalCount)
-        assertEquals(2.5, report.kmPerSocPercent!!, 0.0001)
+        assertEquals(6.0, report.distanceKm, 0.0001)
+        assertEquals(3, report.intervalCount)
+        assertEquals(2.0, report.kmPerSocPercent!!, 0.0001)
     }
 
     @Test fun multiPercentSocDropIsOneFullObservation() {
