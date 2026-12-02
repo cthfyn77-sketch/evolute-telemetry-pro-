@@ -778,7 +778,12 @@ private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) 
             drawLine(Color.White.copy(alpha = 0.35f), Offset(left, top), Offset(left, bottom), 1.dp.toPx())
             drawLine(Color.White.copy(alpha = 0.35f), Offset(right, top), Offset(right, bottom), 1.dp.toPx())
             val timeSpan = (lastAt - firstAt).coerceAtLeast(1L).toFloat()
-            fun drawSeries(value: (TripHistoryAnalyzer.TripChartPoint) -> Double?, max: Double, color: Color) {
+            fun drawSeries(
+                value: (TripHistoryAnalyzer.TripChartPoint) -> Double?,
+                breakBefore: (TripHistoryAnalyzer.TripChartPoint) -> Boolean,
+                max: Double,
+                color: Color
+            ) {
                 var segment = mutableListOf<Offset>()
 
                 fun flushSegment() {
@@ -810,22 +815,28 @@ private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) 
                 }
 
                 points.forEach { point ->
-                    // A null/null point is an explicit gap; a null in the other series is not.
-                    if (point.consumptionKwhPer100Km == null && point.speedKmh == null) {
-                        flushSegment()
-                    } else {
-                        val v = value(point)
-                        if (v != null && v.isFinite()) {
-                            val x = left + ((point.capturedAtMs - firstAt).toFloat() / timeSpan) * width
-                            val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
-                            segment += Offset(x, y)
-                        }
+                    if (breakBefore(point)) flushSegment()
+                    val v = value(point)
+                    if (v != null && v.isFinite()) {
+                        val x = left + ((point.capturedAtMs - firstAt).toFloat() / timeSpan) * width
+                        val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
+                        segment += Offset(x, y)
                     }
                 }
                 flushSegment()
             }
-            drawSeries({ it.consumptionKwhPer100Km }, consumptionMax, Color(0xFF22C55E))
-            drawSeries({ it.speedKmh }, speedMax, Color(0xFF3B82F6))
+            drawSeries(
+                value = { it.consumptionKwhPer100Km },
+                breakBefore = { it.breakBeforeConsumption },
+                max = consumptionMax,
+                color = Color(0xFF22C55E)
+            )
+            drawSeries(
+                value = { it.speedKmh },
+                breakBefore = { it.breakBeforeSpeed },
+                max = speedMax,
+                color = Color(0xFF3B82F6)
+            )
         }
         Column(
             Modifier.width(43.dp).height(150.dp),
