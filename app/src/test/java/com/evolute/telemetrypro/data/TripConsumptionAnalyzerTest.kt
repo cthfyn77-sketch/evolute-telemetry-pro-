@@ -21,8 +21,8 @@ class TripConsumptionAnalyzerTest {
             TripHistoryAnalyzer.TripChartPoint(end - 1_000L, null, 40.0)
         )
     )
-    private fun graph(at: Long, value: Double) =
-        BatteryConsumptionAnalyzer.Point(0.0, value, at)
+    private fun graph(at: Long, value: Double, gapBefore: Boolean = false) =
+        BatteryConsumptionAnalyzer.Point(0.0, value, at, gapBefore)
 
     private fun report(vararg trips: TripHistoryAnalyzer.Trip) =
         TripHistoryAnalyzer.Report(
@@ -52,6 +52,18 @@ class TripConsumptionAnalyzerTest {
         assertEquals(20.0, summary.chartPoints[0].consumptionKwhPer100Km!!, 0.0001)
         assertEquals(30.0, summary.chartPoints[1].consumptionKwhPer100Km!!, 0.0001)
         assertNull(summary.chartPoints[2].consumptionKwhPer100Km)
+    }
+
+    @Test fun batteryGraphGapIsKeptAsBreakInCombinedTripChart() {
+        val trip = trip(1_000L, 10_000L, 4.0)
+        val result = TripConsumptionAnalyzer.analyze(
+            report(trip),
+            listOf(graph(2_000L, 20.0), graph(8_000L, 30.0, gapBefore = true)),
+            zone
+        )
+        val points = result.completedTrips.single().chartPoints
+        assertTrue(points.any { it.consumptionKwhPer100Km == null && it.speedKmh == null })
+        assertEquals(2, points.count { it.consumptionKwhPer100Km != null })
     }
 
     @Test fun dailyAverageIsArithmeticMeanOfCompletedTripGraphAverages() {
