@@ -57,8 +57,9 @@ class TripOdometerRecoveryTest {
         ))
 
         assertEquals(2, report.trips.size)
-        assertEquals(0.2, report.trips[0].distanceKm, 0.0001)
-        assertEquals(5.0, report.trips[1].distanceKm, 0.0001)
+        // Reports are ordered newest first.
+        assertEquals(5.0, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
     }
 
     @Test
