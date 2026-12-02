@@ -36,10 +36,11 @@ object TripHistoryAnalyzer {
         val completed: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
-        /** Average trip speed is based only on measured vehicle speed samples. */
+        /** Average trip speed = odometer distance / full elapsed trip time, including stops. */
         val averageSpeedKmh: Double?
-            get() = chartPoints.mapNotNull { it.speedKmh?.takeIf { value -> value.isFinite() && value in 0.0..250.0 } }
-                .takeIf { it.isNotEmpty() }?.average()
+            get() = if (distanceKm > 0.0 && observedDurationMs > 0L) {
+                distanceKm * 3_600_000.0 / observedDurationMs
+            } else null
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
@@ -306,24 +307,79 @@ object TripHistoryAnalyzer {
         )
     }
 
+    /**
+     * Builds one speed value for every completed 1 km odometer interval.
+     * Checkpoint times are interpolated only inside short, continuous, plausible online intervals.
+     * A telemetry gap, charging interval, rollback, or implausible jump breaks the graph.
+     */
     private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
         val result = mutableListOf<TripChartPoint>()
-        var previousSpeedAtMs: Long? = null
+        var previous: TripHistorySample? = null
+        var nextCheckpointOdometer: Double? = null
+        var previousCheckpointAtMs: Double? = null
+
+        fun addGap(atMs: Long) {
+            val last = result.lastOrNull()
+            if (last == null || last.consumptionKwhPer100Km != null || last.speedKmh != null) {
+                result += TripChartPoint(atMs, null, null)
+            }
+        }
+
+        fun resetAt(sample: TripHistorySample) {
+            previous = sample
+            nextCheckpointOdometer = sample.odometerKm + 1.0
+            previousCheckpointAtMs = sample.capturedAtMs.toDouble()
+        }
+
         for (sample in samples) {
-            val speed = sample.speedKmh?.takeIf { it.isFinite() && it in 0.0..250.0 }
-            if (!sample.online || sample.charging || speed == null) {
-                if (previousSpeedAtMs != null) {
-                    result += TripChartPoint(sample.capturedAtMs, null, null)
-                }
-                previousSpeedAtMs = null
+            if (!sample.online || sample.charging) {
+                if (previous != null) addGap(sample.capturedAtMs)
+                previous = null
+                nextCheckpointOdometer = null
+                previousCheckpointAtMs = null
                 continue
             }
-            val previousAt = previousSpeedAtMs
-            if (previousAt != null && sample.capturedAtMs - previousAt > MAX_SAMPLE_GAP_MS) {
-                result += TripChartPoint(previousAt + (sample.capturedAtMs - previousAt) / 2L, null, null)
+
+            val from = previous
+            if (from == null) {
+                resetAt(sample)
+                continue
             }
-            result += TripChartPoint(sample.capturedAtMs, null, speed)
-            previousSpeedAtMs = sample.capturedAtMs
+
+            val elapsedMs = sample.capturedAtMs - from.capturedAtMs
+            val deltaKm = sample.odometerKm - from.odometerKm
+            val continuous = elapsedMs in 1..MAX_SAMPLE_GAP_MS
+            val validDistance = deltaKm >= 0.0 &&
+                (deltaKm == 0.0 || isPlausibleDistance(deltaKm, elapsedMs))
+
+            if (!continuous || !validDistance) {
+                addGap(sample.capturedAtMs)
+                resetAt(sample)
+                continue
+            }
+
+            if (deltaKm > 0.0) {
+                var checkpoint = nextCheckpointOdometer
+                var previousCheckpointAt = previousCheckpointAtMs
+                while (checkpoint != null && checkpoint <= sample.odometerKm + 1e-9) {
+                    val fraction = ((checkpoint - from.odometerKm) / deltaKm).coerceIn(0.0, 1.0)
+                    val checkpointAtMs = from.capturedAtMs + fraction * elapsedMs
+                    val intervalMs = previousCheckpointAt?.let { checkpointAtMs - it }
+                    if (intervalMs != null && intervalMs > 0.0) {
+                        val speedKmh = 3_600_000.0 / intervalMs
+                        if (speedKmh.isFinite() && speedKmh in 0.0..250.0) {
+                            result += TripChartPoint(checkpointAtMs.toLong(), null, speedKmh)
+                        } else {
+                            addGap(checkpointAtMs.toLong())
+                        }
+                    }
+                    previousCheckpointAt = checkpointAtMs
+                    checkpoint += 1.0
+                }
+                nextCheckpointOdometer = checkpoint
+                previousCheckpointAtMs = previousCheckpointAt
+            }
+            previous = sample
         }
         return result
     }
