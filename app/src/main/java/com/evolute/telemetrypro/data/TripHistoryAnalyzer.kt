@@ -25,13 +25,13 @@ object TripHistoryAnalyzer {
         val endSocPercent: Double,
         /** Distance covered by intervals with trustworthy SOC deltas. */
         val efficiencyDistanceKm: Double = 0.0,
-        /** Positive SOC drop across accepted intervals; SOC gains do not count as consumption. */
+        /** SOC consumption summed only across intervals accepted by the shared SOC-event model. */
         val efficiencySocConsumedPercent: Double = 0.0,
         val efficiencyIntervalCount: Int = 0,
         val efficiencyExcludedIntervalCount: Int = 0,
         val efficiencyKmPerSocPercent: Double? = null
     ) {
-        val socUsedPercent: Double get() = (startSocPercent - endSocPercent).coerceAtLeast(0.0)
+        val socUsedPercent: Double get() = efficiencySocConsumedPercent
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent

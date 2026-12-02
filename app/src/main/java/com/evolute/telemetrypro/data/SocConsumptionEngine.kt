@@ -1,0 +1,169 @@
+package com.evolute.telemetrypro.data
+
+import kotlin.math.abs
+
+/**
+ * Builds consumption observations only when SOC changes by at least one
+ * percentage point. Distance is accumulated from the previous SOC-change
+ * event; unchanged-SOC polls only validate continuity and odometer readings.
+ */
+internal object SocConsumptionEngine {
+    data class Sample(
+        val capturedAtMs: Long,
+        val odometerKm: Double,
+        val socPercent: Double,
+        val online: Boolean,
+        val charging: Boolean
+    )
+
+    data class Interval(
+        val distanceKm: Double,
+        val socDropPercent: Double,
+        val capturedAtMs: Long,
+        val gapBefore: Boolean
+    )
+
+    data class Result(
+        val intervals: List<Interval>,
+        val lastChargeBoundaryAtMs: Long?,
+        val excludedIntervalCount: Int
+    )
+
+    fun analyze(
+        input: List<Sample>,
+        maxSampleGapMs: Long = DEFAULT_MAX_SAMPLE_GAP_MS,
+        maxNormalPollDistanceKm: Double = MAX_NORMAL_POLL_DISTANCE_KM,
+        maxIntervalDistanceKm: Double = MAX_INTERVAL_DISTANCE_KM
+    ): Result {
+        val samples = input.asSequence()
+            .filter {
+                it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 &&
+                    it.socPercent.isFinite() && it.socPercent in 0.0..100.0
+            }
+            .sortedBy { it.capturedAtMs }
+            .distinctBy { it.capturedAtMs }
+            .toList()
+
+        val intervals = ArrayList<Interval>()
+        var baseline: Sample? = null
+        var previousTelemetry: Sample? = null
+        var invalidSinceBaseline = false
+        var chargingSinceBaseline = false
+        var pendingGap = false
+        var lastChargeBoundaryAtMs: Long? = null
+        var excluded = 0
+
+        for (sample in samples) {
+            if (!sample.online) {
+                invalidSinceBaseline = true
+                pendingGap = true
+                if (sample.charging) {
+                    chargingSinceBaseline = true
+                    lastChargeBoundaryAtMs = sample.capturedAtMs
+                }
+                previousTelemetry = sample
+                continue
+            }
+
+            val previousPoll = previousTelemetry
+            if (previousPoll != null) {
+                val elapsed = sample.capturedAtMs - previousPoll.capturedAtMs
+                val pollDistance = sample.odometerKm - previousPoll.odometerKm
+                if (elapsed > maxSampleGapMs ||
+                    pollDistance < -EPSILON ||
+                    (elapsed > 0L && elapsed <= maxSampleGapMs && pollDistance > maxNormalPollDistanceKm) ||
+                    pollDistance > maxIntervalDistanceKm
+                ) {
+                    invalidSinceBaseline = true
+                    pendingGap = true
+                }
+
+                if (previousPoll.charging || sample.charging) {
+                    chargingSinceBaseline = true
+                    lastChargeBoundaryAtMs = sample.capturedAtMs
+                }
+
+                // Cable removal starts a clean baseline but never clears prior measurements.
+                if (previousPoll.charging && !sample.charging) {
+                    baseline = sample
+                    chargingSinceBaseline = false
+                    invalidSinceBaseline = false
+                    pendingGap = true
+                    previousTelemetry = sample
+                    continue
+                }
+            }
+
+            if (sample.charging) {
+                chargingSinceBaseline = true
+                lastChargeBoundaryAtMs = sample.capturedAtMs
+            }
+
+            val previousEvent = baseline
+            if (previousEvent == null) {
+                baseline = sample
+                previousTelemetry = sample
+                continue
+            }
+
+            if (invalidSinceBaseline) {
+                val deltaSoc = sample.socPercent - previousEvent.socPercent
+                val deltaKm = sample.odometerKm - previousEvent.odometerKm
+                if (abs(deltaSoc) >= MIN_SOC_CHANGE_PERCENT) {
+                    if (deltaSoc > 0.0) {
+                        // A SOC rise without an explicit charging signal is not proof of a charge.
+                        if (deltaKm > EPSILON) excluded++
+                    } else if (deltaKm > EPSILON) {
+                        excluded++
+                    }
+                }
+                baseline = sample
+                invalidSinceBaseline = false
+                chargingSinceBaseline = sample.charging
+                previousTelemetry = sample
+                continue
+            }
+
+            val deltaSoc = sample.socPercent - previousEvent.socPercent
+            if (abs(deltaSoc) >= MIN_SOC_CHANGE_PERCENT) {
+                val distance = sample.odometerKm - previousEvent.odometerKm
+                when {
+                    distance < -EPSILON || distance > maxIntervalDistanceKm -> {
+                        excluded++
+                        pendingGap = true
+                    }
+                    deltaSoc > 0.0 -> {
+                        // SOC recovery without movement only moves the baseline.
+                        // Recovery with movement excludes that entire interval.
+                        // Only an explicit charging/cable signal starts a charge window.
+                        if (distance > EPSILON) {
+                            excluded++
+                            pendingGap = true
+                        }
+                    }
+                    distance <= EPSILON -> excluded++ // parked SOC loss is not road consumption
+                    chargingSinceBaseline || sample.charging -> {
+                        excluded++
+                        pendingGap = true
+                    }
+                    else -> {
+                        intervals += Interval(distance, -deltaSoc, sample.capturedAtMs, pendingGap)
+                        pendingGap = false
+                    }
+                }
+                baseline = sample
+                chargingSinceBaseline = sample.charging
+            }
+
+            previousTelemetry = sample
+        }
+
+        return Result(intervals, lastChargeBoundaryAtMs, excluded)
+    }
+
+    private const val MIN_SOC_CHANGE_PERCENT = 1.0
+    private const val EPSILON = 0.0001
+    private const val DEFAULT_MAX_SAMPLE_GAP_MS = 3 * 60_000L
+    private const val MAX_NORMAL_POLL_DISTANCE_KM = 5.0
+    private const val MAX_INTERVAL_DISTANCE_KM = 300.0
+}
