@@ -628,7 +628,7 @@ private fun TelemetryProApp(
                                 MetricCard(
                                     "Поездки • $dayLabel",
                                     "${day.tripCount} поездок • ${"%.1f".format(day.totalDistanceKm)} км",
-                                    "Группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • снижение SOC: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
+                                    "Группировка по дате начала поездки • наблюдаемый интервал: ${formatObservedDuration(day.totalObservedDurationMs)} • расход SOC по достоверным интервалам: ${"%.1f".format(day.totalSocUsedPercent)} п.п."
                                 )
                             }
                         }
