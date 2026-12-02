@@ -88,6 +88,20 @@ class SnapshotDb private constructor(context: Context) :
             rows
         }
 
+    private fun findVehicleSpeed(rawJson: String): Double? {
+        val names = setOf("speed", "speedKmh", "vehicleSpeed", "vehicleSpeedKmh", "vehicle_speed", "carSpeed", "car_speed")
+        fun search(value: Any?): Double? = when (value) {
+            is org.json.JSONObject -> {
+                names.firstNotNullOfOrNull { name ->
+                    value.opt(name)?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..250.0 }
+                } ?: value.keys().asSequence().mapNotNull { key -> search(value.opt(key)) }.firstOrNull()
+            }
+            is org.json.JSONArray -> (0 until value.length()).asSequence().mapNotNull { index -> search(value.opt(index)) }.firstOrNull()
+            else -> null
+        }
+        return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
+    }
+
     private fun findBatteryTemperature(rawJson: String): Double? {
         val names = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
         fun search(value: Any?): Double? = when (value) {
@@ -189,7 +203,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging,stock_range FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,odometer,soc,online,charging,stock_range,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
@@ -200,7 +214,8 @@ class SnapshotDb private constructor(context: Context) :
                         socPercent = cursor.getDouble(2),
                         online = cursor.getInt(3) == 1,
                         charging = cursor.getInt(4) == 1,
-                        stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5)
+                        stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5),
+                        speedKmh = findVehicleSpeed(cursor.getString(6))
                     )
                 )
             }.asReversed()
