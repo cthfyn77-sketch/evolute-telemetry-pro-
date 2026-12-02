@@ -59,7 +59,7 @@ object DailyMileageCalculator {
             if (!sample.online) continue
 
             val previous = baseline
-            if (previous != null && !chargingSinceBaseline) {
+            if (previous != null && (!chargingSinceBaseline || previous.first.charging)) {
                 total += acceptedDelta(previous.first, sample, previous.second, sampleDate, today)
             }
             baseline = sample to sampleDate

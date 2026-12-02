@@ -305,7 +305,7 @@ object TripHistoryAnalyzer {
             if (!sample.online) continue
 
             val previous = baseline
-            if (previous != null && !chargingSinceBaseline) {
+            if (previous != null && (!chargingSinceBaseline || previous.charging)) {
                 val elapsed = sample.capturedAtMs - previous.capturedAtMs
                 val delta = sample.odometerKm - previous.odometerKm
                 if (delta > 0.0 && isPlausibleDistance(delta, elapsed)) {

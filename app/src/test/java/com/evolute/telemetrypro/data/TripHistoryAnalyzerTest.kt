@@ -192,6 +192,18 @@ class TripHistoryAnalyzerTest {
         assertEquals(0.0, trip.efficiencySocConsumedPercent, 0.0001)
     }
 
+    @Test fun firstOdometerIncreaseAfterCableRemovalIsCounted() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1_000, 10.0),
+            sample(31_000, 11.0, charging = true),
+            sample(61_000, 11.5),
+            sample(91_000, 11.7)
+        ), nowMs = 100_000)
+        assertEquals(1, report.trips.size)
+        assertEquals(1.7, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.7, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
     @Test fun distanceSinceLastChargeIncludesResumedPartOfSameTrip() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1_000, 10.0, charging = true),
