@@ -281,22 +281,64 @@ class TripHistoryAnalyzerTest {
             sample(start + 120_000L, 102.0, 78.0, speed = 45.0)
         ))
         val trip = report.trips.single()
-        assertEquals(45.0, trip.averageSpeedKmh!!, 0.0001)
+        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
         assertTrue(trip.chartPoints.isNotEmpty())
         assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
-        assertEquals(45.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+        assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
     }
 
-    @Test fun speedChartUsesOnlyMeasuredValuesAndLeavesLargeTelemetryGapsOpen() {
-        val trip = TripHistoryAnalyzer.analyze(listOf(
-            sample(1_000L, 10.0, speed = 40.0),
-            sample(31_000L, 10.2, speed = 50.0),
-            sample(300_000L, 10.4, speed = 60.0)
+    @Test fun speedChartCalculatesOneValueForEveryCompletedKilometre() {
+        val trip = analyzeCompleted(listOf(
+            sample(1_000L, 10.0, speed = 0.0),
+            sample(31_000L, 10.5, speed = 250.0),
+            sample(61_000L, 11.0, speed = 0.0),
+            sample(91_000L, 11.5, speed = 250.0),
+            sample(121_000L, 12.0, speed = 0.0)
         )).trips.single()
-        assertEquals(listOf(40.0, 50.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+
+        assertEquals(listOf(60.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
+    }
+
+    @Test fun perKilometreSpeedIncludesShortStopsBetweenKilometreMarks() {
+        val trip = analyzeCompleted(listOf(
+            sample(1_000L, 10.0),
+            sample(31_000L, 10.5),
+            sample(61_000L, 10.5),
+            sample(91_000L, 10.5),
+            sample(121_000L, 11.0)
+        )).trips.single()
+
+        assertEquals(20.0, trip.chartPoints.single { it.speedKmh != null }.speedKmh!!, 0.0001)
+    }
+
+    @Test fun telemetryGapBreaksPerKilometreSpeedSeriesWithoutInventingValues() {
+        val trip = analyzeCompleted(listOf(
+            sample(1_000L, 10.0),
+            sample(31_000L, 10.5),
+            sample(300_000L, 11.0),
+            sample(330_000L, 11.5),
+            sample(360_000L, 12.0)
+        )).trips.single()
+
         assertTrue(trip.chartPoints.any { it.speedKmh == null })
-        assertEquals(50.0, trip.averageSpeedKmh!!, 0.0001)
+        assertEquals(listOf(60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+    }
+
+    @Test fun averageSpeedUsesDistanceDividedByFullTripDurationIncludingStops() {
+        val report = analyzeCompleted(listOf(
+            sample(1_000L, 100.0),
+            sample(61_000L, 101.0),
+            sample(181_000L, 101.0),
+            sample(301_000L, 102.0)
+        ))
+        val trip = report.trips.single()
+
+        assertEquals(2.0, trip.distanceKm, 0.0001)
+        assertEquals(300_000L, trip.observedDurationMs)
+        assertEquals(24.0, trip.averageSpeedKmh!!, 0.0001)
+        assertEquals(24.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
     }
 
     @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {
