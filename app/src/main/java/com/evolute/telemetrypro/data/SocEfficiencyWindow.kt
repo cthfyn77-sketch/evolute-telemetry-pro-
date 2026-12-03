@@ -29,6 +29,12 @@ internal class SocEfficiencyWindow {
         return state()
     }
 
+    fun reset() {
+        values.clear()
+        repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) }
+        measuredObservations = 0
+    }
+
     fun state() = State(values.average(), measuredObservations, measuredObservations < WINDOW_SIZE)
 
     companion object {
