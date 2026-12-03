@@ -164,4 +164,16 @@ class BatteryConsumptionAnalyzerTest {
             report.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
     }
 
+
+    @Test fun efficiencyWindowReturnsToDashedInitialBaselineAfterReset() {
+        val window = SocEfficiencyWindow()
+        repeat(3) { window.add(1.0, 1.0) }
+        assertTrue(!window.state().usesInitialBaseline)
+
+        window.reset()
+
+        assertTrue(window.state().usesInitialBaseline)
+        assertEquals(3.5, window.state().kmPerSocPercent, 0.0001)
+    }
+
 }
