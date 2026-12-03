@@ -19,7 +19,7 @@ class BatteryConsumptionAnalyzerTest {
             listOf(sample(1, 100.0, 80.0), sample(2, 102.0, 79.0)),
             nowMs = dayStart + 10 * 60_000L, zoneId = zone
         )
-        val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
+        val expected = 52.0 / 2.0
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(expected, report.todayKwhPer100Km!!, 0.0001)
         assertEquals(2.0, report.totalDistanceKm, 0.0001)
@@ -113,7 +113,7 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(2, report.sinceChargePoints.size)
         assertEquals(3, report.historyPoints.size)
         assertTrue(report.historyPoints.first().capturedAtMs < report.sinceChargePoints.first().capturedAtMs)
-        assertEquals(52.0 / 2.5, report.sinceChargeKwhPer100Km!!, 0.0001)
+        assertEquals(26.0, report.sinceChargeKwhPer100Km!!, 0.0001)
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(4.0, report.sinceChargeDistanceKm!!, 0.0001)
     }
@@ -138,8 +138,8 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(52.0 / 3.5,
             report.currentTripPoints.first().consumptionKwhPer100Km, 0.0001)
         assertTrue(report.currentTripPoints[0].estimated)
-        assertTrue(report.currentTripPoints[1].estimated)
-        assertTrue(report.currentTripPoints[2].estimated)
+        assertTrue(!report.currentTripPoints[1].estimated)
+        assertTrue(!report.currentTripPoints[2].estimated)
         assertTrue(!report.currentTripPoints[3].estimated)
         assertEquals(3.0, report.currentTripPoints.last().distanceKm, 0.0001)
         assertTrue(report.historyPoints.size >= report.currentTripPoints.size - 1)
@@ -174,6 +174,36 @@ class BatteryConsumptionAnalyzerTest {
 
         assertTrue(window.state().usesInitialBaseline)
         assertEquals(3.5, window.state().kmPerSocPercent, 0.0001)
+    }
+
+    @Test fun socDropWaitsUntilAtLeastOneKilometreHasBeenDriven() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                sample(1, 100.0, 80.0),
+                sample(2, 100.5, 79.0),
+                sample(3, 101.0, 79.0)
+            ),
+            nowMs = dayStart + 10 * 60_000L, zoneId = zone
+        )
+
+        assertEquals(1, report.historyPoints.size)
+        assertEquals(1.0, report.historyPoints.single().distanceKm, 0.0001)
+        assertEquals(26.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
+    }
+
+    @Test fun consumptionMeasurementDoesNotDependOnElapsedTime() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                TripHistorySample(dayStart, 100.0, 80.0, true),
+                TripHistorySample(dayStart + 24L * 60L * 60L * 1000L, 102.0, 79.0, true)
+            ),
+            nowMs = dayStart + 24L * 60L * 60L * 1000L,
+            zoneId = zone
+        )
+
+        assertEquals(1, report.historyPoints.size)
+        assertEquals(2.0, report.historyPoints.single().distanceKm, 0.0001)
+        assertEquals(26.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
     }
 
 }
