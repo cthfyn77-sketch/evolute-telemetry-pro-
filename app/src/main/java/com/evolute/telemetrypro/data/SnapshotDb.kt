@@ -258,6 +258,54 @@ class SnapshotDb private constructor(context: Context) :
         it.moveToFirst(); it.getLong(0)
     }
 
+    /** Full sensor key/value history for diagnostics and CSV export. */
+    fun sensorDiagnosticPoints(limit: Int = 100_000): List<SensorDiagnosticPoint> =
+        readableDatabase.rawQuery(
+            "SELECT captured_ms,soc,odometer,online,ready,charging,sensors_json FROM samples ORDER BY captured_ms DESC,id DESC LIMIT ?",
+            arrayOf(limit.coerceIn(1, 100_000).toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val capturedMs = cursor.getLong(0)
+                    val root = runCatching { org.json.JSONObject(cursor.getString(6)) }.getOrNull()
+                    val sensors = root?.optJSONObject("sensors") ?: root
+                    val values = mutableListOf<Pair<String, String>>()
+                    fun flatten(value: Any?, path: String) {
+                        when (value) {
+                            is org.json.JSONObject -> {
+                                val keys = value.keys().asSequence().toList().sorted()
+                                if (keys.isEmpty() && path.isNotBlank()) values += path to "{}"
+                                else keys.forEach { key ->
+                                    val childPath = if (path.isBlank()) key else "$path.$key"
+                                    flatten(value.opt(key), childPath)
+                                }
+                            }
+                            is org.json.JSONArray -> {
+                                if (value.length() == 0 && path.isNotBlank()) values += path to "[]"
+                                else for (index in 0 until value.length()) flatten(value.opt(index), "$path[$index]")
+                            }
+                            else -> if (path.isNotBlank()) values += path to (value?.toString() ?: "null")
+                        }
+                    }
+                    if (sensors != null) flatten(sensors, "")
+                    if (values.isEmpty()) values += "" to ""
+                    val readyValue = cursor.getInt(4).let { if (it < 0) null else it == 1 }
+                    values.forEach { (key, value) ->
+                        add(SensorDiagnosticPoint(
+                            capturedAtMs = capturedMs,
+                            socPercent = cursor.getDouble(1),
+                            odometerKm = cursor.getDouble(2),
+                            online = cursor.getInt(3) == 1,
+                            ready = readyValue,
+                            charging = cursor.getInt(5) == 1,
+                            sensorKey = key,
+                            sensorValue = value
+                        ))
+                    }
+                }
+            }.asReversed()
+        }
+
     fun latest(): TelemetrySnapshot? = readableDatabase.rawQuery(
         "SELECT soc,odometer,stock_range,online,ready,api_updated_at,sensors_json FROM samples ORDER BY id DESC LIMIT 1", null
     ).use { c ->
