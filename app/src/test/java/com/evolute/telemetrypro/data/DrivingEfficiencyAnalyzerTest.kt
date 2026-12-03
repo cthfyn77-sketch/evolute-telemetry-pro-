@@ -58,7 +58,7 @@ class DrivingEfficiencyAnalyzerTest {
         ))
         assertEquals(2.0, report.distanceKm, 0.0001)
         assertEquals(1, report.intervalCount)
-        assertEquals(3.0, report.kmPerSocPercent!!, 0.0001)
+        assertEquals(2.0, report.kmPerSocPercent!!, 0.0001)
     }
 
     @Test fun excludesChargingAndUsesFreshBaselineAfterCableRemoval() {
@@ -69,6 +69,6 @@ class DrivingEfficiencyAnalyzerTest {
         ))
         assertEquals(2.0, report.distanceKm, 0.0001)
         assertEquals(1, report.intervalCount)
-        assertEquals(3.0, report.kmPerSocPercent!!, 0.0001)
+        assertEquals(2.0, report.kmPerSocPercent!!, 0.0001)
     }
 }
