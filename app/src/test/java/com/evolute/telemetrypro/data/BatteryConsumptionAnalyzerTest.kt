@@ -145,4 +145,23 @@ class BatteryConsumptionAnalyzerTest {
         assertTrue(report.historyPoints.size >= report.currentTripPoints.size - 1)
     }
 
+
+    @Test fun liveTripShowsDashedInitialEstimateBeforeFirstSocMeasurement() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                TripHistorySample(dayStart, 100.0, 80.0, true),
+                TripHistorySample(dayStart + 60_000L, 101.0, 80.0, true)
+            ),
+            nowMs = dayStart + 2 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(2, report.currentTripPoints.size)
+        assertTrue(report.currentTripPoints.all { it.estimated })
+        assertEquals(0.0, report.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(1.0, report.currentTripPoints.last().distanceKm, 0.0001)
+        assertEquals(52.0 / 3.5,
+            report.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
+    }
+
 }
