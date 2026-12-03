@@ -282,52 +282,66 @@ class TripHistoryAnalyzerTest {
         ))
         val trip = report.trips.single()
         assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
-        assertTrue(trip.chartPoints.isNotEmpty())
+        assertEquals(listOf(40.0, 50.0, 45.0), trip.chartPoints.mapNotNull { it.speedKmh })
         assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
         assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
     }
 
-    @Test fun speedChartCalculatesOneValueForEveryCompletedKilometre() {
+    @Test fun speedChartUsesVehicleSpeedSensorAtEachCapturedDistance() {
         val trip = analyzeCompleted(listOf(
             sample(1_000L, 10.0, speed = 0.0),
-            sample(31_000L, 10.5, speed = 250.0),
-            sample(61_000L, 11.0, speed = 0.0),
-            sample(91_000L, 11.5, speed = 250.0),
-            sample(121_000L, 12.0, speed = 0.0)
+            sample(31_000L, 10.5, speed = 30.0),
+            sample(61_000L, 11.0, speed = 45.0),
+            sample(91_000L, 11.5, speed = 55.0)
         )).trips.single()
 
-        assertEquals(listOf(0.0, 60.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
-        assertEquals(0.0, trip.chartPoints.first { it.speedKmh != null }.distanceKm!!, 0.0001)
+        assertEquals(listOf(0.0, 30.0, 45.0, 55.0),
+            trip.chartPoints.mapNotNull { it.speedKmh })
+        assertEquals(listOf(0.0, 0.5, 1.0, 1.5),
+            trip.chartPoints.mapNotNull { it.distanceKm })
         assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
     }
-
-    @Test fun perKilometreSpeedIncludesShortStopsBetweenKilometreMarks() {
+    @Test fun speedChartPreservesMeasuredZeroSpeedDuringStops() {
         val trip = analyzeCompleted(listOf(
-            sample(1_000L, 10.0),
-            sample(31_000L, 10.5),
-            sample(61_000L, 10.5),
-            sample(91_000L, 10.5),
-            sample(121_000L, 10.5),
-            sample(151_000L, 11.0)
+            sample(1_000L, 10.0, speed = 25.0),
+            sample(31_000L, 10.5, speed = 0.0),
+            sample(61_000L, 10.5, speed = 0.0),
+            sample(91_000L, 10.5, speed = 0.0),
+            sample(121_000L, 11.0, speed = 40.0)
         )).trips.single()
 
-        assertEquals(24.0, trip.chartPoints.last { it.speedKmh != null }.speedKmh!!, 0.0001)
-    }
-
-    @Test fun telemetryGapUsesAggregateOdometerAndTimeDeltaForPerKilometreSpeed() {
-        val trip = analyzeCompleted(listOf(
-            sample(1_000L, 10.0),
-            sample(31_000L, 10.5),
-            sample(300_000L, 11.0),
-            sample(330_000L, 11.5),
-            sample(360_000L, 12.0)
-        )).trips.single()
-
-        assertTrue(trip.chartPoints.any { it.breakBeforeSpeed })
-        assertEquals(listOf(0.0, 1.0, 2.0), trip.chartPoints.mapNotNull { it.distanceKm })
-        assertEquals(listOf(0.0, 3_600_000.0 / 299_000.0, 60.0),
+        assertEquals(listOf(25.0, 0.0, 0.0, 0.0, 40.0),
             trip.chartPoints.mapNotNull { it.speedKmh })
+        assertEquals(listOf(0.0, 0.5, 0.5, 0.5, 1.0),
+            trip.chartPoints.mapNotNull { it.distanceKm })
+    }
+    @Test fun telemetryGapBreaksMeasuredSpeedLineAndKeepsOdometerDistance() {
+        val trip = analyzeCompleted(listOf(
+            sample(1_000L, 10.0, speed = 20.0),
+            sample(31_000L, 10.5, speed = 30.0),
+            sample(300_000L, 11.0, speed = 40.0),
+            sample(330_000L, 11.5, speed = 50.0),
+            sample(360_000L, 12.0, speed = 60.0)
+        )).trips.single()
+
+        assertEquals(listOf(0.0, 0.5, 1.0, 1.5, 2.0),
+            trip.chartPoints.mapNotNull { it.distanceKm })
+        assertEquals(listOf(false, false, true, false, false),
+            trip.chartPoints.map { it.breakBeforeSpeed })
+        assertEquals(listOf(20.0, 30.0, 40.0, 50.0, 60.0),
+            trip.chartPoints.mapNotNull { it.speedKmh })
+    }
+    @Test fun missingSpeedSensorReadingBreaksLineInsteadOfInterpolating() {
+        val trip = analyzeCompleted(listOf(
+            sample(1_000L, 10.0, speed = 20.0),
+            sample(31_000L, 10.5, speed = null),
+            sample(61_000L, 11.0, speed = 40.0)
+        )).trips.single()
+
+        assertEquals(listOf(20.0, 40.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertTrue(trip.chartPoints.last().breakBeforeSpeed)
+        assertEquals(listOf(0.0, 1.0), trip.chartPoints.mapNotNull { it.distanceKm })
     }
 
     @Test fun averageSpeedUsesDistanceDividedByFullTripDurationIncludingStops() {
