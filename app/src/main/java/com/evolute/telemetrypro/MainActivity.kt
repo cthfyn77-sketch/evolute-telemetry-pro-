@@ -78,6 +78,7 @@ import kotlin.math.roundToInt
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
+import com.evolute.telemetrypro.data.TripHistoryPeriod
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.SocSample
