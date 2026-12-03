@@ -12,7 +12,7 @@ class DailyMileageCalculatorTest {
         online: Boolean = true,
         charging: Boolean = false
     ) = DailyMileageCalculator.Sample(
-        capturedAtMs = minute * 60_000L,
+        capturedAtMs = (minute + 1L) * 60_000L,
         vehicleUpdatedAt = timestamp,
         odometerKm = odometer,
         online = online,
@@ -58,15 +58,43 @@ class DailyMileageCalculatorTest {
     }
 
     @Test
-    fun excludesOfflineChargingLongGapAndImplausibleIntervals() {
+    fun connectionGapDoesNotDiscardOdometerDelta() {
         val samples = listOf(
             sample(0, 10.0, "2026-11-30T10:00:00Z"),
             sample(1, 11.0, "2026-11-30T10:01:00Z", online = false),
-            sample(2, 12.0, "2026-11-30T10:02:00Z"),
-            sample(3, 13.0, "2026-11-30T10:03:00Z", charging = true),
-            sample(4, 14.0, "2026-11-30T10:04:00Z"),
-            sample(7, 15.0, "2026-11-30T10:07:00Z"),
-            sample(8, 25.0, "2026-11-30T10:08:00Z")
+            sample(2, 12.0, "2026-11-30T10:02:00Z")
+        )
+        assertEquals(2.0, DailyMileageCalculator.distanceTodayKm(samples)!!, 0.001)
+    }
+
+    @Test
+    fun chargingBoundaryResetsBaselineButLaterMileageCounts() {
+        val samples = listOf(
+            sample(0, 10.0, "2026-11-30T10:00:00Z"),
+            sample(1, 11.0, "2026-11-30T10:01:00Z", charging = true),
+            sample(2, 14.0, "2026-11-30T10:02:00Z", charging = true),
+            sample(3, 14.0, "2026-11-30T10:03:00Z"),
+            sample(4, 14.5, "2026-11-30T10:04:00Z")
+        )
+        assertEquals(1.5, DailyMileageCalculator.distanceTodayKm(samples)!!, 0.001)
+    }
+
+    @Test
+    fun countsOdometerIncreaseObservedOnFirstNonChargingSample() {
+        val samples = listOf(
+            sample(1, 10.0, "2026-11-30T10:00:00Z"),
+            sample(2, 11.0, "2026-11-30T10:01:00Z", charging = true),
+            sample(3, 11.5, "2026-11-30T10:02:00Z"),
+            sample(4, 11.7, "2026-11-30T10:03:00Z")
+        )
+        assertEquals(1.7, DailyMileageCalculator.distanceTodayKm(samples)!!, 0.001)
+    }
+
+    @Test
+    fun rejectsImplausibleOdometerJumps() {
+        val samples = listOf(
+            sample(0, 10.0, "2026-11-30T10:00:00Z"),
+            sample(1, 20.0, "2026-11-30T10:01:00Z")
         )
         assertEquals(0.0, DailyMileageCalculator.distanceTodayKm(samples)!!, 0.001)
     }
@@ -75,7 +103,7 @@ class DailyMileageCalculatorTest {
     fun doesNotUsePhoneClockWhenVehicleTimestampIsUnavailable() {
         assertNull(DailyMileageCalculator.distanceTodayKm(listOf(
             sample(1, 10.0, ""),
-            sample(2, 11.0, null ?: "")
+            sample(2, 11.0, "")
         )))
     }
 

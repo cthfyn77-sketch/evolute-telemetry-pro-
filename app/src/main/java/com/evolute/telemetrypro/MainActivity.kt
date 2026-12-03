@@ -600,7 +600,7 @@ private fun TelemetryProApp(
                                 else -> "${report.trips.size} поездок"
                             },
                             report?.let {
-                                "Локальная реконструкция по одометру • ${it.sampleCount} снимков • исключено разрывов: ${it.excludedGaps}, скачков одометра: ${it.ignoredOdometerJumps}"
+                                "Локальная реконструкция по одометру • ${it.sampleCount} снимков • разрывов связи: ${it.excludedGaps}, скачков одометра: ${it.ignoredOdometerJumps}"
                             } ?: "Поездки определяются только по наблюдаемому изменению одометра"
                         )
                         if (report != null) {
@@ -618,7 +618,7 @@ private fun TelemetryProApp(
                             MetricCard(
                                 "Сводка по подтверждённым поездкам",
                                 "${"%.1f".format(report.totalDistanceKm)} км",
-                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • расход SOC по достоверным интервалам ${"%.1f".format(report.totalSocUsedPercent)} п.п. (скорость рассчитана по одометру и времени, не является показанием датчика)"
+                                "${report.trips.size} поездок • в среднем ${"%.1f".format(report.averageDistanceKm)} км • максимум ${"%.1f".format(report.longestTripKm)} км • наблюдаемый интервал суммарно ${formatObservedDuration(report.totalObservedDurationMs)}, в среднем ${formatObservedDuration(report.averageObservedDurationMs)} • расход SOC по достоверным интервалам ${"%.1f".format(report.totalSocUsedPercent)} п.п."
                             )
                         }
                         if (report != null && report.dailySummaries.isNotEmpty()) {
@@ -644,10 +644,15 @@ private fun TelemetryProApp(
                                     "расход SOC по трём последним измерениям: ${"%.1f".format(it)} п.п./100 км • ${"%.1f".format(trip.efficiencyDistanceKm)} км учтено • ${trip.efficiencyIntervalCount} интервалов принято, ${trip.efficiencyExcludedIntervalCount} исключено"
                                 } ?: "расход SOC на 100 км: недостаточно достоверных данных"
                             }
+                            val tripSocSummary = trip.startSocPercent?.let { startSoc ->
+                                trip.endSocPercent?.let { endSoc ->
+                                    "SOC ${"%.1f".format(startSoc)}% → ${"%.1f".format(endSoc)}% • изменение ${if (endSoc - startSoc >= 0.0) "+" else ""}${"%.1f".format(endSoc - startSoc)} п.п."
+                                }
+                            } ?: "SOC: нет достоверных данных"
                             MetricCard(
                                 "Поездка ${report.trips.size - index}",
                                 "${"%.1f".format(trip.distanceKm)} км",
-                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • расчётная средняя скорость: ${trip.estimatedAverageSpeedKmh?.let { "${"%.1f".format(it)} км/ч" } ?: "нет данных"} • SOC ${"%.1f".format(trip.startSocPercent)}% → ${"%.1f".format(trip.endSocPercent)}% • изменение ${if (trip.endSocPercent - trip.startSocPercent >= 0.0) "+" else ""}${"%.1f".format(trip.endSocPercent - trip.startSocPercent)} п.п. • $tripEfficiency"
+                                "$start–$end • интервал наблюдения: ${formatObservedDuration(trip.observedDurationMs)} • $tripSocSummary • $tripEfficiency"
                             )
                             val batteryComparison = tripBatteryReport?.comparisons?.firstOrNull {
                                 it.tripStartedAtMs == trip.startedAtMs && it.tripEndedAtMs == trip.endedAtMs
