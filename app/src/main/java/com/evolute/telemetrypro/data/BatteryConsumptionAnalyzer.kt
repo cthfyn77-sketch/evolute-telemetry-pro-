@@ -13,7 +13,9 @@ object BatteryConsumptionAnalyzer {
         val distanceKm: Double,
         val consumptionKwhPer100Km: Double,
         val capturedAtMs: Long,
-        val gapBefore: Boolean = false
+        val gapBefore: Boolean = false,
+        /** True while the plotted value is an initial/held estimate rather than a fully measured window. */
+        val estimated: Boolean = false
     )
 
     data class Report(
