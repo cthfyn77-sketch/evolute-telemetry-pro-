@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
@@ -86,6 +88,9 @@ import com.evolute.telemetrypro.data.VehicleDoorStateResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Graphite = Color(0xFF101820)
 private val Panel = Color(0xFF1B2933)
@@ -202,7 +207,8 @@ class MainActivity : ComponentActivity() {
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onBatteryConsumption = { BatteryConsumptionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples()) }
+                onBatteryConsumption = { BatteryConsumptionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples()) },
+                onSensorCsv = { SensorDiagnosticsCsv.build(SnapshotDb.get(this).sensorDiagnosticPoints()) }
             )
         }
     }
@@ -232,14 +238,34 @@ private fun TelemetryProApp(
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
-    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report
+    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report,
+    onSensorCsv: suspend () -> String
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var pendingSensorCsv by remember { mutableStateOf<String?>(null) }
     var phone by rememberSaveable { mutableStateOf("") }
     var smsCode by rememberSaveable { mutableStateOf("") }
     var session by remember { mutableStateOf(hasSession) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EVACONNECT сохранена" else "Войдите по SMS для подключения автомобиля") }
+    val sensorCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val csv = pendingSensorCsv
+        pendingSensorCsv = null
+        if (uri != null && csv != null) {
+            scope.launch {
+                val result = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Не удалось открыть файл для записи")
+                        output.bufferedWriter(Charsets.UTF_8).use { it.write(csv) }
+                    }
+                }
+                status = if (result.isSuccess) "CSV выгружен" else "Ошибка CSV: ${result.exceptionOrNull()?.message ?: "не удалось записать файл"}"
+            }
+        }
+    }
+
     var tab by remember { mutableStateOf("Главная") }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
     var charging by remember { mutableStateOf(false) }
@@ -789,9 +815,22 @@ private fun TelemetryProApp(
                         Text("Фиксируются изменения SOC не менее чем на 1 процентный пункт и сопоставляются с пробегом между такими событиями. Рост SOC без изменения пробега только переносит точку отсчёта; рост SOC вместе с пробегом исключает этот интервал. Сглаживание — по трём последним достоверным измерениям; до их накопления используется 3,5 км на 1% SOC. Зарядка, стоянка без пробега, откат одометра и разрывы телеметрии не формируют расход. SOC не является прямым счётчиком энергии в кВт·ч.", color = Muted, fontSize = 11.sp)
                     }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        MetricCard("Технические датчики",
-                            snapshot?.sensors?.entries?.joinToString("\\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
-                            "Показываются только значения, реально полученные от API")
+                        SensorDiagnosticsScreen(
+                            sensors = snapshot?.sensors,
+                            capturedAtMs = capturedAtMs,
+                            onExportCsv = {
+                                scope.launch {
+                                    status = "Подготовка CSV…"
+                                    try {
+                                        pendingSensorCsv = withContext(Dispatchers.IO) { onSensorCsv() }
+                                        val fileName = "evolute_sensors_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.csv"
+                                        sensorCsvLauncher.launch(fileName)
+                                    } catch (e: Exception) {
+                                        status = e.message ?: "Не удалось подготовить CSV"
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
                 }
