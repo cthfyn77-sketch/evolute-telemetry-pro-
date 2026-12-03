@@ -573,7 +573,7 @@ private fun TelemetryProApp(
                         val consumption = batteryConsumptionReport
                         BatteryConsumptionHistoryChart(
                             title = "Расход за поездку",
-                            points = consumption?.historyPoints.orEmpty().filter { it.capturedAtMs >= consumptionCutoff }
+                            points = consumption?.currentTripPoints.orEmpty()
                         )
                         BatteryConsumptionHistoryChart(
                             title = "Расход с последней зарядки",
