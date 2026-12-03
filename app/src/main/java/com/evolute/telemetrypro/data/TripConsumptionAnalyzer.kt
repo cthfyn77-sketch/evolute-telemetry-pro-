@@ -42,24 +42,27 @@ object TripConsumptionAnalyzer {
                 it.capturedAtMs in trip.startedAtMs..trip.endedAtMs
             }
             val consumptionByTime = linkedMapOf<Long, Double?>()
+            val consumptionBreaks = mutableSetOf<Long>()
             var previousConsumptionAtMs: Long? = null
             tripGraphPoints.sortedBy { it.capturedAtMs }.forEach { point ->
                 val previousAt = previousConsumptionAtMs
                 if (point.gapBefore && previousAt != null && point.capturedAtMs > previousAt) {
-                    consumptionByTime[previousAt + (point.capturedAtMs - previousAt) / 2L] = null
+                    val gapAt = previousAt + (point.capturedAtMs - previousAt) / 2L
+                    consumptionByTime[gapAt] = null
+                    consumptionBreaks += gapAt
                 }
                 consumptionByTime[point.capturedAtMs] = point.consumptionKwhPer100Km
                 previousConsumptionAtMs = point.capturedAtMs
             }
-            val speedByTime = trip.chartPoints.associate {
-                it.capturedAtMs to it.speedKmh
-            }
-            val timestamps = (consumptionByTime.keys + speedByTime.keys).distinct().sorted()
+            val speedPointsByTime = trip.chartPoints.associateBy { it.capturedAtMs }
+            val timestamps = (consumptionByTime.keys + speedPointsByTime.keys).distinct().sorted()
             val chartPoints = timestamps.map { at ->
                 TripHistoryAnalyzer.TripChartPoint(
                     capturedAtMs = at,
                     consumptionKwhPer100Km = consumptionByTime[at],
-                    speedKmh = speedByTime[at]
+                    speedKmh = speedPointsByTime[at]?.speedKmh,
+                    breakBeforeConsumption = at in consumptionBreaks,
+                    breakBeforeSpeed = speedPointsByTime[at]?.breakBeforeSpeed == true
                 )
             }
             TripSummary(

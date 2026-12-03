@@ -63,7 +63,8 @@ class TripConsumptionAnalyzerTest {
             zone
         )
         val points = result.completedTrips.single().chartPoints
-        assertTrue(points.any { it.consumptionKwhPer100Km == null && it.speedKmh == null })
+        assertTrue(points.any { it.breakBeforeConsumption })
+        assertTrue(points.filter { it.breakBeforeConsumption }.all { !it.breakBeforeSpeed })
         assertEquals(2, points.count { it.consumptionKwhPer100Km != null })
     }
 
