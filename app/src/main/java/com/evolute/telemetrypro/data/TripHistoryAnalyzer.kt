@@ -313,8 +313,9 @@ object TripHistoryAnalyzer {
 
     /**
      * Builds one speed value for every completed 1 km odometer interval.
-     * Checkpoint times are interpolated only inside short, continuous, plausible online intervals.
-     * A telemetry gap, charging interval, rollback, or implausible jump breaks the graph.
+     * When telemetry is missing, the interval average is derived from the last and next trusted
+     * odometer/time values. The first point after a gap starts a new visual segment.
+     * Charging, rollback, and implausible odometer jumps still break the series.
      */
     private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
         val result = mutableListOf<TripChartPoint>()
