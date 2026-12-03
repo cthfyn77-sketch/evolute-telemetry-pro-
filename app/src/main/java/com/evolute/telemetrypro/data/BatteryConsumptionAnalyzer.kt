@@ -66,7 +66,8 @@ object BatteryConsumptionAnalyzer {
         val sinceChargePoints = mutableListOf<Point>()
         val historyPoints = mutableListOf<Point>()
         val currentTripPoints = mutableListOf<Point>()
-        val currentTripStartAtMs = tripReport.trips.lastOrNull { !it.completed }?.startedAtMs
+        val currentTrip = tripReport.trips.lastOrNull { !it.completed }
+        val currentTripStartAtMs = currentTrip?.startedAtMs
         if (currentTripStartAtMs != null) {
             currentTripPoints += Point(
                 distanceKm = 0.0,
@@ -127,6 +128,19 @@ object BatteryConsumptionAnalyzer {
                     interval.gapBefore
                 )
             }
+        }
+        // Extend the last known value to the live odometer position as a dashed estimate.
+        // This keeps the current-trip chart visible before the first SOC drop and between observations.
+        val currentTripLastPoint = currentTripPoints.lastOrNull()
+        if (currentTrip != null && currentTripLastPoint != null &&
+            currentTrip.distanceKm > currentTripLastPoint.distanceKm + 0.0001
+        ) {
+            currentTripPoints += Point(
+                distanceKm = currentTrip.distanceKm,
+                consumptionKwhPer100Km = currentTripLastPoint.consumptionKwhPer100Km,
+                capturedAtMs = currentTrip.endedAtMs,
+                estimated = true
+            )
         }
 
         return Report(
