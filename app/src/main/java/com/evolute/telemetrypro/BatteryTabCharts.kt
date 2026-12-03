@@ -25,7 +25,7 @@ import kotlin.math.ceil
 
 private val TabPanel = Color(0xFF1B2933)
 private val TabMuted = Color(0xFF9FB0BA)
-private data class ChartPoint(val x: Float, val y: Float, val time: Long, val gap: Boolean = false)
+private data class ChartPoint(val x: Float, val y: Float, val time: Long, val gap: Boolean = false, val estimated: Boolean = false)
 
 @Composable
 internal fun BatteryConsumptionTiles(report: BatteryConsumptionAnalyzer.Report?) {
@@ -76,10 +76,13 @@ internal fun BatteryTemperatureHistoryChart(points: List<BatteryHistoryAnalyzer.
 
 @Composable
 internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryConsumptionAnalyzer.Point>) {
-    if (points.isEmpty()) { EmptyChart(title, "Недостаточно достоверных данных для графика"); return }
+    if (points.isEmpty()) {
+        EmptyChart(title, if (title == "Расход за поездку") "Текущая поездка появится после начала движения" else "Недостаточно достоверных данных для графика")
+        return
+    }
     val firstDistanceKm = points.first().distanceKm
     val chartPoints = points.map { ChartPoint((it.distanceKm - firstDistanceKm).toFloat(),
-        it.consumptionKwhPer100Km.toFloat(), it.capturedAtMs, it.gapBefore) }
+        it.consumptionKwhPer100Km.toFloat(), it.capturedAtMs, it.gapBefore, it.estimated) }
     val upper = (ceil(chartPoints.maxOf { it.y }.coerceAtLeast(30f) / 10f) * 10f).coerceAtMost(100f)
     MetricChart(title, chartPoints, 0f, upper,
         listOf("0", (upper / 2f).toInt().toString(), upper.toInt().toString()),
@@ -209,7 +212,7 @@ private fun MetricChart(
                         }
                         drawPath(path, Brush.linearGradient(listOf(colorFor(a.y), colorFor(b.y)), p0, p1),
                             style = Stroke(width = 3f, cap = if (smooth) StrokeCap.Round else StrokeCap.Butt,
-                                pathEffect = if (b.gap || b.time - a.time > 600_000L)
+                                pathEffect = if (a.estimated || b.estimated || b.gap || b.time - a.time > 600_000L)
                                     PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) else null))
                     }
                     selectedIndex?.let { raw ->
