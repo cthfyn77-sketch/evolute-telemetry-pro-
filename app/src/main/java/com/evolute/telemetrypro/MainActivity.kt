@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -267,6 +268,7 @@ private fun TelemetryProApp(
     var efficiencyReport by remember { mutableStateOf<DrivingEfficiencyAnalyzer.Report?>(null) }
     var efficiencyLoading by remember { mutableStateOf(false) }
     var tripLoading by remember { mutableStateOf(false) }
+    var completedTripsPeriod by rememberSaveable { mutableStateOf(TripHistoryPeriod.Filter.TODAY) }
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
 
@@ -322,10 +324,13 @@ private fun TelemetryProApp(
             try {
                 tripReport = withContext(Dispatchers.IO) { onTripHistory() }
                 tripBatteryReport = withContext(Dispatchers.IO) { onTripBatteryComparison() }
+                batteryConsumptionLoading = true
+                batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось прочитать историю поездок"
             } finally {
                 tripLoading = false
+                batteryConsumptionLoading = false
             }
         }
     }
@@ -599,11 +604,20 @@ private fun TelemetryProApp(
                             TripConsumptionAnalyzer.analyze(
                                 it,
                                 batteryConsumptionReport?.historyPoints.orEmpty(),
-                                zone
+                                zone,
+                                batteryConsumptionReport?.currentTripPoints.orEmpty()
                             )
                         }
                         val todayTrips = report?.completedTrips.orEmpty().filter {
                             java.time.Instant.ofEpochMilli(it.trip.startedAtMs).atZone(zone).toLocalDate() == today
+                        }
+                        val completedTripsInPeriod = report?.completedTrips.orEmpty().filter {
+                            TripHistoryPeriod.includes(
+                                it.trip.startedAtMs,
+                                completedTripsPeriod,
+                                clockNowMs,
+                                zone
+                            )
                         }
                         val todayDistance = todayTrips.sumOf { it.trip.distanceKm }
                         val todayAverageDistance = todayTrips.takeIf { it.isNotEmpty() }?.let {
@@ -624,48 +638,92 @@ private fun TelemetryProApp(
                             title = "Количество поездок",
                             value = todayTrips.size.toString(),
                             modifier = Modifier.fillMaxWidth(),
-                            largeTitle = true
+                            inlineValue = true
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
-                                "${"%.1f".format(todayDistance)} км"
+                                "\${"%.1f".format(todayDistance)} км"
                             } ?: "—", Modifier.weight(1f))
                             TripStatTile("Средний расход", todayAverageConsumption?.let {
-                                "${"%.1f".format(it)} кВт·ч/100 км"
+                                "\${"%.1f".format(it)} кВт·ч/100 км"
                             } ?: "—", Modifier.weight(1f), valueColor = todayAverageConsumption?.let { consumptionColor(it.toFloat()) } ?: Color.White)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Средний пробег", todayAverageDistance?.let {
-                                "${"%.1f".format(it)} км"
+                                "\${"%.1f".format(it)} км"
                             } ?: "—", Modifier.weight(1f))
                             TripStatTile("Средняя скорость", todayAverageSpeed?.let {
-                                "${"%.1f".format(it)} км/ч"
+                                "\${"%.1f".format(it)} км/ч"
                             } ?: "—", Modifier.weight(1f))
                         }
 
-                        Spacer(Modifier.height(8.dp))
-                        Text("Графики поездок", color = Cyan, fontSize = 16.sp)
-                        report?.completedTrips?.forEachIndexed { index, tripSummary ->
+                        report?.currentTrip?.let { current ->
+                            Spacer(Modifier.height(12.dp))
+                            Text("Текущая поездка", color = Cyan, fontSize = 16.sp)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, Color(0xFF344650)),
+                                colors = CardDefaults.cardColors(containerColor = Panel)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text("\${"%.1f".format(current.trip.distanceKm)} км • в движении",
+                                        color = Color.White, fontSize = 15.sp)
+                                    TripDualAxisChart(
+                                        points = current.chartPoints,
+                                        distanceKm = current.trip.distanceKm
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text("Завершённые поездки", color = Cyan, fontSize = 16.sp)
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TripHistoryPeriod.Filter.values().forEach { period ->
+                                FilterChip(
+                                    selected = completedTripsPeriod == period,
+                                    onClick = { completedTripsPeriod = period },
+                                    label = { Text(period.label, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                        if (completedTripsInPeriod.isEmpty()) {
+                            Text(
+                                if (tripLoading) "Загружаем завершённые поездки…" else "Нет завершённых поездок за выбранный период",
+                                color = Muted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        completedTripsInPeriod.forEachIndexed { index, tripSummary ->
                             val trip = tripSummary.trip
                             val startTime = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.startedAtMs))
                             val endTime = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                 .format(java.util.Date(trip.endedAtMs))
                             Card(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, Color(0xFF344650)),
                                 colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Поездка ${report.completedTrips.size - index} • $startTime–$endTime",
+                                    Text("Поездка \${completedTripsInPeriod.size - index} • $startTime–$endTime",
                                         color = Color.White, fontSize = 13.sp)
-                                    Text("${"%.1f".format(trip.distanceKm)} км",
+                                    Text("\${"%.1f".format(trip.distanceKm)} км",
                                         color = Color.White, fontSize = 19.sp)
-                                    TripDualAxisChart(points = tripSummary.chartPoints)
+                                    TripDualAxisChart(
+                                        points = tripSummary.chartPoints,
+                                        distanceKm = trip.distanceKm
+                                    )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TripStatTile(
                                             "Средний расход",
                                             tripSummary.averageConsumptionKwhPer100Km?.let {
-                                                "${"%.1f".format(it)} кВт·ч/100 км"
+                                                "\${"%.1f".format(it)} кВт·ч/100 км"
                                             } ?: "—",
                                             Modifier.weight(1f),
                                             valueColor = tripSummary.averageConsumptionKwhPer100Km?.let { consumptionColor(it.toFloat()) } ?: Color.White
@@ -673,7 +731,7 @@ private fun TelemetryProApp(
                                         TripStatTile(
                                             "Средняя скорость",
                                             trip.averageSpeedKmh?.let {
-                                                "${"%.1f".format(it)} км/ч"
+                                                "\${"%.1f".format(it)} км/ч"
                                             } ?: "—",
                                             Modifier.weight(1f)
                                         )
@@ -733,29 +791,61 @@ private fun TelemetryProApp(
 
 
 @Composable
-private fun TripStatTile(title: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color.White, largeTitle: Boolean = false) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
-            Text(title, color = Color(0xFF22C55E), fontSize = if (largeTitle) 14.sp else 12.sp)
-            Spacer(Modifier.height(6.dp))
-            Text(value, color = valueColor, fontSize = 17.sp)
+private fun TripStatTile(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Color.White,
+    inlineValue: Boolean = false
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Color(0xFF344650)),
+        colors = CardDefaults.cardColors(containerColor = Panel)
+    ) {
+        if (inlineValue) {
+            Row(
+                Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(title, color = Color(0xFF22C55E), fontSize = 14.sp, maxLines = 1)
+                Text(value, color = valueColor, fontSize = 20.sp, maxLines = 1)
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(title, color = Color(0xFF22C55E), fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(value, color = valueColor, fontSize = 17.sp, maxLines = 1)
+            }
         }
     }
 }
 
 @Composable
-private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) {
+private fun TripDualAxisChart(
+    points: List<TripHistoryAnalyzer.TripChartPoint>,
+    distanceKm: Double
+) {
     val consumptionValues = points.mapNotNull { it.consumptionKwhPer100Km }
     val speedValues = points.mapNotNull { it.speedKmh }
-    if (points.isEmpty() || (consumptionValues.isEmpty() && speedValues.isEmpty())) {
-        Text("Недостаточно одновременных измерений для построения графика",
+    val chartPoints = points.filter { it.distanceKm != null && it.distanceKm.isFinite() }
+    if (chartPoints.isEmpty() || (consumptionValues.isEmpty() && speedValues.isEmpty())) {
+        Text("Недостаточно достоверных данных для графика",
             color = Muted, fontSize = 11.sp)
         return
     }
     val consumptionMax = (consumptionValues.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.12
     val speedMax = (speedValues.maxOrNull() ?: 1.0).coerceAtLeast(1.0) * 1.12
-    val firstAt = points.minOf { it.capturedAtMs }
-    val lastAt = points.maxOf { it.capturedAtMs }
+    val maxDistance = maxOf(
+        distanceKm,
+        chartPoints.mapNotNull { it.distanceKm }.maxOrNull() ?: 0.0
+    ).coerceAtLeast(1.0)
+
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier.width(43.dp).height(150.dp),
@@ -777,7 +867,7 @@ private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) 
             }
             drawLine(Color.White.copy(alpha = 0.35f), Offset(left, top), Offset(left, bottom), 1.dp.toPx())
             drawLine(Color.White.copy(alpha = 0.35f), Offset(right, top), Offset(right, bottom), 1.dp.toPx())
-            val timeSpan = (lastAt - firstAt).coerceAtLeast(1L).toFloat()
+
             fun drawSeries(
                 value: (TripHistoryAnalyzer.TripChartPoint) -> Double?,
                 breakBefore: (TripHistoryAnalyzer.TripChartPoint) -> Boolean,
@@ -814,17 +904,19 @@ private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) 
                     segment = mutableListOf()
                 }
 
-                points.forEach { point ->
+                chartPoints.forEach { point ->
                     if (breakBefore(point)) flushSegment()
                     val v = value(point)
-                    if (v != null && v.isFinite()) {
-                        val x = left + ((point.capturedAtMs - firstAt).toFloat() / timeSpan) * width
+                    val km = point.distanceKm
+                    if (v != null && v.isFinite() && km != null) {
+                        val x = left + (km / maxDistance).toFloat().coerceIn(0f, 1f) * width
                         val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
                         segment += Offset(x, y)
                     }
                 }
                 flushSegment()
             }
+
             drawSeries(
                 value = { it.consumptionKwhPer100Km },
                 breakBefore = { it.breakBeforeConsumption },
@@ -848,14 +940,14 @@ private fun TripDualAxisChart(points: List<TripHistoryAnalyzer.TripChartPoint>) 
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Начало", color = Muted, fontSize = 9.sp)
-        Text("Время поездки", color = Muted, fontSize = 9.sp)
-        Text("Конец", color = Muted, fontSize = 9.sp)
+        Text("0 км", color = Muted, fontSize = 9.sp)
+        Text("\${"%.1f".format(maxDistance)} км", color = Muted, fontSize = 9.sp)
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("● Расход, кВт·ч/100 км", color = Color(0xFF22C55E), fontSize = 10.sp)
         Text("● Скорость, км/ч", color = Color(0xFF3B82F6), fontSize = 10.sp)
     }
+    Text("Пройдено, км", color = Muted, fontSize = 9.sp)
 }
 
 @Composable
