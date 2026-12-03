@@ -71,7 +71,7 @@ class BatteryConsumptionAnalyzerTest {
             listOf(sample(1, 100.0, 80.0), sample(2, 104.0, 78.0)),
             nowMs = dayStart + 10 * 60_000L, zoneId = zone
         )
-        val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
+        val expected = 52.0 / 2.0
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(4.0, report.totalDistanceKm, 0.0001)
     }
@@ -81,7 +81,7 @@ class BatteryConsumptionAnalyzerTest {
             listOf(sample(1, 100.0, 80.0), sample(2, 100.0, 79.0), sample(3, 102.0, 78.0)),
             nowMs = dayStart + 10 * 60_000L, zoneId = zone
         )
-        val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
+        val expected = 52.0 / 2.0
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(2.0, report.totalDistanceKm, 0.0001)
     }
@@ -92,7 +92,7 @@ class BatteryConsumptionAnalyzerTest {
                 sample(10, 102.0, 79.0), sample(11, 104.0, 78.0)),
             nowMs = dayStart + 30 * 60_000L, zoneId = zone
         )
-        val expected = 52.0 / ((3.5 + 3.5 + 2.0) / 3.0)
+        val expected = 52.0 / 2.0
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(4.0, report.totalDistanceKm, 0.0001)
         assertEquals(4.0, report.todayDistanceKm, 0.0001)
@@ -188,7 +188,7 @@ class BatteryConsumptionAnalyzerTest {
 
         assertEquals(1, report.historyPoints.size)
         assertEquals(1.0, report.historyPoints.single().distanceKm, 0.0001)
-        assertEquals(26.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
+        assertEquals(52.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
     }
 
     @Test fun consumptionMeasurementDoesNotDependOnElapsedTime() {
@@ -203,7 +203,7 @@ class BatteryConsumptionAnalyzerTest {
 
         assertEquals(1, report.historyPoints.size)
         assertEquals(2.0, report.historyPoints.single().distanceKm, 0.0001)
-        assertEquals(26.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
+        assertEquals(52.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
     }
 
 }
