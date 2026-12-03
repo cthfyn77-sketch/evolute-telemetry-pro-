@@ -93,7 +93,8 @@ internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryC
         headerValue = lastMeasuredPoint?.let {
             String.format(java.util.Locale("ru", "RU"), "%.1f кВт·ч/100 км", it.consumptionKwhPer100Km)
         } ?: "—",
-        headerColor = lastMeasuredPoint?.let { consumptionColor(it.consumptionKwhPer100Km.toFloat()) } ?: Color.White)
+        headerColor = lastMeasuredPoint?.let { consumptionColor(it.consumptionKwhPer100Km.toFloat()) } ?: Color.White,
+        kilometerGrid = title == "Расход за поездку")
 }
 
 @Composable
@@ -148,7 +149,8 @@ private fun MetricChart(
     colorFor: (Float) -> Color,
     gradientStops: List<Pair<Float, Color>>? = null,
     headerValue: String? = null,
-    headerColor: Color? = null
+    headerColor: Color? = null,
+    kilometerGrid: Boolean = false
 ) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = TabPanel)) {
@@ -200,6 +202,14 @@ private fun MetricChart(
                         val fraction = if (ticks.size <= 1) 0f else i.toFloat() / (ticks.size - 1).toFloat()
                         val yy = top + (bottom - top) * fraction
                         drawLine(Color(0xFF78909C).copy(alpha = 0.22f), Offset(left, yy), Offset(right, yy), 1f)
+                    }
+                    if (kilometerGrid && points.isNotEmpty()) {
+                        val lastKilometre = points.last().x.toInt()
+                        for (kilometre in 1..lastKilometre) {
+                            val px = left + ((kilometre.toFloat() - firstX) / spanX).coerceIn(0f, 1f) * (right - left)
+                            drawLine(Color(0xFF78909C).copy(alpha = 0.14f),
+                                Offset(px, top), Offset(px, bottom), 0.8f)
+                        }
                     }
                     for (i in 1 until points.size) {
                         val a = points[i - 1]
