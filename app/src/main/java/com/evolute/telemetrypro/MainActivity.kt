@@ -526,9 +526,9 @@ private fun TelemetryProApp(
                             ) {
                                 VehicleDoorStateResolver.State.OPEN -> "Открыт"
                                 VehicleDoorStateResolver.State.CLOSED -> "Закрыт"
-                                VehicleDoorStateResolver.State.UNKNOWN -> "Состояние дверей недоступно"
+                                VehicleDoorStateResolver.State.UNKNOWN -> "Состояние недоступно"
                             }
-                            else -> "Состояние автомобиля неизвестно"
+                            else -> "Состояние недоступно"
                         }
                         val rangeDescription = when (estimate?.source) {
                             RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
@@ -876,6 +876,11 @@ private fun TripDualAxisChart(
             repeat(4) { i ->
                 val y = top + height * i / 3f
                 drawLine(Color.White.copy(alpha = 0.12f), Offset(left, y), Offset(right, y), 1.dp.toPx())
+            }
+            // Kilometer grid: one subtle vertical guide for every completed kilometre.
+            for (kilometer in 1..maxDistance.toInt()) {
+                val x = left + (kilometer / maxDistance).toFloat() * width
+                drawLine(Color.White.copy(alpha = 0.09f), Offset(x, top), Offset(x, bottom), 0.75.dp.toPx())
             }
             drawLine(Color.White.copy(alpha = 0.35f), Offset(left, top), Offset(left, bottom), 1.dp.toPx())
             drawLine(Color.White.copy(alpha = 0.35f), Offset(right, top), Offset(right, bottom), 1.dp.toPx())
