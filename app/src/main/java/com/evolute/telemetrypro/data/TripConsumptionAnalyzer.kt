@@ -27,7 +27,19 @@ object TripConsumptionAnalyzer {
         val completedTrips: List<TripSummary>,
         val dailySummaries: List<DailySummary>,
         val currentTrip: TripSummary? = null
-    )
+    ) {
+        /** Current trip stays in the chart slot; otherwise pin the latest finished trip there. */
+        val displayedTrip: TripSummary?
+            get() = currentTrip ?: completedTrips.maxByOrNull { it.trip.endedAtMs }
+
+        /** The pinned finished trip enters this list only after a new current trip starts. */
+        val completedTripsForList: List<TripSummary>
+            get() {
+                if (currentTrip != null) return completedTrips
+                val pinnedStart = displayedTrip?.trip?.startedAtMs ?: return completedTrips
+                return completedTrips.filterNot { it.trip.startedAtMs == pinnedStart }
+            }
+    }
 
     fun analyze(
         tripReport: TripHistoryAnalyzer.Report,

@@ -326,6 +326,14 @@ object TripHistoryAnalyzer {
         var gapPending = false
 
         fun resetAt(sample: TripHistorySample) {
+            if (result.isEmpty()) {
+                result += TripChartPoint(
+                    capturedAtMs = sample.capturedAtMs,
+                    consumptionKwhPer100Km = null,
+                    speedKmh = 0.0,
+                    distanceKm = 0.0
+                )
+            }
             previous = sample
             nextCheckpointOdometer = sample.odometerKm + 1.0
             previousCheckpointAtMs = sample.capturedAtMs.toDouble()
