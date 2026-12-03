@@ -87,6 +87,8 @@ object TripConsumptionAnalyzer {
                 // The trip value is the latest rolling-three measurement shown at the end
                 // of the same graph, not a second average across all historical graph points.
                 averageConsumptionKwhPer100Km = tripGraphPoints
+                    .asSequence()
+                    .filterNot { it.estimated }
                     .maxByOrNull { it.capturedAtMs }
                     ?.consumptionKwhPer100Km,
                 chartPoints = chartPoints
