@@ -206,4 +206,45 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(26.0, report.historyPoints.single().consumptionKwhPer100Km, 0.0001)
     }
 
+    @Test fun completedTripGraphStaysVisibleUntilTheNextTripStartsAndUsesFreshBaseline() {
+        val firstTripStart = dayStart
+        val firstTripSamples = listOf(
+            TripHistorySample(firstTripStart, 100.0, 80.0, true),
+            TripHistorySample(firstTripStart + 60_000L, 102.0, 79.0, true),
+            TripHistorySample(firstTripStart + 3 * 60_000L, 104.0, 79.0, true),
+            TripHistorySample(firstTripStart + 18 * 60_000L, 104.0, 79.0, true)
+        )
+
+        val completedReport = BatteryConsumptionAnalyzer.analyze(
+            firstTripSamples,
+            nowMs = firstTripStart + 19 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(3, completedReport.currentTripPoints.size)
+        assertTrue(completedReport.currentTripPoints.first().estimated)
+        assertEquals(4.0, completedReport.currentTripPoints.last().distanceKm, 0.0001)
+        assertEquals(26.0,
+            completedReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
+
+        val nextTripSamples = firstTripSamples + listOf(
+            TripHistorySample(firstTripStart + 19 * 60_000L, 105.0, 79.0, true),
+            TripHistorySample(firstTripStart + 20 * 60_000L, 106.0, 78.0, true)
+        )
+        val nextTripReport = BatteryConsumptionAnalyzer.analyze(
+            nextTripSamples,
+            nowMs = firstTripStart + 21 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(2, nextTripReport.currentTripPoints.size)
+        assertEquals(0.0, nextTripReport.currentTripPoints.first().distanceKm, 0.0001)
+        assertTrue(nextTripReport.currentTripPoints.first().estimated)
+        assertEquals(2.0, nextTripReport.currentTripPoints.last().distanceKm, 0.0001)
+        assertEquals(26.0,
+            nextTripReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
+        assertEquals(26.0,
+            nextTripReport.historyPoints.last().consumptionKwhPer100Km, 0.0001)
+    }
+
 }
