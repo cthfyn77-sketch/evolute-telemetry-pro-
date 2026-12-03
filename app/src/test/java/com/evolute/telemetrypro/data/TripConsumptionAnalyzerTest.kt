@@ -18,12 +18,12 @@ class TripConsumptionAnalyzerTest {
         startSocPercent = 80.0,
         endSocPercent = 70.0,
         chartPoints = listOf(
-            TripHistoryAnalyzer.TripChartPoint(start + 1_000L, null, 30.0),
-            TripHistoryAnalyzer.TripChartPoint(end - 1_000L, null, 40.0)
+            TripHistoryAnalyzer.TripChartPoint(start + 1_000L, null, 30.0, distanceKm = 1.0),
+            TripHistoryAnalyzer.TripChartPoint(end - 1_000L, null, 40.0, distanceKm = 3.0)
         )
     )
-    private fun graph(at: Long, value: Double, gapBefore: Boolean = false) =
-        BatteryConsumptionAnalyzer.Point(0.0, value, at, gapBefore)
+    private fun graph(at: Long, value: Double, gapBefore: Boolean = false, distanceKm: Double = 0.0) =
+        BatteryConsumptionAnalyzer.Point(distanceKm, value, at, gapBefore)
 
     private fun report(vararg trips: TripHistoryAnalyzer.Trip) =
         TripHistoryAnalyzer.Report(
@@ -97,4 +97,58 @@ class TripConsumptionAnalyzerTest {
         assertEquals(20.0, TripConsumptionAnalyzer.averageForPeriod(points, 1_000L, 3_000L)!!, 0.0001)
         assertNull(TripConsumptionAnalyzer.averageForPeriod(points, 4_000L, 5_000L))
     }
+
+    @Test fun currentTripSummaryJoinsLiveBatteryConsumptionAndPerKilometreSpeed() {
+        val current = trip(1_000L, 10_000L, 2.0).copy(completed = false)
+        val currentGraph = listOf(
+            BatteryConsumptionAnalyzer.Point(0.0, 20.0, 1_000L, estimated = true),
+            BatteryConsumptionAnalyzer.Point(1.0, 24.0, 5_000L)
+        )
+
+        val result = TripConsumptionAnalyzer.analyze(
+            report(current),
+            emptyList(),
+            zone,
+            currentTripGraphPoints = currentGraph
+        )
+
+        assertTrue(result.completedTrips.isEmpty())
+        val summary = result.currentTrip!!
+        assertEquals(2, summary.chartPoints.count { it.consumptionKwhPer100Km != null })
+        assertEquals(2, summary.chartPoints.count { it.speedKmh != null })
+        assertEquals(listOf(0.0, 1.0), summary.chartPoints
+            .filter { it.consumptionKwhPer100Km != null }
+            .map { it.distanceKm!! })
+        assertEquals(1.0, summary.chartPoints.first { it.speedKmh != null }.distanceKm!!, 0.0001)
+    }
+
+    @Test fun completedTripConsumptionDistanceIsRelativeToTripStart() {
+        val trip = trip(10_000L, 20_000L, 4.0)
+        val tripReport = TripHistoryAnalyzer.Report(
+            trips = listOf(trip),
+            excludedGaps = 0,
+            ignoredOdometerJumps = 0,
+            sampleCount = 0,
+            distanceTodayKm = 0.0,
+            distanceSinceLastChargeKm = null,
+            odometerIntervals = listOf(
+                TripHistoryAnalyzer.OdometerInterval(1_000L, 10_000L, 10.0),
+                TripHistoryAnalyzer.OdometerInterval(10_000L, 15_000L, 2.0),
+                TripHistoryAnalyzer.OdometerInterval(15_000L, 20_000L, 2.0)
+            )
+        )
+        val result = TripConsumptionAnalyzer.analyze(
+            tripReport,
+            listOf(
+                graph(12_000L, 18.0, distanceKm = 12.0),
+                graph(18_000L, 22.0, distanceKm = 14.0)
+            ),
+            zone
+        )
+
+        val consumptionPoints = result.completedTrips.single().chartPoints
+            .filter { it.consumptionKwhPer100Km != null }
+        assertEquals(listOf(2.0, 4.0), consumptionPoints.map { it.distanceKm!! })
+    }
+
 }

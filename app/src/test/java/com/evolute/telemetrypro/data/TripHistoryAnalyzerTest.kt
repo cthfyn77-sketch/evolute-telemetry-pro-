@@ -314,7 +314,7 @@ class TripHistoryAnalyzerTest {
         assertEquals(24.0, trip.chartPoints.single { it.speedKmh != null }.speedKmh!!, 0.0001)
     }
 
-    @Test fun telemetryGapBreaksPerKilometreSpeedSeriesWithoutInventingValues() {
+    @Test fun telemetryGapUsesAggregateOdometerAndTimeDeltaForPerKilometreSpeed() {
         val trip = analyzeCompleted(listOf(
             sample(1_000L, 10.0),
             sample(31_000L, 10.5),
@@ -324,7 +324,9 @@ class TripHistoryAnalyzerTest {
         )).trips.single()
 
         assertTrue(trip.chartPoints.any { it.breakBeforeSpeed })
-        assertEquals(listOf(60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertEquals(listOf(1.0, 2.0), trip.chartPoints.mapNotNull { it.distanceKm })
+        assertEquals(listOf(3_600_000.0 / 299_000.0, 60.0),
+            trip.chartPoints.mapNotNull { it.speedKmh })
     }
 
     @Test fun averageSpeedUsesDistanceDividedByFullTripDurationIncludingStops() {

@@ -25,47 +25,64 @@ object TripConsumptionAnalyzer {
 
     data class Report(
         val completedTrips: List<TripSummary>,
-        val dailySummaries: List<DailySummary>
+        val dailySummaries: List<DailySummary>,
+        val currentTrip: TripSummary? = null
     )
 
     fun analyze(
         tripReport: TripHistoryAnalyzer.Report,
         batteryGraphPoints: List<BatteryConsumptionAnalyzer.Point>,
-        zoneId: ZoneId = ZoneId.of("Europe/Moscow")
+        zoneId: ZoneId = ZoneId.of("Europe/Moscow"),
+        currentTripGraphPoints: List<BatteryConsumptionAnalyzer.Point> = emptyList()
     ): Report {
         val validGraphPoints = batteryGraphPoints.filter {
             it.capturedAtMs > 0L && it.consumptionKwhPer100Km.isFinite() &&
                 it.consumptionKwhPer100Km >= 0.0
         }
-        val summaries = tripReport.completedTrips.map { trip ->
-            val tripGraphPoints = validGraphPoints.filter {
+
+        fun buildSummary(
+            trip: TripHistoryAnalyzer.Trip,
+            graphPoints: List<BatteryConsumptionAnalyzer.Point>,
+            distanceOffsetKm: Double
+        ): TripSummary {
+            val tripGraphPoints = graphPoints.filter {
                 it.capturedAtMs in trip.startedAtMs..trip.endedAtMs
             }
             val consumptionByTime = linkedMapOf<Long, Double?>()
+            val consumptionDistanceByTime = linkedMapOf<Long, Double>()
             val consumptionBreaks = mutableSetOf<Long>()
             var previousConsumptionAtMs: Long? = null
+            var previousConsumptionDistanceKm: Double? = null
             tripGraphPoints.sortedBy { it.capturedAtMs }.forEach { point ->
                 val previousAt = previousConsumptionAtMs
                 if (point.gapBefore && previousAt != null && point.capturedAtMs > previousAt) {
                     val gapAt = previousAt + (point.capturedAtMs - previousAt) / 2L
                     consumptionByTime[gapAt] = null
+                    val previousDistance = previousConsumptionDistanceKm ?: point.distanceKm
+                    consumptionDistanceByTime[gapAt] =
+                        (previousDistance + point.distanceKm) / 2.0 - distanceOffsetKm
                     consumptionBreaks += gapAt
                 }
                 consumptionByTime[point.capturedAtMs] = point.consumptionKwhPer100Km
+                consumptionDistanceByTime[point.capturedAtMs] = point.distanceKm - distanceOffsetKm
                 previousConsumptionAtMs = point.capturedAtMs
+                previousConsumptionDistanceKm = point.distanceKm
             }
+
             val speedPointsByTime = trip.chartPoints.associateBy { it.capturedAtMs }
             val timestamps = (consumptionByTime.keys + speedPointsByTime.keys).distinct().sorted()
             val chartPoints = timestamps.map { at ->
+                val speedPoint = speedPointsByTime[at]
                 TripHistoryAnalyzer.TripChartPoint(
                     capturedAtMs = at,
                     consumptionKwhPer100Km = consumptionByTime[at],
-                    speedKmh = speedPointsByTime[at]?.speedKmh,
+                    speedKmh = speedPoint?.speedKmh,
                     breakBeforeConsumption = at in consumptionBreaks,
-                    breakBeforeSpeed = speedPointsByTime[at]?.breakBeforeSpeed == true
+                    breakBeforeSpeed = speedPoint?.breakBeforeSpeed == true,
+                    distanceKm = consumptionDistanceByTime[at] ?: speedPoint?.distanceKm
                 )
             }
-            TripSummary(
+            return TripSummary(
                 trip = trip,
                 averageConsumptionKwhPer100Km = tripGraphPoints
                     .map { it.consumptionKwhPer100Km }
@@ -73,6 +90,17 @@ object TripConsumptionAnalyzer {
                     ?.average(),
                 chartPoints = chartPoints
             )
+        }
+
+        val summaries = tripReport.completedTrips.map { trip ->
+            val distanceBeforeTripKm = tripReport.odometerIntervals.asSequence()
+                .filter { it.toAtMs <= trip.startedAtMs }
+                .sumOf { it.distanceKm }
+            buildSummary(trip, validGraphPoints, distanceBeforeTripKm)
+        }
+
+        val currentTrip = tripReport.trips.lastOrNull { !it.completed }?.let { trip ->
+            buildSummary(trip, currentTripGraphPoints, 0.0)
         }
 
         val dailySummaries = summaries
@@ -94,7 +122,7 @@ object TripConsumptionAnalyzer {
                     }.takeIf { it.isNotEmpty() }?.average()
                 )
             }
-        return Report(summaries, dailySummaries)
+        return Report(summaries, dailySummaries, currentTrip)
     }
 
     /** Arithmetic mean of the same plotted graph values inside the selected time window. */

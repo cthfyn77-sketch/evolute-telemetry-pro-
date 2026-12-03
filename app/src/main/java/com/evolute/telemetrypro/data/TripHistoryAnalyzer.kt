@@ -66,7 +66,9 @@ object TripHistoryAnalyzer {
         val consumptionKwhPer100Km: Double?,
         val speedKmh: Double?,
         val breakBeforeConsumption: Boolean = false,
-        val breakBeforeSpeed: Boolean = false
+        val breakBeforeSpeed: Boolean = false,
+        /** Cumulative distance from the beginning of this trip, in kilometres. */
+        val distanceKm: Double? = null
     )
 
     data class Report(
@@ -311,21 +313,17 @@ object TripHistoryAnalyzer {
 
     /**
      * Builds one speed value for every completed 1 km odometer interval.
-     * Checkpoint times are interpolated only inside short, continuous, plausible online intervals.
-     * A telemetry gap, charging interval, rollback, or implausible jump breaks the graph.
+     * When telemetry is missing, the interval average is derived from the last and next trusted
+     * odometer/time values. The first point after a gap starts a new visual segment.
+     * Charging, rollback, and implausible odometer jumps still break the series.
      */
     private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
         val result = mutableListOf<TripChartPoint>()
         var previous: TripHistorySample? = null
         var nextCheckpointOdometer: Double? = null
         var previousCheckpointAtMs: Double? = null
-
-        fun addGap(atMs: Long) {
-            val last = result.lastOrNull()
-            if (last == null || last.consumptionKwhPer100Km != null || last.speedKmh != null) {
-                result += TripChartPoint(atMs, null, null, breakBeforeSpeed = true)
-            }
-        }
+        var distanceCoveredKm = 0.0
+        var gapPending = false
 
         fun resetAt(sample: TripHistorySample) {
             previous = sample
@@ -334,11 +332,18 @@ object TripHistoryAnalyzer {
         }
 
         for (sample in samples) {
-            if (!sample.online || sample.charging) {
-                if (previous != null) addGap(sample.capturedAtMs)
+            if (sample.charging) {
+                if (previous != null) gapPending = true
                 previous = null
                 nextCheckpointOdometer = null
                 previousCheckpointAtMs = null
+                continue
+            }
+
+            // Keep the last online baseline through offline snapshots. On reconnect,
+            // calculate one aggregate distance/time delta instead of dropping the interval.
+            if (!sample.online) {
+                if (previous != null) gapPending = true
                 continue
             }
 
@@ -350,15 +355,18 @@ object TripHistoryAnalyzer {
 
             val elapsedMs = sample.capturedAtMs - from.capturedAtMs
             val deltaKm = sample.odometerKm - from.odometerKm
-            val continuous = elapsedMs in 1..MAX_SAMPLE_GAP_MS
-            val validDistance = deltaKm >= 0.0 &&
+            val validInterval = elapsedMs > 0L && deltaKm >= 0.0 &&
                 (deltaKm == 0.0 || isPlausibleDistance(deltaKm, elapsedMs))
 
-            if (!continuous || !validDistance) {
-                addGap(sample.capturedAtMs)
+            if (!validInterval) {
+                gapPending = true
                 resetAt(sample)
                 continue
             }
+
+            // A long interval is still usable: each kilometre checkpoint uses the
+            // average speed derived from the last and the new trusted odometer/time values.
+            if (elapsedMs > MAX_SAMPLE_GAP_MS) gapPending = true
 
             if (deltaKm > 0.0) {
                 var checkpoint = nextCheckpointOdometer
@@ -370,9 +378,16 @@ object TripHistoryAnalyzer {
                     if (intervalMs != null && intervalMs > 0.0) {
                         val speedKmh = 3_600_000.0 / intervalMs
                         if (speedKmh.isFinite() && speedKmh in 0.0..250.0) {
-                            result += TripChartPoint(checkpointAtMs.toLong(), null, speedKmh)
+                            result += TripChartPoint(
+                                capturedAtMs = checkpointAtMs.toLong(),
+                                consumptionKwhPer100Km = null,
+                                speedKmh = speedKmh,
+                                breakBeforeSpeed = gapPending,
+                                distanceKm = distanceCoveredKm + (checkpoint - from.odometerKm)
+                            )
+                            gapPending = false
                         } else {
-                            addGap(checkpointAtMs.toLong())
+                            gapPending = true
                         }
                     }
                     previousCheckpointAt = checkpointAtMs
@@ -380,6 +395,7 @@ object TripHistoryAnalyzer {
                 }
                 nextCheckpointOdometer = checkpoint
                 previousCheckpointAtMs = previousCheckpointAt
+                distanceCoveredKm += deltaKm
             }
             previous = sample
         }
