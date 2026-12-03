@@ -86,13 +86,15 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
             stock_range = sensors.get("remainsBatteryMileage")
             if soc is None or odometer is None:
                 raise ValueError("evaconnect вернул телеметрию без SOC или одометра")
+            ready_value = getattr(telemetry, "is_car_state_ready", None)
+            ready = ready_value if isinstance(ready_value, bool) else None
             payload = {
                 "ok": True,
                 "soc": float(soc),
                 "odometer": float(odometer),
                 "stock_range": None if stock_range in (None, "") else float(stock_range),
                 "online": bool(getattr(telemetry, "is_online", False)),
-                "ready": bool(getattr(telemetry, "is_car_state_ready", False)),
+                "ready": ready,
                 "updated_at": str(getattr(telemetry, "car_state_updated_at", "") or ""),
                 # Preserve the complete decoded telemetry response, including
                 # top-level fields and every sensor. Redact account/vehicle identifiers.
