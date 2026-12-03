@@ -82,6 +82,7 @@ import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.SocSample
 import com.evolute.telemetrypro.data.VehicleMovementState
+import com.evolute.telemetrypro.data.VehicleDoorStateResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -520,7 +521,13 @@ private fun TelemetryProApp(
                             } ?: ""
                             vehicleState == VehicleMovementState.State.IN_TRANSIT -> "Движение подтверждено одометром"
                             vehicleState == VehicleMovementState.State.READY_TO_DRIVE -> "Готов к поездке"
-                            vehicleState == VehicleMovementState.State.PARKED -> "На стоянке"
+                            vehicleState == VehicleMovementState.State.PARKED -> when (
+                                VehicleDoorStateResolver.resolve(snapshot?.sensors.orEmpty())
+                            ) {
+                                VehicleDoorStateResolver.State.OPEN -> "Открыт"
+                                VehicleDoorStateResolver.State.CLOSED -> "Закрыт"
+                                VehicleDoorStateResolver.State.UNKNOWN -> "Состояние дверей недоступно"
+                            }
                             else -> "Состояние автомобиля неизвестно"
                         }
                         val rangeDescription = when (estimate?.source) {
@@ -611,7 +618,7 @@ private fun TelemetryProApp(
                         val todayTrips = report?.completedTrips.orEmpty().filter {
                             java.time.Instant.ofEpochMilli(it.trip.startedAtMs).atZone(zone).toLocalDate() == today
                         }
-                        val completedTripsInPeriod = report?.completedTrips.orEmpty().filter {
+                        val completedTripsInPeriod = report?.completedTripsForList.orEmpty().filter {
                             TripHistoryPeriod.includes(
                                 it.trip.startedAtMs,
                                 completedTripsPeriod,
@@ -659,9 +666,12 @@ private fun TelemetryProApp(
                             } ?: "—", Modifier.weight(1f))
                         }
 
-                        report?.currentTrip?.let { current ->
+                        report?.displayedTrip?.let { displayed ->
+                            val isCurrentTrip = !displayed.trip.completed
+                            val tripHeading = if (isCurrentTrip) "Текущая поездка" else "Последняя поездка"
+                            val tripState = if (isCurrentTrip) "в процессе" else "завершена"
                             Spacer(Modifier.height(12.dp))
-                            Text("Текущая поездка", color = Cyan, fontSize = 16.sp)
+                            Text(tripHeading, color = Cyan, fontSize = 16.sp)
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
@@ -669,11 +679,11 @@ private fun TelemetryProApp(
                                 colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text("${"%.1f".format(current.trip.distanceKm)} км • в движении",
+                                    Text("${"%.1f".format(displayed.trip.distanceKm)} км • $tripState",
                                         color = Color.White, fontSize = 15.sp)
                                     TripDualAxisChart(
-                                        points = current.chartPoints,
-                                        distanceKm = current.trip.distanceKm
+                                        points = displayed.chartPoints,
+                                        distanceKm = displayed.trip.distanceKm
                                     )
                                 }
                             }
@@ -853,10 +863,10 @@ private fun TripDualAxisChart(
             Modifier.width(43.dp).height(150.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(consumptionMax.toInt().toString(), color = Color(0xFF22C55E), fontSize = 9.sp)
+            Text(consumptionMax.toInt().toString(), color = consumptionColor(consumptionMax.toFloat()), fontSize = 9.sp)
             Text("0", color = Muted, fontSize = 9.sp)
         }
-        Canvas(Modifier.weight(1f).height(150.dp)) {
+        Canvas(Modifier.weight(1f).height(150.dp).background(Color(0xFF14212A), RoundedCornerShape(9.dp))) {
             val left = 2.dp.toPx()
             val right = size.width - 2.dp.toPx()
             val top = 7.dp.toPx()
@@ -874,22 +884,23 @@ private fun TripDualAxisChart(
                 value: (TripHistoryAnalyzer.TripChartPoint) -> Double?,
                 breakBefore: (TripHistoryAnalyzer.TripChartPoint) -> Boolean,
                 max: Double,
-                color: Color
+                colorForValue: (Double) -> Color
             ) {
-                var segment = mutableListOf<Offset>()
+                var segment = mutableListOf<Pair<Offset, Double>>()
 
                 fun flushSegment() {
                     if (segment.isEmpty()) return
                     if (segment.size == 1) {
-                        drawCircle(color, radius = 1.4.dp.toPx(), center = segment.single())
+                        val point = segment.single()
+                        drawCircle(colorForValue(point.second), radius = 1.4.dp.toPx(), center = point.first)
                     } else {
                         val path = Path().apply {
-                            moveTo(segment.first().x, segment.first().y)
+                            moveTo(segment.first().first.x, segment.first().first.y)
                             for (i in 0 until segment.lastIndex) {
-                                val p0 = segment[(i - 1).coerceAtLeast(0)]
-                                val p1 = segment[i]
-                                val p2 = segment[i + 1]
-                                val p3 = segment[(i + 2).coerceAtMost(segment.lastIndex)]
+                                val p0 = segment[(i - 1).coerceAtLeast(0)].first
+                                val p1 = segment[i].first
+                                val p2 = segment[i + 1].first
+                                val p3 = segment[(i + 2).coerceAtMost(segment.lastIndex)].first
                                 val c1 = Offset(
                                     (p1.x + (p2.x - p0.x) / 6f).coerceIn(p1.x, p2.x),
                                     (p1.y + (p2.y - p0.y) / 6f).coerceIn(top, bottom)
@@ -901,7 +912,20 @@ private fun TripDualAxisChart(
                                 cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
                             }
                         }
-                        drawPath(path, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                        val lineBrush = Brush.linearGradient(
+                            colors = listOf(colorForValue(segment.first().second), colorForValue(segment.last().second)),
+                            start = segment.first().first,
+                            end = segment.last().first
+                        )
+                        drawPath(path, lineBrush,
+                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                        // Fine dotted overlay marks each measured interval without hiding the main curve.
+                        drawPath(path, lineBrush,
+                            style = Stroke(
+                                width = 1.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
+                            ))
                     }
                     segment = mutableListOf()
                 }
@@ -913,7 +937,7 @@ private fun TripDualAxisChart(
                     if (v != null && v.isFinite() && km != null) {
                         val x = left + (km / maxDistance).toFloat().coerceIn(0f, 1f) * width
                         val y = bottom - (v / max).toFloat().coerceIn(0f, 1f) * height
-                        segment += Offset(x, y)
+                        segment += Offset(x, y) to v
                     }
                 }
                 flushSegment()
@@ -923,13 +947,13 @@ private fun TripDualAxisChart(
                 value = { it.consumptionKwhPer100Km },
                 breakBefore = { it.breakBeforeConsumption },
                 max = consumptionMax,
-                color = Color(0xFF22C55E)
+                colorForValue = { consumptionColor(it.toFloat()) }
             )
             drawSeries(
                 value = { it.speedKmh },
                 breakBefore = { it.breakBeforeSpeed },
                 max = speedMax,
-                color = Color(0xFF3B82F6)
+                colorForValue = { Color(0xFF3B82F6) }
             )
         }
         Column(
@@ -946,7 +970,7 @@ private fun TripDualAxisChart(
         Text("${"%.1f".format(maxDistance)} км", color = Muted, fontSize = 9.sp)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("● Расход, кВт·ч/100 км", color = Color(0xFF22C55E), fontSize = 10.sp)
+        Text("● Расход, кВт·ч/100 км", color = consumptionColor((consumptionValues.average().takeIf { it.isFinite() } ?: 14.0).toFloat()), fontSize = 10.sp)
         Text("● Скорость, км/ч", color = Color(0xFF3B82F6), fontSize = 10.sp)
     }
     Text("Пройдено, км", color = Muted, fontSize = 9.sp)

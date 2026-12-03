@@ -297,7 +297,8 @@ class TripHistoryAnalyzerTest {
             sample(121_000L, 12.0, speed = 0.0)
         )).trips.single()
 
-        assertEquals(listOf(60.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertEquals(listOf(0.0, 60.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertEquals(0.0, trip.chartPoints.first { it.speedKmh != null }.distanceKm!!, 0.0001)
         assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
     }
 
@@ -311,7 +312,7 @@ class TripHistoryAnalyzerTest {
             sample(151_000L, 11.0)
         )).trips.single()
 
-        assertEquals(24.0, trip.chartPoints.single { it.speedKmh != null }.speedKmh!!, 0.0001)
+        assertEquals(24.0, trip.chartPoints.last { it.speedKmh != null }.speedKmh!!, 0.0001)
     }
 
     @Test fun telemetryGapUsesAggregateOdometerAndTimeDeltaForPerKilometreSpeed() {
@@ -324,8 +325,8 @@ class TripHistoryAnalyzerTest {
         )).trips.single()
 
         assertTrue(trip.chartPoints.any { it.breakBeforeSpeed })
-        assertEquals(listOf(1.0, 2.0), trip.chartPoints.mapNotNull { it.distanceKm })
-        assertEquals(listOf(3_600_000.0 / 299_000.0, 60.0),
+        assertEquals(listOf(0.0, 1.0, 2.0), trip.chartPoints.mapNotNull { it.distanceKm })
+        assertEquals(listOf(0.0, 3_600_000.0 / 299_000.0, 60.0),
             trip.chartPoints.mapNotNull { it.speedKmh })
     }
 
