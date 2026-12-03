@@ -1282,8 +1282,25 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 
 @Composable
 private fun ChargingOverlay(soc: Double?) {
+    var previousSoc by remember { mutableStateOf(soc) }
+    var socFlowActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(soc) {
+        val previous = previousSoc
+        previousSoc = soc
+        if (soc != null && previous != null && soc > previous + 0.0001) {
+            // EVACONNECT polling is every 30 seconds; keep the flow active until
+            // the next expected sample, then stop if SOC has not increased again.
+            socFlowActive = true
+            kotlinx.coroutines.delay(35_000)
+            socFlowActive = false
+        } else {
+            socFlowActive = false
+        }
+    }
+
     val transition = rememberInfiniteTransition(label = "charging-energy-flow")
-    val phase = transition.animateFloat(
+    val animatedPhase = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1292,7 +1309,7 @@ private fun ChargingOverlay(soc: Double?) {
         ),
         label = "charging-energy-phase"
     ).value
-    val pulse = transition.animateFloat(
+    val animatedPulse = transition.animateFloat(
         initialValue = 0.72f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1301,6 +1318,8 @@ private fun ChargingOverlay(soc: Double?) {
         ),
         label = "charging-soc-pulse"
     ).value
+    val phase = if (socFlowActive) animatedPhase else 0f
+    val pulse = if (socFlowActive) animatedPulse else 1f
 
     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -1316,7 +1335,7 @@ private fun ChargingOverlay(soc: Double?) {
             )
             val centerX = size.width * 0.5f
             for (index in 0..4) {
-                val progress = (phase + index / 5f) % 1f
+                val progress = if (socFlowActive) (phase + index / 5f) % 1f else 0f
                 val leftX = startX + (centerX - startX) * progress
                 val rightX = endX + (centerX - endX) * progress
                 val dotColor = Cyan.copy(alpha = 0.45f + pulse * 0.45f)
