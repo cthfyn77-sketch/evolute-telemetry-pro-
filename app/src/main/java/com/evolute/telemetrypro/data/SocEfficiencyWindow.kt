@@ -3,11 +3,15 @@ package com.evolute.telemetrypro.data
 import java.util.ArrayDeque
 
 /** Shared rolling efficiency window: three slots seeded with 3.5 km per 1% SOC. */
-internal class SocEfficiencyWindow {
+internal class SocEfficiencyWindow(
+    private val seedWithDefault: Boolean = true
+) {
     private val values = ArrayDeque<Double>(WINDOW_SIZE)
     private var measuredObservations = 0
 
-    init { repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) } }
+    init {
+        if (seedWithDefault) repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) }
+    }
 
     data class State(
         val kmPerSocPercent: Double,
@@ -21,7 +25,7 @@ internal class SocEfficiencyWindow {
         ) {
             val rate = distanceKm / socDropPercent
             if (rate.isFinite() && rate > EPSILON) {
-                values.removeFirst()
+                if (values.size == WINDOW_SIZE) values.removeFirst()
                 values.addLast(rate)
                 measuredObservations = (measuredObservations + 1).coerceAtMost(WINDOW_SIZE)
             }
@@ -31,11 +35,19 @@ internal class SocEfficiencyWindow {
 
     fun reset() {
         values.clear()
-        repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) }
+        if (seedWithDefault) repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) }
         measuredObservations = 0
     }
 
-    fun state() = State(values.average(), measuredObservations, measuredObservations < WINDOW_SIZE)
+    fun state(): State {
+        val value = values.takeIf { it.isNotEmpty() }?.average() ?: DEFAULT_KM_PER_SOC_PERCENT
+        val usesInitialBaseline = if (seedWithDefault) {
+            measuredObservations < WINDOW_SIZE
+        } else {
+            values.isEmpty()
+        }
+        return State(value, measuredObservations, usesInitialBaseline)
+    }
 
     companion object {
         const val WINDOW_SIZE = 3
