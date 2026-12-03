@@ -98,6 +98,7 @@ object BatteryConsumptionAnalyzer {
             }
 
             if (currentTripStartAtMs != null && interval.capturedAtMs >= currentTripStartAtMs) {
+                if (interval.gapBefore) currentTripWindow.reset()
                 val state = currentTripWindow.add(interval.distanceKm, interval.socDropPercent)
                 currentTripPoints += Point(
                     distanceKm = canonicalDistanceAt(interval.capturedAtMs, currentTripStartAtMs),
