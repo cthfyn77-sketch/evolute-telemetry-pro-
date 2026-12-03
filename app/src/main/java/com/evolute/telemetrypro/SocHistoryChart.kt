@@ -81,21 +81,20 @@ internal fun SocHistoryChart(
                 color = socLevelColor(samples.last().soc), fontSize = 15.sp, maxLines = 1)
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Column(Modifier.width(38.dp).fillMaxHeight().padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.End) {
-            listOf("100%", "75%", "50%", "25%", "0%").forEach {
-                Text(it, color = Color(0xFFB7C4CC), fontSize = 10.sp)
+            Column(Modifier.width(38.dp).fillMaxHeight().padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.End) {
+                listOf("100%", "75%", "50%", "25%", "0%").forEach {
+                    Text(it, color = Color(0xFFB7C4CC), fontSize = 10.sp)
+                }
             }
-        }
-        Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 8.dp)
-            .background(Brush.verticalGradient(listOf(Color(0xFF43A047), Color(0xFFFFD740), Color(0xFFE53935))),
-                RoundedCornerShape(2.dp)))
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            Canvas(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.width(3.dp).fillMaxHeight().padding(vertical = 8.dp)
+                .background(Brush.verticalGradient(listOf(Color(0xFF43A047), Color(0xFFFFD740), Color(0xFFE53935))),
+                    RoundedCornerShape(2.dp)))
+            Canvas(Modifier.weight(1f).fillMaxHeight()) {
                 val left = 2f
                 val right = size.width - 3f
-                val top = 8f
-                val bottom = size.height - 8f
+                val top = 8.dp.toPx()
+                val bottom = size.height - 8.dp.toPx()
                 fun x(index: Int, time: Long) =
                     socHistoryPointX(index, time, firstTime, lastTime, left, right, samples.size, useIndexScale)
                 fun y(soc: Double) = bottom - (soc.coerceIn(0.0, 100.0).toFloat() / 100f) * (bottom - top)
@@ -149,19 +148,18 @@ internal fun SocHistoryChart(
                     drawCircle(color, radius = 4.dp.toPx(), center = Offset(px, top + 5.dp.toPx() + (index % 2) * 7.dp.toPx()))
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val fmt = java.time.format.DateTimeFormatter.ofPattern(
-                    if (span < 2 * 86_400_000f) "HH:mm" else "dd.MM"
-                ).withZone(java.time.ZoneId.systemDefault())
-                Text(fmt.format(java.time.Instant.ofEpochMilli(firstTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
-                Text(fmt.format(java.time.Instant.ofEpochMilli(lastTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                ChargingEventLegend(Color(0xFF42B8D5), "Подключение кабеля")
-                ChargingEventLegend(Color(0xFF35C978), "Начало зарядки")
-                ChargingEventLegend(Color(0xFFFFB74D), "Окончание")
-            }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val fmt = java.time.format.DateTimeFormatter.ofPattern(
+                if (span < 2 * 86_400_000f) "HH:mm" else "dd.MM"
+            ).withZone(java.time.ZoneId.systemDefault())
+            Text(fmt.format(java.time.Instant.ofEpochMilli(firstTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
+            Text(fmt.format(java.time.Instant.ofEpochMilli(lastTime)), color = Color(0xFF9FB0BA), fontSize = 9.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            ChargingEventLegend(Color(0xFF42B8D5), "Подключение кабеля")
+            ChargingEventLegend(Color(0xFF35C978), "Начало зарядки")
+            ChargingEventLegend(Color(0xFFFFB74D), "Окончание")
         }
     }
 }
