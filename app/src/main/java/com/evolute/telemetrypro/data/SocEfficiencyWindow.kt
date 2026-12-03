@@ -2,7 +2,7 @@ package com.evolute.telemetrypro.data
 
 import java.util.ArrayDeque
 
-/** Shared rolling efficiency window: three slots seeded with 3.5 km per 1% SOC. */
+/** Rolling efficiency window; callers may seed it or use only measured observations. */
 internal class SocEfficiencyWindow(
     private val seedWithDefault: Boolean = true
 ) {
