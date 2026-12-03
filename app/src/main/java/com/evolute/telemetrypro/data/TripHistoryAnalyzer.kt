@@ -312,12 +312,6 @@ object TripHistoryAnalyzer {
     }
 
     /**
-     * Builds one speed value for every completed 1 km odometer interval.
-     * When telemetry is missing, the interval average is derived from the last and next trusted
-     * odometer/time values. The first point after a gap starts a new visual segment.
-     * Charging, rollback, and implausible odometer jumps still break the series.
-     */
-    /**
      * Builds the speed series from the vehicle's measured speed sensor.
      * Each sensor reading is positioned at the cumulative odometer distance observed
      * for that snapshot. We never infer or interpolate speed from elapsed time/odometer:
