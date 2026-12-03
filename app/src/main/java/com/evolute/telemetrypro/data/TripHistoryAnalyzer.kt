@@ -317,47 +317,56 @@ object TripHistoryAnalyzer {
      * odometer/time values. The first point after a gap starts a new visual segment.
      * Charging, rollback, and implausible odometer jumps still break the series.
      */
+    /**
+     * Builds the speed series from the vehicle's measured speed sensor.
+     * Each sensor reading is positioned at the cumulative odometer distance observed
+     * for that snapshot. We never infer or interpolate speed from elapsed time/odometer:
+     * missing or invalid sensor readings create a visible break instead of a fabricated value.
+     * Odometer validation is still used only to place readings on the distance axis.
+     */
     private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
         val result = mutableListOf<TripChartPoint>()
         var previous: TripHistorySample? = null
-        var nextCheckpointOdometer: Double? = null
-        var previousCheckpointAtMs: Double? = null
         var distanceCoveredKm = 0.0
         var gapPending = false
 
-        fun resetAt(sample: TripHistorySample) {
-            if (result.isEmpty()) {
-                result += TripChartPoint(
-                    capturedAtMs = sample.capturedAtMs,
-                    consumptionKwhPer100Km = null,
-                    speedKmh = 0.0,
-                    distanceKm = 0.0
-                )
+        fun appendMeasuredSpeed(sample: TripHistorySample) {
+            val speed = sample.speedKmh?.takeIf {
+                it.isFinite() && it in 0.0..250.0
             }
-            previous = sample
-            nextCheckpointOdometer = sample.odometerKm + 1.0
-            previousCheckpointAtMs = sample.capturedAtMs.toDouble()
+            if (speed == null) {
+                if (result.isNotEmpty()) gapPending = true
+                return
+            }
+            result += TripChartPoint(
+                capturedAtMs = sample.capturedAtMs,
+                consumptionKwhPer100Km = null,
+                speedKmh = speed,
+                breakBeforeSpeed = result.isNotEmpty() && gapPending,
+                distanceKm = distanceCoveredKm
+            )
+            gapPending = false
         }
 
         for (sample in samples) {
             if (sample.charging) {
-                if (previous != null) gapPending = true
                 previous = null
-                nextCheckpointOdometer = null
-                previousCheckpointAtMs = null
+                if (result.isNotEmpty()) gapPending = true
                 continue
             }
 
-            // Keep the last online baseline through offline snapshots. On reconnect,
-            // calculate one aggregate distance/time delta instead of dropping the interval.
+            // Offline snapshots do not move the distance baseline. On reconnect,
+            // use the aggregate trusted odometer delta for the X coordinate, but
+            // do not connect the speed line across the missing telemetry period.
             if (!sample.online) {
-                if (previous != null) gapPending = true
+                if (previous != null && result.isNotEmpty()) gapPending = true
                 continue
             }
 
             val from = previous
             if (from == null) {
-                resetAt(sample)
+                previous = sample
+                appendMeasuredSpeed(sample)
                 continue
             }
 
@@ -367,45 +376,17 @@ object TripHistoryAnalyzer {
                 (deltaKm == 0.0 || isPlausibleDistance(deltaKm, elapsedMs))
 
             if (!validInterval) {
-                gapPending = true
-                resetAt(sample)
+                if (result.isNotEmpty()) gapPending = true
+                previous = sample
+                appendMeasuredSpeed(sample)
                 continue
             }
 
-            // A long interval is still usable: each kilometre checkpoint uses the
-            // average speed derived from the last and the new trusted odometer/time values.
-            if (elapsedMs > MAX_SAMPLE_GAP_MS) gapPending = true
+            if (elapsedMs > MAX_SAMPLE_GAP_MS && result.isNotEmpty()) gapPending = true
+            if (deltaKm > 0.0) distanceCoveredKm += deltaKm
 
-            if (deltaKm > 0.0) {
-                var checkpoint = nextCheckpointOdometer
-                var previousCheckpointAt = previousCheckpointAtMs
-                while (checkpoint != null && checkpoint <= sample.odometerKm + 1e-9) {
-                    val fraction = ((checkpoint - from.odometerKm) / deltaKm).coerceIn(0.0, 1.0)
-                    val checkpointAtMs = from.capturedAtMs + fraction * elapsedMs
-                    val intervalMs = previousCheckpointAt?.let { checkpointAtMs - it }
-                    if (intervalMs != null && intervalMs > 0.0) {
-                        val speedKmh = 3_600_000.0 / intervalMs
-                        if (speedKmh.isFinite() && speedKmh in 0.0..250.0) {
-                            result += TripChartPoint(
-                                capturedAtMs = checkpointAtMs.toLong(),
-                                consumptionKwhPer100Km = null,
-                                speedKmh = speedKmh,
-                                breakBeforeSpeed = gapPending,
-                                distanceKm = distanceCoveredKm + (checkpoint - from.odometerKm)
-                            )
-                            gapPending = false
-                        } else {
-                            gapPending = true
-                        }
-                    }
-                    previousCheckpointAt = checkpointAtMs
-                    checkpoint += 1.0
-                }
-                nextCheckpointOdometer = checkpoint
-                previousCheckpointAtMs = previousCheckpointAt
-                distanceCoveredKm += deltaKm
-            }
             previous = sample
+            appendMeasuredSpeed(sample)
         }
         return result
     }
