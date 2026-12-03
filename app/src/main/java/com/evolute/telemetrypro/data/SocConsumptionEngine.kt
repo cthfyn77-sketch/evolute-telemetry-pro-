@@ -33,7 +33,9 @@ internal object SocConsumptionEngine {
         input: List<Sample>,
         maxSampleGapMs: Long = DEFAULT_MAX_SAMPLE_GAP_MS,
         maxNormalPollDistanceKm: Double = MAX_NORMAL_POLL_DISTANCE_KM,
-        maxIntervalDistanceKm: Double = MAX_INTERVAL_DISTANCE_KM
+        maxIntervalDistanceKm: Double = MAX_INTERVAL_DISTANCE_KM,
+        minimumIntervalDistanceKm: Double = 0.0,
+        ignoreElapsedTime: Boolean = false
     ): Result {
         val samples = input.asSequence()
             .filter {
@@ -69,10 +71,11 @@ internal object SocConsumptionEngine {
             if (previousPoll != null) {
                 val elapsed = sample.capturedAtMs - previousPoll.capturedAtMs
                 val pollDistance = sample.odometerKm - previousPoll.odometerKm
-                if (elapsed > maxSampleGapMs ||
+                if ((!ignoreElapsedTime && elapsed > maxSampleGapMs) ||
                     pollDistance < -EPSILON ||
-                    (pollDistance > EPSILON && !OdometerDistanceValidator.isPlausible(pollDistance, elapsed)) ||
-                    pollDistance > maxIntervalDistanceKm
+                    (pollDistance > EPSILON &&
+                        ((!ignoreElapsedTime && !OdometerDistanceValidator.isPlausible(pollDistance, elapsed)) ||
+                            pollDistance > maxIntervalDistanceKm))
                 ) {
                     invalidSinceBaseline = true
                     pendingGap = true
@@ -128,9 +131,11 @@ internal object SocConsumptionEngine {
             if (abs(deltaSoc) >= MIN_SOC_CHANGE_PERCENT) {
                 val distance = sample.odometerKm - previousEvent.odometerKm
                 val elapsedFromEvent = sample.capturedAtMs - previousEvent.capturedAtMs
+                var waitForMinimumDistance = false
                 when {
                     distance < -EPSILON || distance > maxIntervalDistanceKm ||
-                        (distance > EPSILON && !OdometerDistanceValidator.isPlausible(distance, elapsedFromEvent)) -> {
+                        (!ignoreElapsedTime && distance > EPSILON &&
+                            !OdometerDistanceValidator.isPlausible(distance, elapsedFromEvent)) -> {
                         excluded++
                         pendingGap = true
                     }
@@ -148,13 +153,20 @@ internal object SocConsumptionEngine {
                         excluded++
                         pendingGap = true
                     }
+                    distance < minimumIntervalDistanceKm -> {
+                        // Keep the previous SOC/odometer event as the baseline until at least
+                        // the required road distance has accumulated.
+                        waitForMinimumDistance = true
+                    }
                     else -> {
                         intervals += Interval(distance, -deltaSoc, sample.capturedAtMs, pendingGap)
                         pendingGap = false
                     }
                 }
-                baseline = sample
-                chargingSinceBaseline = sample.charging
+                if (!waitForMinimumDistance) {
+                    baseline = sample
+                    chargingSinceBaseline = sample.charging
+                }
             }
 
             previousTelemetry = sample
