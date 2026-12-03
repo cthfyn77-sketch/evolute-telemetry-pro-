@@ -642,18 +642,18 @@ private fun TelemetryProApp(
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
-                                "\${"%.1f".format(todayDistance)} км"
+                                "${"%.1f".format(todayDistance)} км"
                             } ?: "—", Modifier.weight(1f))
                             TripStatTile("Средний расход", todayAverageConsumption?.let {
-                                "\${"%.1f".format(it)} кВт·ч/100 км"
+                                "${"%.1f".format(it)} кВт·ч/100 км"
                             } ?: "—", Modifier.weight(1f), valueColor = todayAverageConsumption?.let { consumptionColor(it.toFloat()) } ?: Color.White)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Средний пробег", todayAverageDistance?.let {
-                                "\${"%.1f".format(it)} км"
+                                "${"%.1f".format(it)} км"
                             } ?: "—", Modifier.weight(1f))
                             TripStatTile("Средняя скорость", todayAverageSpeed?.let {
-                                "\${"%.1f".format(it)} км/ч"
+                                "${"%.1f".format(it)} км/ч"
                             } ?: "—", Modifier.weight(1f))
                         }
 
@@ -667,7 +667,7 @@ private fun TelemetryProApp(
                                 colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text("\${"%.1f".format(current.trip.distanceKm)} км • в движении",
+                                    Text("${"%.1f".format(current.trip.distanceKm)} км • в движении",
                                         color = Color.White, fontSize = 15.sp)
                                     TripDualAxisChart(
                                         points = current.chartPoints,
@@ -711,9 +711,9 @@ private fun TelemetryProApp(
                                 colors = CardDefaults.cardColors(containerColor = Panel)
                             ) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Поездка \${completedTripsInPeriod.size - index} • $startTime–$endTime",
+                                    Text("Поездка ${completedTripsInPeriod.size - index} • $startTime–$endTime",
                                         color = Color.White, fontSize = 13.sp)
-                                    Text("\${"%.1f".format(trip.distanceKm)} км",
+                                    Text("${"%.1f".format(trip.distanceKm)} км",
                                         color = Color.White, fontSize = 19.sp)
                                     TripDualAxisChart(
                                         points = tripSummary.chartPoints,
@@ -723,7 +723,7 @@ private fun TelemetryProApp(
                                         TripStatTile(
                                             "Средний расход",
                                             tripSummary.averageConsumptionKwhPer100Km?.let {
-                                                "\${"%.1f".format(it)} кВт·ч/100 км"
+                                                "${"%.1f".format(it)} кВт·ч/100 км"
                                             } ?: "—",
                                             Modifier.weight(1f),
                                             valueColor = tripSummary.averageConsumptionKwhPer100Km?.let { consumptionColor(it.toFloat()) } ?: Color.White
@@ -731,7 +731,7 @@ private fun TelemetryProApp(
                                         TripStatTile(
                                             "Средняя скорость",
                                             trip.averageSpeedKmh?.let {
-                                                "\${"%.1f".format(it)} км/ч"
+                                                "${"%.1f".format(it)} км/ч"
                                             } ?: "—",
                                             Modifier.weight(1f)
                                         )
@@ -941,7 +941,7 @@ private fun TripDualAxisChart(
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("0 км", color = Muted, fontSize = 9.sp)
-        Text("\${"%.1f".format(maxDistance)} км", color = Muted, fontSize = 9.sp)
+        Text("${"%.1f".format(maxDistance)} км", color = Muted, fontSize = 9.sp)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("● Расход, кВт·ч/100 км", color = Color(0xFF22C55E), fontSize = 10.sp)
