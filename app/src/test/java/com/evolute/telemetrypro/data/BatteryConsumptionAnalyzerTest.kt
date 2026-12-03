@@ -117,4 +117,32 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(26.0, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(4.0, report.sinceChargeDistanceKm!!, 0.0001)
     }
+
+    @Test fun batteryTabTripSeriesContainsOnlyOpenTripAndMarksInitialBaselineAsEstimated() {
+        val samples = listOf(
+            TripHistorySample(dayStart, 100.0, 80.0, true),
+            TripHistorySample(dayStart + 60_000L, 100.5, 80.0, true),
+            TripHistorySample(dayStart + 120_000L, 101.0, 79.0, true),
+            TripHistorySample(dayStart + 180_000L, 102.0, 78.0, true),
+            TripHistorySample(dayStart + 240_000L, 103.0, 77.0, true)
+        )
+
+        val report = BatteryConsumptionAnalyzer.analyze(
+            samples,
+            nowMs = dayStart + 10 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(4, report.currentTripPoints.size)
+        assertEquals(0.0, report.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(52.0 / 3.5,
+            report.currentTripPoints.first().consumptionKwhPer100Km, 0.0001)
+        assertTrue(report.currentTripPoints[0].estimated)
+        assertTrue(report.currentTripPoints[1].estimated)
+        assertTrue(report.currentTripPoints[2].estimated)
+        assertTrue(!report.currentTripPoints[3].estimated)
+        assertEquals(3.0, report.currentTripPoints.last().distanceKm, 0.0001)
+        assertTrue(report.historyPoints.size >= report.currentTripPoints.size - 1)
+    }
+
 }
