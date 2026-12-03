@@ -640,6 +640,7 @@ private fun TelemetryProApp(
                             modifier = Modifier.fillMaxWidth(),
                             inlineValue = true
                         )
+                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Общий пробег", todayTrips.takeIf { report != null }?.let {
                                 "${"%.1f".format(todayDistance)} км"
@@ -648,6 +649,7 @@ private fun TelemetryProApp(
                                 "${"%.1f".format(it)} кВт·ч/100 км"
                             } ?: "—", Modifier.weight(1f), valueColor = todayAverageConsumption?.let { consumptionColor(it.toFloat()) } ?: Color.White)
                         }
+                        Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TripStatTile("Средний пробег", todayAverageDistance?.let {
                                 "${"%.1f".format(it)} км"
