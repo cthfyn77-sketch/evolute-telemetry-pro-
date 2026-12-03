@@ -152,4 +152,17 @@ class TripConsumptionAnalyzerTest {
         assertEquals(listOf(2.0, 4.0), consumptionPoints.map { it.distanceKm!! })
     }
 
+    @Test fun initialDashedEstimateIsNotReportedAsMeasuredTripConsumption() {
+        val current = trip(1_000L, 10_000L, 1.0).copy(completed = false)
+        val result = TripConsumptionAnalyzer.analyze(
+            report(current),
+            emptyList(),
+            zone,
+            currentTripGraphPoints = listOf(
+                BatteryConsumptionAnalyzer.Point(0.0, 52.0 / 3.5, 1_000L, estimated = true)
+            )
+        )
+        assertNull(result.currentTrip!!.averageConsumptionKwhPer100Km)
+    }
+
 }
