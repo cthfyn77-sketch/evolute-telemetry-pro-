@@ -1252,8 +1252,9 @@ private fun VehicleIllustration(
     alpha: Float = 1f
 ) {
     val vehicleBitmap = ImageBitmap.imageResource(id = R.drawable.vehicle_ijoy)
+    val transition = rememberInfiniteTransition(label = "vehicle-motion")
+
     val verticalMotion = if (moving) {
-        val transition = rememberInfiniteTransition(label = "moving-vehicle-illustration")
         transition.animateFloat(
             initialValue = 0f,
             targetValue = -1.2f,
@@ -1261,13 +1262,11 @@ private fun VehicleIllustration(
                 animation = tween(durationMillis = 700, easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse
             ),
-            label = "vehicle-road-motion"
+            label = "vehicle-body-bounce"
         ).value
-    } else {
-        0f
-    }
+    } else 0f
+
     val wheelRotation = if (moving) {
-        val transition = rememberInfiniteTransition(label = "vehicle-wheel-rotation")
         transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
@@ -1277,9 +1276,20 @@ private fun VehicleIllustration(
             ),
             label = "vehicle-wheel-angle"
         ).value
-    } else {
-        0f
-    }
+    } else 0f
+
+    val roadPhase = if (moving) {
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 26f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "vehicle-road-phase"
+        ).value
+    } else 0f
+
     val headlightAlpha by animateFloatAsState(
         targetValue = if (headlightsOn) 1f else 0f,
         animationSpec = tween(durationMillis = 520),
@@ -1287,13 +1297,10 @@ private fun VehicleIllustration(
     )
 
     Box(modifier = modifier.clipToBounds()) {
-        // The original GitHub PNG remains the base image; all effects are drawn above it.
         Image(
             painter = painterResource(id = R.drawable.vehicle_ijoy),
             contentDescription = "Загруженное изображение Evolute i-JOY",
-            modifier = Modifier
-                .fillMaxSize()
-                .offset(y = verticalMotion.dp),
+            modifier = Modifier.fillMaxSize().offset(y = verticalMotion.dp),
             contentScale = ContentScale.Fit,
             alpha = alpha
         )
@@ -1306,23 +1313,42 @@ private fun VehicleIllustration(
             val imageLeft = (size.width - vehicleBitmap.width * scale) / 2f
             val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
 
-            fun imagePoint(x: Float, y: Float): Offset =
-                Offset(imageLeft + x * scale, imageTop + y * scale)
-
-            fun pngPoint(x: Float, y: Float): Offset = imagePoint(
-                x / 1_244f * vehicleBitmap.width,
-                y / 658f * vehicleBitmap.height
+            fun pngPoint(x: Float, y: Float): Offset = Offset(
+                imageLeft + x * scale,
+                imageTop + y * scale
             )
 
-            fun drawWheel(sourceCenterX: Int, sourceCenterY: Int, sourceRadius: Int) {
-                val bitmapCenterX = (sourceCenterX / 1_244f * vehicleBitmap.width).roundToInt()
-                val bitmapCenterY = (sourceCenterY / 658f * vehicleBitmap.height).roundToInt()
-                val bitmapRadius = (sourceRadius / 1_244f * vehicleBitmap.width).roundToInt().coerceAtLeast(1)
-                val center = imagePoint(bitmapCenterX.toFloat(), bitmapCenterY.toFloat())
-                val radius = bitmapRadius * scale
-                val cropSize = bitmapRadius * 2
-                val sourceLeft = (bitmapCenterX - bitmapRadius).coerceIn(0, vehicleBitmap.width - cropSize)
-                val sourceTop = (bitmapCenterY - bitmapRadius).coerceIn(0, vehicleBitmap.height - cropSize)
+            // A restrained animated road marker stays below the vehicle silhouette.
+            if (moving) {
+                val roadY = minOf(size.height - 2.dp.toPx(), imageTop + vehicleBitmap.height * scale * 0.965f)
+                val roadStart = Offset(size.width * 0.14f, roadY)
+                val roadEnd = Offset(size.width * 0.86f, roadY)
+                drawLine(
+                    color = Color(0xFF8FA7B5).copy(alpha = 0.28f),
+                    start = roadStart,
+                    end = roadEnd,
+                    strokeWidth = 3.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFE7F4FA).copy(alpha = 0.9f),
+                    start = roadStart,
+                    end = roadEnd,
+                    strokeWidth = 1.8.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(13.dp.toPx(), 11.dp.toPx()),
+                        roadPhase.dp.toPx()
+                    )
+                )
+            }
+
+            fun drawWheel(centerX: Int, centerY: Int, radiusPx: Int) {
+                val center = pngPoint(centerX.toFloat(), centerY.toFloat())
+                val radius = radiusPx * scale
+                val cropSize = radiusPx * 2
+                val sourceLeft = (centerX - radiusPx).coerceIn(0, vehicleBitmap.width - cropSize)
+                val sourceTop = (centerY - radiusPx).coerceIn(0, vehicleBitmap.height - cropSize)
                 val destinationSize = (cropSize * scale).roundToInt().coerceAtLeast(1)
                 val destinationTopLeft = IntOffset(
                     (center.x - destinationSize / 2f).roundToInt(),
@@ -1332,7 +1358,7 @@ private fun VehicleIllustration(
                     addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
                 }
 
-                // Hide the stationary spokes, then rotate a circular crop from the same source PNG.
+                // Keep the wheel's full original diameter; only its circular source area rotates.
                 drawCircle(Color(0xFF151B20), radius = radius, center = center)
                 clipPath(wheelClip) {
                     rotate(wheelRotation, pivot = center) {
@@ -1348,54 +1374,67 @@ private fun VehicleIllustration(
             }
 
             if (moving) {
-                // Wheel centers and crop radii are measured against the original 1244×658 PNG.
-                drawWheel(sourceCenterX = 738, sourceCenterY = 445, sourceRadius = 36)
-                drawWheel(sourceCenterX = 1_101, sourceCenterY = 404, sourceRadius = 29)
+                // Centers and full tire radii are aligned to the original 1244×658 PNG.
+                drawWheel(centerX = 740, centerY = 451, radiusPx = 65)
+                drawWheel(centerX = 1_101, centerY = 408, radiusPx = 52)
             }
 
             if (headlightAlpha > 0.001f) {
-                val nearHeadlight = pngPoint(602f, 292f)
-                val farHeadlight = pngPoint(65f, 298f)
                 val glowAlpha = headlightAlpha * alpha
+                val nearHeadlight = pngPoint(588f, 294f)
+                val farHeadlight = pngPoint(47f, 301f)
 
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.92f * glowAlpha),
-                            Color(0xFFBDEBFF).copy(alpha = 0.52f * glowAlpha),
+                            Color.White.copy(alpha = 0.98f * glowAlpha),
+                            Color(0xFFD9F3FF).copy(alpha = 0.72f * glowAlpha),
+                            Color(0xFF9EDCFF).copy(alpha = 0.22f * glowAlpha),
                             Color.Transparent
                         ),
                         center = nearHeadlight,
-                        radius = 48f * scale
+                        radius = 52f * scale
                     ),
-                    topLeft = nearHeadlight - Offset(48f * scale, 17f * scale),
-                    size = Size(96f * scale, 34f * scale)
+                    topLeft = nearHeadlight - Offset(52f * scale, 22f * scale),
+                    size = Size(104f * scale, 44f * scale)
                 )
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.88f * glowAlpha),
-                            Color(0xFFBDEBFF).copy(alpha = 0.48f * glowAlpha),
+                            Color.White.copy(alpha = 0.96f * glowAlpha),
+                            Color(0xFFD9F3FF).copy(alpha = 0.68f * glowAlpha),
                             Color.Transparent
                         ),
                         center = farHeadlight,
-                        radius = 24f * scale
+                        radius = 31f * scale
                     ),
-                    topLeft = farHeadlight - Offset(24f * scale, 11f * scale),
-                    size = Size(48f * scale, 22f * scale)
+                    topLeft = farHeadlight - Offset(31f * scale, 15f * scale),
+                    size = Size(62f * scale, 30f * scale)
+                )
+
+                // Bright cores make the headlamps visibly illuminate even on a small screen.
+                drawOval(
+                    color = Color.White.copy(alpha = 0.96f * glowAlpha),
+                    topLeft = nearHeadlight - Offset(12f * scale, 5f * scale),
+                    size = Size(24f * scale, 10f * scale)
+                )
+                drawOval(
+                    color = Color.White.copy(alpha = 0.94f * glowAlpha),
+                    topLeft = farHeadlight - Offset(8f * scale, 4f * scale),
+                    size = Size(16f * scale, 8f * scale)
                 )
                 drawLine(
-                    color = Color.White.copy(alpha = 0.92f * glowAlpha),
-                    start = pngPoint(565f, 291f),
-                    end = pngPoint(640f, 291f),
-                    strokeWidth = 2.8f * scale,
+                    color = Color.White.copy(alpha = 0.98f * glowAlpha),
+                    start = pngPoint(560f, 293f),
+                    end = pngPoint(620f, 293f),
+                    strokeWidth = 3.2f * scale,
                     cap = StrokeCap.Round
                 )
                 drawLine(
-                    color = Color.White.copy(alpha = 0.88f * glowAlpha),
-                    start = pngPoint(53f, 298f),
-                    end = pngPoint(77f, 298f),
-                    strokeWidth = 2.2f * scale,
+                    color = Color.White.copy(alpha = 0.96f * glowAlpha),
+                    start = pngPoint(39f, 301f),
+                    end = pngPoint(55f, 301f),
+                    strokeWidth = 2.6f * scale,
                     cap = StrokeCap.Round
                 )
             }
