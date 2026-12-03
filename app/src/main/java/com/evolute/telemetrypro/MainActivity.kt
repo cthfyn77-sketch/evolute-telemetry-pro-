@@ -667,7 +667,7 @@ private fun TelemetryProApp(
                         }
 
                         report?.displayedTrip?.let { displayed ->
-                            val isCurrentTrip = report.currentTrip != null
+                            val isCurrentTrip = !displayed.trip.completed
                             val tripHeading = if (isCurrentTrip) "Текущая поездка" else "Последняя поездка"
                             val tripState = if (isCurrentTrip) "в процессе" else "завершена"
                             Spacer(Modifier.height(12.dp))
@@ -970,7 +970,7 @@ private fun TripDualAxisChart(
         Text("${"%.1f".format(maxDistance)} км", color = Muted, fontSize = 9.sp)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("● Расход, кВт·ч/100 км", color = consumptionColor(consumptionValues.average().toFloat()), fontSize = 10.sp)
+        Text("● Расход, кВт·ч/100 км", color = consumptionColor((consumptionValues.average().takeIf { it.isFinite() } ?: 14.0).toFloat()), fontSize = 10.sp)
         Text("● Скорость, км/ч", color = Color(0xFF3B82F6), fontSize = 10.sp)
     }
     Text("Пройдено, км", color = Muted, fontSize = 9.sp)
