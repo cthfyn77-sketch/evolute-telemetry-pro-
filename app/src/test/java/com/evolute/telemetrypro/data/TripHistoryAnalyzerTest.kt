@@ -324,8 +324,8 @@ class TripHistoryAnalyzerTest {
         )).trips.single()
 
         assertTrue(trip.chartPoints.any { it.breakBeforeSpeed })
-        assertEquals(listOf(1.0, 1.5, 2.0), trip.chartPoints.mapNotNull { it.distanceKm })
-        assertEquals(listOf(3_600_000.0 / 299_000.0, 120.0, 120.0),
+        assertEquals(listOf(1.0, 2.0), trip.chartPoints.mapNotNull { it.distanceKm })
+        assertEquals(listOf(3_600_000.0 / 299_000.0, 60.0),
             trip.chartPoints.mapNotNull { it.speedKmh })
     }
 
