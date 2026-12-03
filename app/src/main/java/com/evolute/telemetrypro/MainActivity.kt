@@ -1315,13 +1315,22 @@ private fun ChargingOverlay(soc: Double?) {
                 strokeWidth = 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 10.dp.toPx()), phase * 19.dp.toPx())
             )
+            val centerX = size.width * 0.5f
             for (index in 0..4) {
-                val position = (phase + index / 5f) % 1f
-                val x = startX + (endX - startX) * position
+                val progress = (phase + index / 5f) % 1f
+                val leftX = startX + (centerX - startX) * progress
+                val rightX = endX + (centerX - endX) * progress
+                val dotColor = Cyan.copy(alpha = 0.45f + pulse * 0.45f)
+                val dotRadius = (2.5f + pulse * 1.5f).dp.toPx()
                 drawCircle(
-                    color = Cyan.copy(alpha = 0.45f + pulse * 0.45f),
-                    radius = (2.5f + pulse * 1.5f).dp.toPx(),
-                    center = androidx.compose.ui.geometry.Offset(x, y)
+                    color = dotColor,
+                    radius = dotRadius,
+                    center = androidx.compose.ui.geometry.Offset(leftX, y)
+                )
+                drawCircle(
+                    color = dotColor,
+                    radius = dotRadius,
+                    center = androidx.compose.ui.geometry.Offset(rightX, y)
                 )
             }
         }
