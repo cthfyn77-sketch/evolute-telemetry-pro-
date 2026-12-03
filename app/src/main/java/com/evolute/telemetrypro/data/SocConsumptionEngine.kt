@@ -35,7 +35,8 @@ internal object SocConsumptionEngine {
         maxNormalPollDistanceKm: Double = MAX_NORMAL_POLL_DISTANCE_KM,
         maxIntervalDistanceKm: Double = MAX_INTERVAL_DISTANCE_KM,
         minimumIntervalDistanceKm: Double = 0.0,
-        ignoreElapsedTime: Boolean = false
+        ignoreElapsedTime: Boolean = false,
+        resetBaselineAtMs: Set<Long> = emptySet()
     ): Result {
         val samples = input.asSequence()
             .filter {
@@ -56,6 +57,17 @@ internal object SocConsumptionEngine {
         var excluded = 0
 
         for (sample in samples) {
+            if (sample.capturedAtMs in resetBaselineAtMs) {
+                // A new trip starts from the last trusted snapshot before movement.
+                // Do not carry the previous trip's SOC/odometer baseline into it.
+                baseline = sample
+                previousTelemetry = sample
+                invalidSinceBaseline = false
+                chargingSinceBaseline = sample.charging
+                pendingGap = false
+                continue
+            }
+
             if (!sample.online) {
                 invalidSinceBaseline = true
                 pendingGap = true
