@@ -282,7 +282,8 @@ class TripHistoryAnalyzerTest {
         ))
         val trip = report.trips.single()
         assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
-        assertTrue(trip.chartPoints.isEmpty()) // No speed sensor samples: do not invent a chart line.
+        assertEquals(listOf(40.0, 50.0, 45.0), trip.chartPoints.mapNotNull { it.speedKmh })
+        assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
         assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
     }
