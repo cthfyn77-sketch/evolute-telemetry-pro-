@@ -10,6 +10,7 @@ import android.os.IBinder
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.evolute.telemetrypro.data.KeystoreTokenStore
+import com.evolute.telemetrypro.data.ReadySignalParser
 import com.evolute.telemetrypro.CollectionDiagnostics
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TelemetrySnapshot
@@ -74,7 +75,7 @@ class CollectorService : Service() {
                             odometer = result.getDouble("odometer"),
                             stockRange = if (result.isNull("stock_range")) null else result.getDouble("stock_range"),
                             online = result.optBoolean("online", false),
-                            ready = if (result.isNull("ready")) null else result.optBoolean("ready"),
+                            ready = ReadySignalParser.parse(result.opt("ready")),
                             updatedAt = result.optString("updated_at").takeIf { it.isNotBlank() },
                             sensors = sensors,
                             rawSensorsJson = rawSensors
