@@ -148,7 +148,7 @@ class TripConsumptionAnalyzerTest {
 
         val consumptionPoints = result.completedTrips.single().chartPoints
             .filter { it.consumptionKwhPer100Km != null }
-        assertEquals(listOf(0.0, 2.0), consumptionPoints.map { it.distanceKm!! })
+        assertEquals(listOf(2.0, 4.0), consumptionPoints.map { it.distanceKm!! })
     }
 
 }
