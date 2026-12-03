@@ -48,7 +48,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.Offset
@@ -1283,8 +1282,25 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 
 @Composable
 private fun ChargingOverlay(soc: Double?) {
+    var previousSoc by remember { mutableStateOf(soc) }
+    var socFlowActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(soc) {
+        val previous = previousSoc
+        previousSoc = soc
+        if (soc != null && previous != null && soc > previous + 0.0001) {
+            // EVACONNECT polling is every 30 seconds; keep the flow active until
+            // the next expected sample, then stop if SOC has not increased again.
+            socFlowActive = true
+            kotlinx.coroutines.delay(35_000)
+            socFlowActive = false
+        } else {
+            socFlowActive = false
+        }
+    }
+
     val transition = rememberInfiniteTransition(label = "charging-energy-flow")
-    val phase = transition.animateFloat(
+    val animatedPhase = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1293,7 +1309,7 @@ private fun ChargingOverlay(soc: Double?) {
         ),
         label = "charging-energy-phase"
     ).value
-    val pulse = transition.animateFloat(
+    val animatedPulse = transition.animateFloat(
         initialValue = 0.72f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -1302,6 +1318,8 @@ private fun ChargingOverlay(soc: Double?) {
         ),
         label = "charging-soc-pulse"
     ).value
+    val phase = if (socFlowActive) animatedPhase else 0f
+    val pulse = if (socFlowActive) animatedPulse else 1f
 
     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -1315,13 +1333,22 @@ private fun ChargingOverlay(soc: Double?) {
                 strokeWidth = 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 10.dp.toPx()), phase * 19.dp.toPx())
             )
+            val centerX = size.width * 0.5f
             for (index in 0..4) {
-                val position = (phase + index / 5f) % 1f
-                val x = startX + (endX - startX) * position
+                val progress = if (socFlowActive) (phase + index / 5f) % 1f else 0f
+                val leftX = startX + (centerX - startX) * progress
+                val rightX = endX + (centerX - endX) * progress
+                val dotColor = Cyan.copy(alpha = 0.45f + pulse * 0.45f)
+                val dotRadius = (2.5f + pulse * 1.5f).dp.toPx()
                 drawCircle(
-                    color = Cyan.copy(alpha = 0.45f + pulse * 0.45f),
-                    radius = (2.5f + pulse * 1.5f).dp.toPx(),
-                    center = androidx.compose.ui.geometry.Offset(x, y)
+                    color = dotColor,
+                    radius = dotRadius,
+                    center = androidx.compose.ui.geometry.Offset(leftX, y)
+                )
+                drawCircle(
+                    color = dotColor,
+                    radius = dotRadius,
+                    center = androidx.compose.ui.geometry.Offset(rightX, y)
                 )
             }
         }
@@ -1358,18 +1385,6 @@ private fun VehicleIllustration(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "vehicle-body-bounce"
-        ).value
-    } else 0f
-
-    val wheelRotation = if (moving) {
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1_250, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "vehicle-wheel-angle"
         ).value
     } else 0f
 
@@ -1436,42 +1451,6 @@ private fun VehicleIllustration(
                         roadPhase.dp.toPx()
                     )
                 )
-            }
-
-            fun drawWheel(centerX: Int, centerY: Int, radiusPx: Int) {
-                val center = pngPoint(centerX.toFloat(), centerY.toFloat())
-                val radius = radiusPx * scale
-                val cropSize = radiusPx * 2
-                val sourceLeft = (centerX - radiusPx).coerceIn(0, vehicleBitmap.width - cropSize)
-                val sourceTop = (centerY - radiusPx).coerceIn(0, vehicleBitmap.height - cropSize)
-                val destinationSize = (cropSize * scale).roundToInt().coerceAtLeast(1)
-                val destinationTopLeft = IntOffset(
-                    (center.x - destinationSize / 2f).roundToInt(),
-                    (center.y - destinationSize / 2f).roundToInt()
-                )
-                val wheelClip = Path().apply {
-                    addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
-                }
-
-                // Keep the wheel's full original diameter; only its circular source area rotates.
-                drawCircle(Color(0xFF151B20), radius = radius, center = center)
-                clipPath(wheelClip) {
-                    rotate(wheelRotation, pivot = center) {
-                        drawImage(
-                            image = vehicleBitmap,
-                            srcOffset = IntOffset(sourceLeft, sourceTop),
-                            srcSize = IntSize(cropSize, cropSize),
-                            dstOffset = destinationTopLeft,
-                            dstSize = IntSize(destinationSize, destinationSize)
-                        )
-                    }
-                }
-            }
-
-            if (moving) {
-                // Centers and full tire radii are aligned to the original 1244×658 PNG.
-                drawWheel(centerX = 740, centerY = 451, radiusPx = 65)
-                drawWheel(centerX = 1_101, centerY = 408, radiusPx = 52)
             }
 
             if (headlightAlpha > 0.001f) {

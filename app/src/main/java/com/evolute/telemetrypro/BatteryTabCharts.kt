@@ -83,14 +83,17 @@ internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryC
     val firstDistanceKm = points.first().distanceKm
     val chartPoints = points.map { ChartPoint((it.distanceKm - firstDistanceKm).toFloat(),
         it.consumptionKwhPer100Km.toFloat(), it.capturedAtMs, it.gapBefore, it.estimated) }
+    val lastMeasuredPoint = points.lastOrNull { !it.estimated }
     val upper = (ceil(chartPoints.maxOf { it.y }.coerceAtLeast(30f) / 10f) * 10f).coerceAtMost(100f)
     MetricChart(title, chartPoints, 0f, upper,
         listOf("0", (upper / 2f).toInt().toString(), upper.toInt().toString()),
         listOf(Color(0xFFDC2626), Color(0xFFEAB308), Color(0xFF16A34A)),
         true, listOf("0 км", "${chartPoints.last().x.toInt()} км"),
         colorFor = ::consumptionColor,
-        headerValue = String.format(java.util.Locale("ru", "RU"), "%.1f кВт·ч/100 км", chartPoints.last().y),
-        headerColor = consumptionColor(chartPoints.last().y))
+        headerValue = lastMeasuredPoint?.let {
+            String.format(java.util.Locale("ru", "RU"), "%.1f кВт·ч/100 км", it.consumptionKwhPer100Km)
+        } ?: "—",
+        headerColor = lastMeasuredPoint?.let { consumptionColor(it.consumptionKwhPer100Km.toFloat()) } ?: Color.White)
 }
 
 @Composable

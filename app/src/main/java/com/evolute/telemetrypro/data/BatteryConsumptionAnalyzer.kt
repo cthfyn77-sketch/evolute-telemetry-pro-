@@ -6,7 +6,6 @@ import java.time.ZoneId
 /** Battery consumption from the shared SOC events; road distance comes from TripHistoryAnalyzer. */
 object BatteryConsumptionAnalyzer {
     const val BATTERY_CAPACITY_KWH = 52.0
-    const val MAX_SAMPLE_GAP_MS = 3 * 60_000L
     private val MOSCOW = ZoneId.of("Europe/Moscow")
 
     data class Point(
@@ -56,19 +55,26 @@ object BatteryConsumptionAnalyzer {
                     it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
                 )
             },
-            maxSampleGapMs = MAX_SAMPLE_GAP_MS
+            minimumIntervalDistanceKm = 1.0,
+            ignoreElapsedTime = true,
+            resetBaselineAtMs = tripReport.trips.map { it.startedAtMs }.toSet()
         )
         val lastChargeBoundaryAtMs = history.lastChargeBoundaryAtMs
-        val allWindow = SocEfficiencyWindow()
-        val todayWindow = SocEfficiencyWindow()
-        val sinceChargeWindow = SocEfficiencyWindow()
-        val tripWindow = SocEfficiencyWindow()
-        val currentTripWindow = SocEfficiencyWindow()
+        val allWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val todayWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val sinceChargeWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val tripWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val currentTripWindow = SocEfficiencyWindow(seedWithDefault = false)
         val tripPoints = mutableListOf<Point>()
         val sinceChargePoints = mutableListOf<Point>()
         val historyPoints = mutableListOf<Point>()
         val currentTripPoints = mutableListOf<Point>()
-        val currentTrip = tripReport.trips.lastOrNull { !it.completed }
+        val historyWindow = SocEfficiencyWindow(seedWithDefault = false)
+        var historyTripStartAtMs: Long? = null
+        var historyTripInitialized = false
+        // Keep the latest completed trip on screen until a new trip is detected.
+        val currentTrip = tripReport.trips.firstOrNull { !it.completed }
+            ?: tripReport.trips.firstOrNull()
         val currentTripStartAtMs = currentTrip?.startedAtMs
         if (currentTripStartAtMs != null) {
             currentTripPoints += Point(
@@ -86,10 +92,18 @@ object BatteryConsumptionAnalyzer {
 
         for (interval in history.intervals) {
             allWindow.add(interval.distanceKm, interval.socDropPercent)
-            val allState = allWindow.state()
+            val intervalTripStartAtMs = tripReport.trips.firstOrNull {
+                interval.capturedAtMs in it.startedAtMs..it.endedAtMs
+            }?.startedAtMs
+            if (!historyTripInitialized || intervalTripStartAtMs != historyTripStartAtMs) {
+                historyWindow.reset()
+                historyTripStartAtMs = intervalTripStartAtMs
+                historyTripInitialized = true
+            }
+            val historyState = historyWindow.add(interval.distanceKm, interval.socDropPercent)
             historyPoints += Point(
                 canonicalDistanceAt(interval.capturedAtMs),
-                consumptionFrom(allState.kmPerSocPercent),
+                consumptionFrom(historyState.kmPerSocPercent),
                 interval.capturedAtMs,
                 interval.gapBefore
             )
@@ -97,7 +111,9 @@ object BatteryConsumptionAnalyzer {
                 todayWindow.add(interval.distanceKm, interval.socDropPercent)
             }
 
-            if (currentTripStartAtMs != null && interval.capturedAtMs >= currentTripStartAtMs) {
+            if (currentTrip != null &&
+                interval.capturedAtMs in currentTrip.startedAtMs..currentTrip.endedAtMs
+            ) {
                 if (interval.gapBefore) currentTripWindow.reset()
                 val state = currentTripWindow.add(interval.distanceKm, interval.socDropPercent)
                 currentTripPoints += Point(

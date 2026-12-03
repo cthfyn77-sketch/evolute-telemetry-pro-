@@ -2,8 +2,6 @@ package com.evolute.telemetrypro.data
 
 /** Driving efficiency from the shared SOC-change event stream and three-value window. */
 object DrivingEfficiencyAnalyzer {
-    const val MAX_SAMPLE_GAP_MS = 3 * 60_000L
-
     data class Report(
         val distanceKm: Double,
         val socConsumedPercent: Double,
@@ -16,7 +14,7 @@ object DrivingEfficiencyAnalyzer {
 
         companion object {
             fun empty() = Report(
-                0.0, 0.0, 0, 0, SocEfficiencyWindow.DEFAULT_KM_PER_SOC_PERCENT
+                0.0, 0.0, 0, 0, null
             )
         }
     }
@@ -28,9 +26,10 @@ object DrivingEfficiencyAnalyzer {
                     it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
                 )
             },
-            maxSampleGapMs = MAX_SAMPLE_GAP_MS
+            minimumIntervalDistanceKm = 1.0,
+            ignoreElapsedTime = true
         )
-        val window = SocEfficiencyWindow()
+        val window = SocEfficiencyWindow(seedWithDefault = false)
         var distanceTotal = 0.0
         var socUsedTotal = 0.0
         history.intervals.forEach { interval ->
@@ -40,7 +39,7 @@ object DrivingEfficiencyAnalyzer {
         }
         return Report(
             distanceTotal, socUsedTotal, history.intervals.size,
-            history.excludedIntervalCount, window.state().kmPerSocPercent
+            history.excludedIntervalCount, window.state().kmPerSocPercent.takeIf { history.intervals.isNotEmpty() }
         )
     }
 }

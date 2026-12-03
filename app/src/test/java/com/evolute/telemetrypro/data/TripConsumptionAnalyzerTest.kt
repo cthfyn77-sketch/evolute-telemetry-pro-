@@ -48,7 +48,7 @@ class TripConsumptionAnalyzerTest {
             zone
         )
         val summary = result.completedTrips.single()
-        assertEquals(25.0, summary.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(30.0, summary.averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(3, summary.chartPoints.size)
         assertEquals(20.0, summary.chartPoints[0].consumptionKwhPer100Km!!, 0.0001)
         assertEquals(30.0, summary.chartPoints[1].consumptionKwhPer100Km!!, 0.0001)
@@ -83,7 +83,7 @@ class TripConsumptionAnalyzerTest {
         )
         val day = result.dailySummaries.single()
         assertEquals(2, day.tripCount)
-        assertEquals(22.5, day.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(25.0, day.averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(4.0, day.averageDistanceKm, 0.0001)
     }
 
@@ -116,6 +116,7 @@ class TripConsumptionAnalyzerTest {
         val summary = result.currentTrip!!
         assertEquals(2, summary.chartPoints.count { it.consumptionKwhPer100Km != null })
         assertEquals(2, summary.chartPoints.count { it.speedKmh != null })
+        assertEquals(24.0, summary.averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(listOf(0.0, 1.0), summary.chartPoints
             .filter { it.consumptionKwhPer100Km != null }
             .map { it.distanceKm!! })
@@ -149,6 +150,19 @@ class TripConsumptionAnalyzerTest {
         val consumptionPoints = result.completedTrips.single().chartPoints
             .filter { it.consumptionKwhPer100Km != null }
         assertEquals(listOf(2.0, 4.0), consumptionPoints.map { it.distanceKm!! })
+    }
+
+    @Test fun initialDashedEstimateIsNotReportedAsMeasuredTripConsumption() {
+        val current = trip(1_000L, 10_000L, 1.0).copy(completed = false)
+        val result = TripConsumptionAnalyzer.analyze(
+            report(current),
+            emptyList(),
+            zone,
+            currentTripGraphPoints = listOf(
+                BatteryConsumptionAnalyzer.Point(0.0, 52.0 / 3.5, 1_000L, estimated = true)
+            )
+        )
+        assertNull(result.currentTrip!!.averageConsumptionKwhPer100Km)
     }
 
 }

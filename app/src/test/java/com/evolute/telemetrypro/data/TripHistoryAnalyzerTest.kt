@@ -43,7 +43,7 @@ class TripHistoryAnalyzerTest {
         ))
         assertEquals(1, report.trips.size)
         assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
-        assertEquals(2.0, report.trips.single().socUsedPercent, 0.0001)
+        assertEquals(0.0, report.trips.single().socUsedPercent, 0.0001)
         assertEquals(60_000L, report.trips.single().observedDurationMs)
     }
 
@@ -200,7 +200,7 @@ class TripHistoryAnalyzerTest {
         assertEquals(4.0, trip.efficiencyDistanceKm, 0.0001)
         assertEquals(3.0, trip.efficiencySocConsumedPercent, 0.0001)
         assertEquals(3.0, trip.socUsedPercent, 0.0001)
-        assertEquals(46.1538, trip.socPer100Km!!, 0.001)
+        assertEquals(66.6667, trip.socPer100Km!!, 0.001)
         assertEquals(2, trip.efficiencyIntervalCount)
     }
 
@@ -209,8 +209,8 @@ class TripHistoryAnalyzerTest {
             sample(1_000, 100.0, 80.0),
             sample(61_000, 102.0, 81.0)
         )).trips.single()
-        assertEquals(100.0 / 3.5, trip.socPer100Km!!, 0.0001)
-        assertEquals(3.5, trip.kmPerSocPercent!!, 0.0001)
+        assertNull(trip.socPer100Km)
+        assertNull(trip.kmPerSocPercent)
         assertEquals(0.0, trip.efficiencySocConsumedPercent, 0.0001)
     }
 
