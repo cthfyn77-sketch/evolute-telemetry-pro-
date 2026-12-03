@@ -6,7 +6,6 @@ import java.time.ZoneId
 /** Battery consumption from the shared SOC events; road distance comes from TripHistoryAnalyzer. */
 object BatteryConsumptionAnalyzer {
     const val BATTERY_CAPACITY_KWH = 52.0
-    const val MAX_SAMPLE_GAP_MS = 3 * 60_000L
     private val MOSCOW = ZoneId.of("Europe/Moscow")
 
     data class Point(
@@ -56,14 +55,15 @@ object BatteryConsumptionAnalyzer {
                     it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
                 )
             },
-            maxSampleGapMs = MAX_SAMPLE_GAP_MS
+            minimumIntervalDistanceKm = 1.0,
+            ignoreElapsedTime = true
         )
         val lastChargeBoundaryAtMs = history.lastChargeBoundaryAtMs
-        val allWindow = SocEfficiencyWindow()
-        val todayWindow = SocEfficiencyWindow()
-        val sinceChargeWindow = SocEfficiencyWindow()
-        val tripWindow = SocEfficiencyWindow()
-        val currentTripWindow = SocEfficiencyWindow()
+        val allWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val todayWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val sinceChargeWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val tripWindow = SocEfficiencyWindow(seedWithDefault = false)
+        val currentTripWindow = SocEfficiencyWindow(seedWithDefault = false)
         val tripPoints = mutableListOf<Point>()
         val sinceChargePoints = mutableListOf<Point>()
         val historyPoints = mutableListOf<Point>()
