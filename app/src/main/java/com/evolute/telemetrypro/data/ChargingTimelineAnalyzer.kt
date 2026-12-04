@@ -55,7 +55,9 @@ object ChargingTimelineAnalyzer {
 
         for (sample in samples) {
             if (sample.gapBefore) {
-                finishEnergyPeriod(completed = false)
+                // A telemetry gap is not evidence that the cable was removed.
+                // Keep the active energy period and cable state; only reset
+                // adjacency so SOC changes across the unknown interval are ignored.
                 previous = null
             }
 
