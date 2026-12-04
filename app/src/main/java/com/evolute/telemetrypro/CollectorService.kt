@@ -94,7 +94,7 @@ class CollectorService : Service() {
                         CollectionDiagnostics.record(this@CollectorService, reason, false)
                         updateNotification("EVACONNECT: $reason")
                     }
-                    delay(30_000)
+                    delay(15_000)
                 }
             } catch (e: CancellationException) {
                 throw e
