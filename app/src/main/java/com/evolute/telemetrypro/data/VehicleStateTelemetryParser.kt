@@ -16,11 +16,15 @@ object VehicleStateTelemetryParser {
             ?: return Signals(null, null, null)
         val sensors = root.optJSONObject("sensors")
         val drive = root.optJSONObject("drive") ?: sensors?.optJSONObject("drive")
-        val body = root.optJSONObject("body") ?: sensors?.optJSONObject("body")
-        return Signals(
-            ignition = drive?.opt("ignition") as? Boolean,
-            parked = drive?.opt("parked") as? Boolean,
-            locked = body?.opt("locked") as? Boolean
+        return fromValues(
+            ignition = drive?.opt("ignition"),
+            parked = drive?.opt("parked")
         )
     }
+
+    /** Pure signal conversion, kept separate so unit tests do not depend on Android JSON stubs. */
+    internal fun fromValues(ignition: Any?, parked: Any?): Signals = Signals(
+        ignition = ignition as? Boolean,
+        parked = parked as? Boolean
+    )
 }
