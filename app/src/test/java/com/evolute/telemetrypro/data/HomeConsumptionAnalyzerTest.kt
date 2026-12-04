@@ -74,10 +74,10 @@ class HomeConsumptionAnalyzerTest {
         assertEquals(0, result.measuredTripCount)
     }
 
-    @Test fun incompleteTripsAreNotIncludedInBetweenTripAverage() {
+    @Test fun completedTripsWithoutMeasuredSocIntervalsAreIgnored() {
         val result = HomeConsumptionAnalyzer.analyze(listOf(
             trip(1_000L, distanceKm = 10.0, socConsumedPercent = 1.0),
-            trip(2_000L, distanceKm = 100.0, socConsumedPercent = 50.0, completed = false)
+            trip(2_000L, distanceKm = 100.0, socConsumedPercent = 50.0, intervalCount = 0)
         ))
 
         assertEquals(5.2, result.valueKwhPer100Km!!, 0.000001)
