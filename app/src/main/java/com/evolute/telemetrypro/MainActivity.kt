@@ -512,22 +512,26 @@ private fun TelemetryProApp(
                         val vehicleLabel = when {
                             stale || snapshot?.online == false -> "Нет связи"
                             vehicleState == VehicleMovementState.State.IN_TRANSIT -> "В пути"
-                            else -> "На связи"
-                        }
-                        val vehicleDetail = when {
-                            stale || snapshot?.online == false -> capturedAtMs?.let {
-                                java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                                    .format(java.util.Date(it))
-                            } ?: ""
-                            vehicleState == VehicleMovementState.State.IN_TRANSIT -> "Движение подтверждено одометром"
                             vehicleState == VehicleMovementState.State.READY_TO_DRIVE -> "Готов к поездке"
-                            vehicleState == VehicleMovementState.State.PARKED -> when (
+                            vehicleState == VehicleMovementState.State.IGNITION_OFF -> when (
                                 VehicleDoorStateResolver.resolve(snapshot?.sensors.orEmpty())
                             ) {
                                 VehicleDoorStateResolver.State.OPEN -> "Открыт"
                                 VehicleDoorStateResolver.State.CLOSED -> "Закрыт"
                                 VehicleDoorStateResolver.State.UNKNOWN -> "Состояние недоступно"
                             }
+                            else -> "Состояние недоступно"
+                        }
+                        val vehicleDetail = when {
+                            stale || snapshot?.online == false -> capturedAtMs?.let {
+                                java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(it))
+                            } ?: ""
+                            vehicleState == VehicleMovementState.State.IN_TRANSIT ->
+                                "Зажигание включено • drive.parked=false"
+                            vehicleState == VehicleMovementState.State.READY_TO_DRIVE ->
+                                "Зажигание включено • drive.parked=true"
+                            vehicleState == VehicleMovementState.State.IGNITION_OFF -> ""
                             else -> "Состояние недоступно"
                         }
                         val rangeDescription = when (estimate?.source) {

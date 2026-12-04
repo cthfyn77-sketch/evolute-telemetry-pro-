@@ -237,20 +237,22 @@ class SnapshotDb private constructor(context: Context) :
                 ))
             }.asReversed()
         }
-    /** Vehicle state samples: movement is verified from consecutive online odometer readings. */
+    /** Vehicle state samples: READY and odometer-derived movement are not used. */
     fun vehicleMovementSamples(limit: Int = 20_000): List<VehicleMovementState.Sample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,online,ready,odometer,charging FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,online,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(VehicleMovementState.Sample(
-                    capturedAtMs = cursor.getLong(0),
-                    online = cursor.getInt(1) == 1,
-                    ready = cursor.getInt(2).let { if (it < 0) null else it == 1 },
-                    odometerKm = cursor.getDouble(3),
-                    charging = cursor.getInt(4) == 1
-                ))
+                while (cursor.moveToNext()) {
+                    val signals = VehicleStateTelemetryParser.parse(cursor.getString(2))
+                    add(VehicleMovementState.Sample(
+                        capturedAtMs = cursor.getLong(0),
+                        online = cursor.getInt(1) == 1,
+                        ignition = signals.ignition,
+                        parked = signals.parked
+                    ))
+                }
             }
         }
 
@@ -267,9 +269,13 @@ class SnapshotDb private constructor(context: Context) :
         val sensors = sensorsObj.keys().asSequence().associateWith { key ->
             val value = sensorsObj.opt(key)
             if (value is org.json.JSONObject || value is org.json.JSONArray) value.toString() else value?.toString().orEmpty()
-        }
+        }.toMutableMap()
+        val body = fullResponse.optJSONObject("body")
+            ?: fullResponse.optJSONObject("sensors")?.optJSONObject("body")
+        (body?.opt("locked") as? Boolean)?.let { sensors["body.locked"] = it.toString() }
         TelemetrySnapshot(c.getDouble(0), c.getDouble(1), if (c.isNull(2)) null else c.getDouble(2),
-            c.getInt(3) == 1, c.getInt(4).let { if (it < 0) null else it == 1 }, if (c.isNull(5)) null else c.getString(5), sensors)
+            c.getInt(3) == 1, c.getInt(4).let { if (it < 0) null else it == 1 },
+            if (c.isNull(5)) null else c.getString(5), sensors, c.getString(6))
     }
 
     /** Full chronological history for range estimation, including offline rows as continuity markers. */

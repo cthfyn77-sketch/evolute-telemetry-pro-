@@ -4,18 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class VehicleDoorStateResolverTest {
-    @Test fun centralLockTrueMeansLockedAndClosedLabel() {
+    @Test fun bodyLockedTrueMeansClosed() {
         assertEquals(VehicleDoorStateResolver.State.CLOSED,
-            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "true")))
-        assertEquals(VehicleDoorStateResolver.State.CLOSED,
-            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "locked")))
+            VehicleDoorStateResolver.resolve(mapOf("body.locked" to "true")))
     }
 
-    @Test fun centralLockFalseMeansUnlockedAndOpenLabel() {
+    @Test fun bodyLockedFalseMeansOpen() {
         assertEquals(VehicleDoorStateResolver.State.OPEN,
-            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "false")))
-        assertEquals(VehicleDoorStateResolver.State.OPEN,
-            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "unlocked")))
+            VehicleDoorStateResolver.resolve(mapOf("body.locked" to "false")))
     }
 
     @Test fun physicalDoorSensorsDoNotAffectCentralLockLabel() {
@@ -25,16 +21,16 @@ class VehicleDoorStateResolverTest {
             VehicleDoorStateResolver.resolve(mapOf("doorState" to "open")))
     }
 
-    @Test fun unrelatedLockSensorsAreNotTreatedAsCentralLock() {
+    @Test fun oldCentralLockAliasesAreNotUsed() {
         assertEquals(VehicleDoorStateResolver.State.UNKNOWN,
-            VehicleDoorStateResolver.resolve(mapOf("doorLock" to "true")))
+            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "true")))
     }
 
-    @Test fun unknownOrConflictingCentralLockSignalsRemainUnknown() {
+    @Test fun unknownOrConflictingBodyLockSignalsRemainUnknown() {
         assertEquals(VehicleDoorStateResolver.State.UNKNOWN,
-            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "unknown")))
+            VehicleDoorStateResolver.resolve(mapOf("body.locked" to "unknown")))
         assertEquals(VehicleDoorStateResolver.State.UNKNOWN,
-            VehicleDoorStateResolver.resolve(mapOf("centralLock" to "false", "centralLockState" to "true")))
+            VehicleDoorStateResolver.resolve(mapOf("body.locked" to "false", "bodyLocked" to "true")))
         assertEquals(VehicleDoorStateResolver.State.UNKNOWN,
             VehicleDoorStateResolver.resolve(emptyMap()))
     }
