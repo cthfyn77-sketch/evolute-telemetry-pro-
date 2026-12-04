@@ -54,6 +54,7 @@ fun SensorDiagnosticsScreen(
     onExportCsv: () -> Unit
 ) {
     // The parent tab container already owns vertical scrolling. Do not nest another
+// scrollable modifier in this screen; this file is shared with the fix PR branch.
     // verticalScroll here: Compose measures the child with an unbounded height and
     // throws IllegalStateException when this tab is opened.
     Column(
