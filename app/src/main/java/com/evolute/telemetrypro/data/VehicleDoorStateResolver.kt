@@ -2,14 +2,13 @@ package com.evolute.telemetrypro.data
 
 import java.util.Locale
 
-/** Resolves the vehicle's central-lock state only; physical door sensors are not used. */
+/** Resolves Open/Closed only from body.locked; physical door sensors are ignored. */
 object VehicleDoorStateResolver {
     enum class State { OPEN, CLOSED, UNKNOWN }
 
     fun resolve(sensors: Map<String, String>): State {
         val lockSignals = sensors.entries.filter { (key, _) ->
-            key.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit) in
-                setOf("centrallock", "centrallockstate")
+            key.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit) == "bodylocked"
         }
         if (lockSignals.isEmpty()) return State.UNKNOWN
 
@@ -17,13 +16,9 @@ object VehicleDoorStateResolver {
         return parsed.singleOrNull() ?: State.UNKNOWN
     }
 
-    private fun parse(rawValue: String): State? {
-        return when (rawValue.trim().lowercase(Locale.ROOT)) {
-            "true", "1", "yes", "да", "locked", "заблокирован", "заблокирована", "заблокировано" ->
-                State.CLOSED
-            "false", "0", "no", "нет", "unlocked", "разблокирован", "разблокирована", "разблокировано" ->
-                State.OPEN
-            else -> null
-        }
+    private fun parse(rawValue: String): State? = when (rawValue.trim().lowercase(Locale.ROOT)) {
+        "true", "1" -> State.CLOSED
+        "false", "0" -> State.OPEN
+        else -> null
     }
 }
