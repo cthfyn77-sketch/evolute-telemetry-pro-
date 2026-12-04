@@ -6,14 +6,13 @@ import org.json.JSONObject
 object VehicleStateTelemetryParser {
     data class Signals(
         val ignition: Boolean?,
-        val parked: Boolean?,
-        val locked: Boolean?
+        val parked: Boolean?
     )
 
     fun parse(rawJson: String?): Signals {
-        if (rawJson.isNullOrBlank()) return Signals(null, null, null)
+        if (rawJson.isNullOrBlank()) return Signals(null, null)
         val root = runCatching { JSONObject(rawJson) }.getOrNull()
-            ?: return Signals(null, null, null)
+            ?: return Signals(null, null)
         val sensors = root.optJSONObject("sensors")
         val drive = root.optJSONObject("drive") ?: sensors?.optJSONObject("drive")
         return fromValues(
