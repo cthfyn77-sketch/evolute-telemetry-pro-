@@ -1090,9 +1090,9 @@ private fun HomeDashboard(
                 Modifier.fillMaxSize(),
                 moving = moving,
                 headlightsOn = headlightsOn,
-                alpha = if (charging) 0.26f else 1f
+                alpha = 1f
             )
-            if (charging) ChargingOverlay(socValue)
+            if (charging) ChargingOverlay()
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1310,87 +1310,65 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 }
 
 @Composable
-private fun ChargingOverlay(soc: Double?) {
-    var previousSoc by remember { mutableStateOf(soc) }
-    var socFlowActive by remember { mutableStateOf(false) }
-
-    LaunchedEffect(soc) {
-        val previous = previousSoc
-        previousSoc = soc
-        if (soc != null && previous != null && soc > previous + 0.0001) {
-            // EVACONNECT polling is every 30 seconds; keep the flow active until
-            // the next expected sample, then stop if SOC has not increased again.
-            socFlowActive = true
-            kotlinx.coroutines.delay(35_000)
-            socFlowActive = false
-        } else {
-            socFlowActive = false
-        }
-    }
-
-    val transition = rememberInfiniteTransition(label = "charging-energy-flow")
-    val animatedPhase = transition.animateFloat(
+private fun ChargingOverlay() {
+    val transition = rememberInfiniteTransition(label = "charging-energy-dots")
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_500),
+            animation = tween(durationMillis = 2_000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "charging-energy-phase"
+        label = "charging-energy-progress"
     ).value
-    val animatedPulse = transition.animateFloat(
-        initialValue = 0.72f,
+    val pulse = transition.animateFloat(
+        initialValue = 0.78f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
+            animation = tween(durationMillis = 850),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "charging-soc-pulse"
+        label = "charging-energy-glow"
     ).value
-    val phase = if (socFlowActive) animatedPhase else 0f
-    val pulse = if (socFlowActive) animatedPulse else 1f
 
-    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val startX = size.width * 0.16f
-            val endX = size.width * 0.84f
-            val y = size.height * 0.80f
-            drawLine(
-                color = Cyan.copy(alpha = 0.38f),
-                start = androidx.compose.ui.geometry.Offset(startX, y),
-                end = androidx.compose.ui.geometry.Offset(endX, y),
-                strokeWidth = 2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 10.dp.toPx()), phase * 19.dp.toPx())
-            )
-            val centerX = size.width * 0.5f
-            for (index in 0..4) {
-                val progress = if (socFlowActive) (phase + index / 5f) % 1f else 0f
-                val leftX = startX + (centerX - startX) * progress
-                val rightX = endX + (centerX - endX) * progress
-                val dotColor = Cyan.copy(alpha = 0.45f + pulse * 0.45f)
-                val dotRadius = (2.5f + pulse * 1.5f).dp.toPx()
+    Canvas(Modifier.fillMaxSize()) {
+        val centerX = size.width * 0.5f
+        val edgeInset = 4.dp.toPx()
+        val dotSpacing = 12.dp.toPx()
+        val travelDistance = (centerX - edgeInset - dotSpacing * 2f).coerceAtLeast(0f)
+        val y = size.height * 0.5f
+        val fade = if (phase < 0.72f) 1f else ((1f - phase) / 0.28f).coerceIn(0f, 1f)
+        val alpha = fade * (0.78f + pulse * 0.22f)
+        val dotColor = lerp(Color(0xFF35D6CC), Color(0xFF9BE8A7), phase)
+        val glowRadius = 13.dp.toPx()
+        val dotRadius = 3.2.dp.toPx()
+
+        // Three dots travel inward from each screen edge and fade out at the centre.
+        for (index in 0..2) {
+            val offset = dotSpacing * index
+            val left = Offset(edgeInset + travelDistance * phase + offset, y)
+            val right = Offset(size.width - left.x, y)
+
+            for (point in listOf(left, right)) {
                 drawCircle(
-                    color = dotColor,
-                    radius = dotRadius,
-                    center = androidx.compose.ui.geometry.Offset(leftX, y)
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            dotColor.copy(alpha = alpha * 0.42f),
+                            dotColor.copy(alpha = alpha * 0.14f),
+                            Color.Transparent
+                        ),
+                        center = point,
+                        radius = glowRadius
+                    ),
+                    radius = glowRadius,
+                    center = point
                 )
                 drawCircle(
-                    color = dotColor,
+                    color = dotColor.copy(alpha = alpha),
                     radius = dotRadius,
-                    center = androidx.compose.ui.geometry.Offset(rightX, y)
+                    center = point
                 )
             }
-        }
-        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-            Text("ЗАРЯДКА", color = Cyan, fontSize = 11.sp, letterSpacing = 2.sp)
-            Text(
-                soc?.let { if (it % 1.0 == 0.0) String.format(java.util.Locale("ru", "RU"), "%.0f%%", it)
-                    else String.format(java.util.Locale("ru", "RU"), "%.1f%%", it) } ?: "—%",
-                color = Color.White.copy(alpha = pulse),
-                fontSize = 38.sp,
-                lineHeight = 42.sp
-            )
-            Text("SOC · текущий заряд", color = Color.White.copy(alpha = 0.86f), fontSize = 10.sp)
         }
     }
 }
