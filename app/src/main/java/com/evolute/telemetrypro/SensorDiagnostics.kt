@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -55,8 +53,11 @@ fun SensorDiagnosticsScreen(
     capturedAtMs: Long?,
     onExportCsv: () -> Unit
 ) {
+    // The parent tab container already owns vertical scrolling. Do not nest another
+    // verticalScroll here: Compose measures the child with an unbounded height and
+    // throws IllegalStateException when this tab is opened.
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("Технические датчики", color = Color(0xFF28D7D0), fontSize = 17.sp)
