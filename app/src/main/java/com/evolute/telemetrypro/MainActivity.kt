@@ -78,6 +78,8 @@ import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryPeriod
+import com.evolute.telemetrypro.data.HomeConsumptionAnalyzer
+import com.evolute.telemetrypro.data.SignalLevelParser
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.SocSample
@@ -97,7 +99,7 @@ private data class RefreshState(
     val charging: Boolean,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
-    val averageConsumptionKwhPer100Km: Double?,
+    val homeConsumption: HomeConsumptionAnalyzer.Result,
     val batteryTempC: Double?,
     val outsideTempC: Double?,
     val dailyMileageKm: Double?,
@@ -174,11 +176,10 @@ class MainActivity : ComponentActivity() {
                     val charging = latestChargingSample?.let {
                         it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                     } == true
-                    val mileageSinceLastCharge = TripHistoryAnalyzer.analyze(tripSamples).distanceSinceLastChargeKm
-                    val averageConsumption = rangeEstimate?.socPer100Km?.let {
-                        it * BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH / 100.0
-                    }
-                    RefreshState(latest, charging, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
+                    val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
+                    val mileageSinceLastCharge = tripHistory.distanceSinceLastChargeKm
+                    val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips)
+                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
@@ -250,7 +251,7 @@ private fun TelemetryProApp(
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
-    var averageConsumptionKwhPer100Km by remember { mutableStateOf<Double?>(null) }
+    var homeConsumption by remember { mutableStateOf(HomeConsumptionAnalyzer.Result.empty()) }
     var batteryTempC by remember { mutableStateOf<Double?>(null) }
     var outsideTempC by remember { mutableStateOf<Double?>(null) }
     var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
@@ -283,7 +284,7 @@ private fun TelemetryProApp(
                 charging = result.charging
                 count = result.count
                 estimate = result.estimate
-                averageConsumptionKwhPer100Km = result.averageConsumptionKwhPer100Km
+                homeConsumption = result.homeConsumption
                 batteryTempC = result.batteryTempC
                 outsideTempC = result.outsideTempC
                 dailyMileageKm = result.dailyMileageKm
@@ -410,7 +411,14 @@ private fun TelemetryProApp(
     )) {
         Column(Modifier.fillMaxSize().background(Graphite).then(if (!session) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(18.dp)) {
             Text("EVOLUTE", color = Cyan, fontSize = 13.sp)
-            Text("Telemetry Pro", color = Color.White, fontSize = 28.sp)
+            val signalBars = if (snapshot?.online == true &&
+                !TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
+            ) SignalLevelParser.bars(snapshot?.sensors?.get("signalLevel")) else null
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Telemetry Pro", color = Color.White, fontSize = 28.sp)
+                Spacer(Modifier.weight(1f))
+                SignalStrengthIndicator(bars = signalBars)
+            }
             Text("i-JOY • локальная телеметрия", color = Muted)
             Spacer(Modifier.height(18.dp))
             if (!session) {
@@ -539,7 +547,8 @@ private fun TelemetryProApp(
                         HomeDashboard(
                             soc = snapshot?.soc,
                             batteryTempC = batteryTempC,
-                            averageConsumptionKwhPer100Km = averageConsumptionKwhPer100Km,
+                            consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
+                            consumptionLabel = homeConsumption.label,
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
@@ -982,10 +991,33 @@ private fun TripDualAxisChart(
 }
 
 @Composable
+private fun SignalStrengthIndicator(bars: Int?) {
+    val heights = listOf(5, 8, 11, 14, 17)
+    Row(
+        modifier = Modifier.height(19.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        heights.forEachIndexed { index, height ->
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(height.dp)
+                    .background(
+                        color = if (bars != null && index < bars) Cyan else Color(0xFF35434B),
+                        shape = RoundedCornerShape(2.dp)
+                    )
+            )
+        }
+    }
+}
+
+@Composable
 private fun HomeDashboard(
     soc: Double?,
     batteryTempC: Double?,
-    averageConsumptionKwhPer100Km: Double?,
+    consumptionKwhPer100Km: Double?,
+    consumptionLabel: String,
     outsideTempC: Double?,
     dailyMileageKm: Double?,
     distanceSinceLastChargeKm: Double?,
@@ -1018,7 +1050,7 @@ private fun HomeDashboard(
         animationSpec = tween(durationMillis = 650),
         label = "dashboard-range-progress"
     ).value
-    val consumptionValue = averageConsumptionKwhPer100Km?.takeIf { it.isFinite() && it >= 0.0 }
+    val consumptionValue = consumptionKwhPer100Km?.takeIf { it.isFinite() && it >= 0.0 }
     val consumptionProgress = consumptionValue?.let { (1.0 - it / 30.0).coerceIn(0.0, 1.0).toFloat() } ?: 0f
     val animatedConsumptionProgress = animateFloatAsState(
         targetValue = consumptionProgress,
@@ -1107,7 +1139,9 @@ private fun HomeDashboard(
             DashboardRangeTile(
                 title = "СРЕДНИЙ РАСХОД",
                 value = consumptionValue?.let { "${"%.1f".format(it)} кВт·ч" } ?: "— кВт·ч",
-                detail = if (consumptionValue == null) "Нет данных для расчёта" else "на 100 км · окно 3 измерения",
+                detail = if (consumptionValue == null) {
+                    if (consumptionLabel == "Текущий") "Текущий · ожидание измерений" else "Средний · нет данных"
+                } else "$consumptionLabel · на 100 км",
                 progress = animatedConsumptionProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false,
