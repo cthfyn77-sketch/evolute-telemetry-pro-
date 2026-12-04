@@ -1,35 +1,28 @@
 package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class VehicleStateTelemetryParserTest {
-    @Test fun readsExplicitDriveAndBodyBooleans() {
+    @Test fun explicitBooleanDriveSignalsArePreserved() {
         assertEquals(
-            VehicleStateTelemetryParser.Signals(true, false, true),
-            VehicleStateTelemetryParser.parse(
-                """{"drive":{"ignition":true,"parked":false},"body":{"locked":true}}"""
-            )
+            VehicleStateTelemetryParser.Signals(true, false),
+            VehicleStateTelemetryParser.fromValues(true, false)
         )
-    }
-
-    @Test fun readsSignalsWhenNestedInSensorsObject() {
         assertEquals(
-            VehicleStateTelemetryParser.Signals(false, true, false),
-            VehicleStateTelemetryParser.parse(
-                """{"sensors":{"drive":{"ignition":false,"parked":true},"body":{"locked":false}}}"""
-            )
+            VehicleStateTelemetryParser.Signals(false, true),
+            VehicleStateTelemetryParser.fromValues(false, true)
         )
     }
 
     @Test fun missingAndMalformedSignalsRemainUnknown() {
-        assertEquals(
-            VehicleStateTelemetryParser.Signals(null, null, null),
-            VehicleStateTelemetryParser.parse("""{"drive":{"ignition":"true","parked":1},"body":{"locked":"false"}}""")
-        )
-        assertEquals(
-            VehicleStateTelemetryParser.Signals(null, null, null),
-            VehicleStateTelemetryParser.parse(null)
-        )
+        val missing = VehicleStateTelemetryParser.fromValues(null, null)
+        assertNull(missing.ignition)
+        assertNull(missing.parked)
+
+        val malformed = VehicleStateTelemetryParser.fromValues("true", 1)
+        assertNull(malformed.ignition)
+        assertNull(malformed.parked)
     }
 }
