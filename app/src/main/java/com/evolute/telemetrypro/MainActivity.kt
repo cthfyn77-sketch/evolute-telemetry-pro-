@@ -1090,7 +1090,7 @@ private fun HomeDashboard(
                 Modifier.fillMaxSize(),
                 moving = moving,
                 headlightsOn = headlightsOn,
-                alpha = if (charging) 0.26f else 1f
+                alpha = if (charging) 0.30f else 1f
             )
             if (charging) ChargingOverlay(socValue)
         }
@@ -1311,87 +1311,94 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
 
 @Composable
 private fun ChargingOverlay(soc: Double?) {
-    var previousSoc by remember { mutableStateOf(soc) }
-    var socFlowActive by remember { mutableStateOf(false) }
-
-    LaunchedEffect(soc) {
-        val previous = previousSoc
-        previousSoc = soc
-        if (soc != null && previous != null && soc > previous + 0.0001) {
-            // EVACONNECT polling is every 30 seconds; keep the flow active until
-            // the next expected sample, then stop if SOC has not increased again.
-            socFlowActive = true
-            kotlinx.coroutines.delay(35_000)
-            socFlowActive = false
-        } else {
-            socFlowActive = false
-        }
+    val transition = rememberInfiniteTransition(label = "charging-energy-dots")
+    val dotProgress = (0..2).map { index ->
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 1_850,
+                    delayMillis = index * 260,
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "charging-dot-$index"
+        ).value
     }
-
-    val transition = rememberInfiniteTransition(label = "charging-energy-flow")
-    val animatedPhase = transition.animateFloat(
-        initialValue = 0f,
+    val pulse = transition.animateFloat(
+        initialValue = 0.78f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_500),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "charging-energy-phase"
-    ).value
-    val animatedPulse = transition.animateFloat(
-        initialValue = 0.72f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
+            animation = tween(durationMillis = 850),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "charging-soc-pulse"
+        label = "charging-energy-glow"
     ).value
-    val phase = if (socFlowActive) animatedPhase else 0f
-    val pulse = if (socFlowActive) animatedPulse else 1f
+    val socText = soc?.takeIf { it.isFinite() }?.let {
+        if (it % 1.0 == 0.0) {
+            String.format(java.util.Locale("ru", "RU"), "%.0f%%", it)
+        } else {
+            String.format(java.util.Locale("ru", "RU"), "%.1f%%", it)
+        }
+    } ?: "—%"
 
-    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+    Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
-            val startX = size.width * 0.16f
-            val endX = size.width * 0.84f
-            val y = size.height * 0.80f
-            drawLine(
-                color = Cyan.copy(alpha = 0.38f),
-                start = androidx.compose.ui.geometry.Offset(startX, y),
-                end = androidx.compose.ui.geometry.Offset(endX, y),
-                strokeWidth = 2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 10.dp.toPx()), phase * 19.dp.toPx())
-            )
             val centerX = size.width * 0.5f
-            for (index in 0..4) {
-                val progress = if (socFlowActive) (phase + index / 5f) % 1f else 0f
-                val leftX = startX + (centerX - startX) * progress
-                val rightX = endX + (centerX - endX) * progress
-                val dotColor = Cyan.copy(alpha = 0.45f + pulse * 0.45f)
-                val dotRadius = (2.5f + pulse * 1.5f).dp.toPx()
-                drawCircle(
-                    color = dotColor,
-                    radius = dotRadius,
-                    center = androidx.compose.ui.geometry.Offset(leftX, y)
-                )
-                drawCircle(
-                    color = dotColor,
-                    radius = dotRadius,
-                    center = androidx.compose.ui.geometry.Offset(rightX, y)
-                )
+            val edgeInset = size.width * 0.14f
+            val travelDistance = (centerX - edgeInset).coerceAtLeast(0f)
+            val y = size.height * 0.50f
+            val dotColor = lerp(Color(0xFF35D6CC), Color(0xFF9BE8A7), pulse)
+            val glowRadius = 12.dp.toPx()
+            val dotRadius = 3.2.dp.toPx()
+
+            // Three independently staggered dots travel from each side toward the SOC.
+            dotProgress.forEach { progress ->
+                val fade = if (progress < 0.88f) 1f
+                    else ((1f - progress) / 0.12f).coerceIn(0f, 1f)
+                val alpha = fade * (0.78f + pulse * 0.22f)
+                val left = Offset(edgeInset + travelDistance * progress, y)
+                val right = Offset(size.width - left.x, y)
+
+                for (point in listOf(left, right)) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                dotColor.copy(alpha = alpha * 0.42f),
+                                dotColor.copy(alpha = alpha * 0.14f),
+                                Color.Transparent
+                            ),
+                            center = point,
+                            radius = glowRadius
+                        ),
+                        radius = glowRadius,
+                        center = point
+                    )
+                    drawCircle(
+                        color = dotColor.copy(alpha = alpha),
+                        radius = dotRadius,
+                        center = point
+                    )
+                }
             }
         }
-        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-            Text("ЗАРЯДКА", color = Cyan, fontSize = 11.sp, letterSpacing = 2.sp)
-            Text(
-                soc?.let { if (it % 1.0 == 0.0) String.format(java.util.Locale("ru", "RU"), "%.0f%%", it)
-                    else String.format(java.util.Locale("ru", "RU"), "%.1f%%", it) } ?: "—%",
-                color = Color.White.copy(alpha = pulse),
-                fontSize = 38.sp,
-                lineHeight = 42.sp
-            )
-            Text("SOC · текущий заряд", color = Color.White.copy(alpha = 0.86f), fontSize = 10.sp)
-        }
+
+        Text(
+            text = "Зарядка",
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
+            color = Color(0xFF9BE8A7),
+            fontSize = 12.sp,
+            letterSpacing = 0.7.sp
+        )
+        Text(
+            text = socText,
+            modifier = Modifier.align(Alignment.Center),
+            color = Color.White.copy(alpha = pulse),
+            fontSize = 29.sp,
+            lineHeight = 33.sp
+        )
     }
 }
 

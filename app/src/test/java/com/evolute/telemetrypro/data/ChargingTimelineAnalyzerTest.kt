@@ -76,18 +76,29 @@ class ChargingTimelineAnalyzerTest {
         assertFalse(timeline.periods.single().completed)
     }
 
-    @Test fun telemetryGapBreaksGreenPeriodInsteadOfHighlightingUnknownTime() {
+    @Test fun telemetryGapDoesNotCreateAnotherChargeStartOrEnd() {
         val timeline = ChargingTimelineAnalyzer.analyze(listOf(
             sample(1_000, 60.0, true),
             sample(31_000, 61.0, true),
             sample(300_000, 66.0, true, gapBefore = true),
-            sample(330_000, 67.0, true)
+            sample(330_000, 67.0, true),
+            sample(360_000, 68.0, true),
+            sample(390_000, 68.0, false)
         ))
-        assertEquals(2, timeline.periods.size)
-        assertFalse(timeline.periods[0].completed)
-        assertFalse(timeline.periods[1].completed)
-        assertEquals(31_000L, timeline.periods[0].endedAtMs)
-        assertEquals(330_000L, timeline.periods[1].startedAtMs)
+        assertEquals(
+            listOf(
+                ChargingTimelineAnalyzer.EventType.CABLE_CONNECTED,
+                ChargingTimelineAnalyzer.EventType.CHARGING_STARTED,
+                ChargingTimelineAnalyzer.EventType.CHARGING_ENDED
+            ),
+            timeline.events.map { it.type }
+        )
+        assertEquals(31_000L, timeline.events[1].atMs)
+        assertEquals(360_000L, timeline.events[2].atMs)
+        assertEquals(1, timeline.periods.size)
+        assertEquals(31_000L, timeline.periods.single().startedAtMs)
+        assertEquals(360_000L, timeline.periods.single().endedAtMs)
+        assertTrue(timeline.periods.single().completed)
     }
 
     @Test fun cableRemovalWithoutObservedEnergyDoesNotCreateStartOrEnd() {
