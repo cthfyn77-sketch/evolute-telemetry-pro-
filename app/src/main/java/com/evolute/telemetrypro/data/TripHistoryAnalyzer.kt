@@ -231,6 +231,14 @@ object TripHistoryAnalyzer {
             } ?: return false
             if (firstCharge.capturedAtMs - previousTrip.endedAtMs !in 0..CHARGE_START_AFTER_TRIP_MS) return false
             if (firstActive.capturedAtMs - afterCharge.capturedAtMs !in 0..CHARGE_RESUME_WINDOW_MS) return false
+            val resumedMovement = samples.zipWithNext().any { (from, to) ->
+                from.capturedAtMs >= afterCharge.capturedAtMs &&
+                    to.capturedAtMs <= afterCharge.capturedAtMs + CHARGE_RESUME_WINDOW_MS &&
+                    from.online && to.online && !from.charging && !to.charging &&
+                    to.odometerKm > from.odometerKm &&
+                    isPlausibleDistance(to.odometerKm - from.odometerKm, to.capturedAtMs - from.capturedAtMs)
+            }
+            if (!resumedMovement) return false
 
             trips.removeAt(trips.lastIndex)
             start = samples.firstOrNull { it.capturedAtMs == previousTrip.startedAtMs } ?: firstActive
