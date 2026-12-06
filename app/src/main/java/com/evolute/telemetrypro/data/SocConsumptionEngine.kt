@@ -4,8 +4,9 @@ import kotlin.math.abs
 
 /**
  * Builds consumption observations only when SOC changes by at least one
- * percentage point. Distance is accumulated from the previous SOC-change
- * event; unchanged-SOC polls only validate continuity and odometer readings.
+ * percentage point. After a telemetry gap, the reconnect snapshot is evaluated
+ * as one complete interval: a SOC rise invalidates it; a flat or falling SOC
+ * keeps the odometer distance and net SOC drop.
  */
 internal object SocConsumptionEngine {
     data class Sample(
@@ -124,17 +125,33 @@ internal object SocConsumptionEngine {
             if (invalidSinceBaseline) {
                 val deltaSoc = sample.socPercent - previousEvent.socPercent
                 val deltaKm = sample.odometerKm - previousEvent.odometerKm
-                if (abs(deltaSoc) >= MIN_SOC_CHANGE_PERCENT) {
-                    if (deltaSoc > 0.0) {
-                        // A SOC rise without an explicit charging signal is not proof of a charge.
-                        if (deltaKm > EPSILON) excluded++
-                    } else if (deltaKm > EPSILON) {
-                        excluded++
-                    }
+
+                if (deltaSoc > EPSILON) {
+                    // A SOC rise across a telemetry gap may hide a charging session.
+                    // Exclude the whole gap rather than letting it improve efficiency.
+                    excluded++
+                } else if (
+                    deltaKm > EPSILON &&
+                    deltaKm >= minimumIntervalDistanceKm &&
+                    deltaKm <= maxIntervalDistanceKm
+                ) {
+                    // No SOC rise: retain the full odometer distance and net SOC drop.
+                    // A flat SOC produces a zero-drop interval; it contributes distance
+                    // but cannot create a km-per-percent efficiency observation.
+                    intervals += Interval(
+                        distanceKm = deltaKm,
+                        socDropPercent = -deltaSoc,
+                        capturedAtMs = sample.capturedAtMs,
+                        gapBefore = true
+                    )
+                } else if (deltaKm > EPSILON) {
+                    excluded++
                 }
+
                 baseline = sample
                 invalidSinceBaseline = false
                 chargingSinceBaseline = sample.charging
+                pendingGap = false
                 previousTelemetry = sample
                 continue
             }
