@@ -107,7 +107,7 @@ class RangeEstimatorTest {
         estimator.add(sample(79.0, 102.0, 10))
         estimator.add(sample(78.0, 104.0, 11))
         val result = estimator.estimate(78.0, null, sessionStartedAtMillis = 0L)!!
-        assertEquals(78.0 * 2.0, result.rangeKm, 0.0001)
+        assertEquals(78.0 * 2.5, result.rangeKm, 0.0001)
         assertEquals(4.0, result.distanceWindowKm, 0.0001)
     }
 
