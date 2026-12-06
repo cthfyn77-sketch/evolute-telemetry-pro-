@@ -1129,7 +1129,7 @@ private fun HomeDashboard(
                 aboveMaximum = false
             )
             DashboardRangeTile(
-                title = "СРЕДНИЙ РАСХОД",
+                title = if (consumptionLabel == "Текущий") "ТЕКУЩИЙ РАСХОД" else "СРЕДНИЙ РАСХОД",
                 value = consumptionValue?.let { "${"%.1f".format(it)} кВт·ч" } ?: "— кВт·ч",
                 detail = if (consumptionValue == null) {
                     if (consumptionLabel == "Текущий") "Текущий · ожидание измерений" else "Средний · нет данных"
