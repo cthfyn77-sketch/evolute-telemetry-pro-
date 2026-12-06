@@ -83,8 +83,7 @@ import com.evolute.telemetrypro.data.TripHistoryPeriod
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.SocSample
-import com.evolute.telemetrypro.data.VehicleMovementState
-import com.evolute.telemetrypro.data.VehicleDoorStateResolver
+import com.evolute.telemetrypro.data.VehicleStatusResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,7 +105,6 @@ private data class RefreshState(
     val distanceSinceLastChargeKm: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
-    val vehicleState: VehicleMovementState.State,
     val diagnostics: String
 )
 
@@ -181,7 +179,6 @@ class MainActivity : ComponentActivity() {
                         it * BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH / 100.0
                     }
                     RefreshState(latest, charging, db.count(), rangeEstimate, averageConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
-                        VehicleMovementState.analyze(db.vehicleMovementSamples()),
                         CollectionDiagnostics.summary(this))
                 },
                 onTripHistory = {
@@ -248,7 +245,6 @@ private fun TelemetryProApp(
     var count by remember { mutableLongStateOf(0L) }
     var capturedAtMs by remember { mutableStateOf<Long?>(null) }
     var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
-    var vehicleState by remember { mutableStateOf(VehicleMovementState.State.UNKNOWN) }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
@@ -292,7 +288,6 @@ private fun TelemetryProApp(
                 distanceSinceLastChargeKm = result.distanceSinceLastChargeKm
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
-                vehicleState = result.vehicleState
                 diagnostics = result.diagnostics
                 clockNowMs = System.currentTimeMillis()
                 status = if (snapshot == null) "Ожидание первого снимка телеметрии" else "Локальная история обновлена"
@@ -511,26 +506,35 @@ private fun TelemetryProApp(
                         when (activeTab) {
                     "Главная" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
+                        val resolvedVehicleStatus = VehicleStatusResolver.resolve(
+                            sensors = snapshot?.sensors.orEmpty(),
+                            charging = charging
+                        )
+                        val noConnection = stale || snapshot?.online != true
                         val vehicleLabel = when {
-                            stale || snapshot?.online == false -> "Нет связи"
-                            vehicleState == VehicleMovementState.State.IN_TRANSIT -> "В пути"
-                            else -> "На связи"
+                            noConnection -> "Нет связи"
+                            else -> when (resolvedVehicleStatus) {
+                                VehicleStatusResolver.State.CHARGING -> "Зарядка"
+                                VehicleStatusResolver.State.OPEN -> "Открыт"
+                                VehicleStatusResolver.State.CLOSED -> "Закрыт"
+                                VehicleStatusResolver.State.READY_TO_DRIVE -> "Готов к поездке"
+                                VehicleStatusResolver.State.IN_TRANSIT -> "В пути"
+                                VehicleStatusResolver.State.UNKNOWN -> "На связи"
+                            }
                         }
                         val vehicleDetail = when {
-                            stale || snapshot?.online == false -> capturedAtMs?.let {
+                            noConnection -> capturedAtMs?.let {
                                 java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                     .format(java.util.Date(it))
                             } ?: ""
-                            vehicleState == VehicleMovementState.State.IN_TRANSIT -> "Движение подтверждено одометром"
-                            vehicleState == VehicleMovementState.State.READY_TO_DRIVE -> "Готов к поездке"
-                            vehicleState == VehicleMovementState.State.PARKED -> when (
-                                VehicleDoorStateResolver.resolve(snapshot?.sensors.orEmpty())
-                            ) {
-                                VehicleDoorStateResolver.State.OPEN -> "Открыт"
-                                VehicleDoorStateResolver.State.CLOSED -> "Закрыт"
-                                VehicleDoorStateResolver.State.UNKNOWN -> "Состояние недоступно"
+                            else -> when (resolvedVehicleStatus) {
+                                VehicleStatusResolver.State.CHARGING -> "Кабель подключён"
+                                VehicleStatusResolver.State.OPEN -> "Центральный замок открыт"
+                                VehicleStatusResolver.State.CLOSED -> "Центральный замок закрыт"
+                                VehicleStatusResolver.State.READY_TO_DRIVE -> "Зажигание включено • автомобиль припаркован"
+                                VehicleStatusResolver.State.IN_TRANSIT -> "Зажигание включено • автомобиль не припаркован"
+                                VehicleStatusResolver.State.UNKNOWN -> "Состояние недоступно"
                             }
-                            else -> "Состояние недоступно"
                         }
                         val rangeDescription = when (estimate?.source) {
                             RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
@@ -550,9 +554,9 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
-                            headlightsOn = !stale && snapshot?.online == true && (vehicleState == VehicleMovementState.State.READY_TO_DRIVE || vehicleState == VehicleMovementState.State.IN_TRANSIT),
-                            moving = !stale && snapshot?.online == true && vehicleState == VehicleMovementState.State.IN_TRANSIT,
-                            charging = charging && !stale && snapshot?.online == true,
+                            headlightsOn = !noConnection && (resolvedVehicleStatus == VehicleStatusResolver.State.READY_TO_DRIVE || resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT),
+                            moving = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT,
+                            charging = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.CHARGING,
                             telemetryDetail = vehicleDetail
                         )
                     }
