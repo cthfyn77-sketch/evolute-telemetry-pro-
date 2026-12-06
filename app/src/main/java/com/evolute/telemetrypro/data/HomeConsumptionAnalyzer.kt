@@ -23,13 +23,17 @@ object HomeConsumptionAnalyzer {
 
     private data class MeasuredTrip(val energyKwh: Double, val distanceKm: Double)
 
-    fun analyze(trips: List<TripHistoryAnalyzer.Trip>): Result {
+    fun analyze(
+        trips: List<TripHistoryAnalyzer.Trip>,
+        currentDrivingState: Boolean? = null
+    ): Result {
         val currentTrip = trips.asSequence()
             .filterNot { it.completed }
             .maxByOrNull { it.startedAtMs }
 
-        if (currentTrip != null) {
-            val measured = measuredTrip(currentTrip)
+        val isCurrent = currentDrivingState ?: (currentTrip != null)
+        if (isCurrent) {
+            val measured = currentTrip?.let(::measuredTrip)
             return Result(
                 valueKwhPer100Km = measured?.let { it.energyKwh / it.distanceKm * 100.0 },
                 label = "Текущий",

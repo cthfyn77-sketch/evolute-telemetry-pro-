@@ -8,7 +8,9 @@ data class TripHistorySample(
     val online: Boolean,
     val charging: Boolean = false,
     val stockRangeKm: Double? = null,
-    val speedKmh: Double? = null
+    val speedKmh: Double? = null,
+    val ignitionOn: Boolean? = null,
+    val parked: Boolean? = null
 )
 
 object TripHistoryAnalyzer {
@@ -16,6 +18,8 @@ object TripHistoryAnalyzer {
     const val MAX_SAMPLE_GAP_MS = 90_000L
     const val STATIONARY_END_MS = 15 * 60_000L
     const val CHARGE_RESUME_WINDOW_MS = 10 * 60_000L
+    const val STATE_CONFIRMATION_GAP_MS = 90_000L
+    const val CHARGE_START_AFTER_TRIP_MS = 15 * 60_000L
 
     data class Trip(
         val startedAtMs: Long,
@@ -104,6 +108,247 @@ object TripHistoryAnalyzer {
     )
 
     fun analyze(
+        input: List<TripHistorySample>,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
+    ): Report {
+        val hasVehicleState = input.any { it.ignitionOn != null || it.parked != null }
+        return if (hasVehicleState) analyzeByVehicleState(input, nowMs, zoneId)
+        else analyzeLegacy(input, nowMs, zoneId)
+    }
+
+
+    /**
+     * Returns the latest confirmed driving state only when the two newest
+     * consecutive snapshots are online, agree, and are still fresh.
+     * true = ignition on and not parked; false = parked or ignition off.
+     */
+    fun currentDrivingState(
+        input: List<TripHistorySample>,
+        nowMs: Long = System.currentTimeMillis(),
+        maxAgeMs: Long = STATE_CONFIRMATION_GAP_MS
+    ): Boolean? {
+        val latest = input.sortedBy { it.capturedAtMs }.distinctBy { it.capturedAtMs }.takeLast(2)
+        if (latest.size != 2) return null
+        val first = latest[0]
+        val last = latest[1]
+        if (!first.online || !last.online) return null
+        val firstState = drivingState(first) ?: return null
+        val lastState = drivingState(last) ?: return null
+        if (firstState != lastState) return null
+        if (last.capturedAtMs - first.capturedAtMs !in 1..STATE_CONFIRMATION_GAP_MS) return null
+        if (nowMs - last.capturedAtMs !in 0..maxAgeMs) return null
+        return lastState
+    }
+
+    private fun drivingState(sample: TripHistorySample): Boolean? {
+        if (!sample.online) return null
+        if (sample.ignitionOn == false || sample.parked == true) return false
+        if (sample.ignitionOn == true && sample.parked == false && !sample.charging) return true
+        return null
+    }
+
+    private fun analyzeByVehicleState(
+        input: List<TripHistorySample>,
+        nowMs: Long,
+        zoneId: java.time.ZoneId
+    ): Report {
+        val samples = input.asSequence()
+            .filter { it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 }
+            .sortedBy { it.capturedAtMs }
+            .distinctBy { it.capturedAtMs }
+            .toList()
+        if (samples.size < 2) return Report(emptyList(), 0, 0, samples.size, 0.0, null)
+
+        val trips = mutableListOf<Trip>()
+        var start: TripHistorySample? = null
+        var lastMovement: TripHistorySample? = null
+        var distance = 0.0
+        var previousOnline: TripHistorySample? = null
+        var confirmedState: Boolean? = null
+        var candidateState: Boolean? = null
+        var candidateFirst: TripHistorySample? = null
+        var candidateCount = 0
+        var excludedGaps = 0
+        var ignoredJumps = 0
+
+        fun finish(endBoundary: TripHistorySample?, completed: Boolean) {
+            val first = start
+            val last = lastMovement
+            if (first != null && last != null && distance > 0.0) {
+                val end = endBoundary ?: last
+                val tripSamples = samples.filter {
+                    it.capturedAtMs in first.capturedAtMs..end.capturedAtMs
+                }
+                val efficiency = DrivingEfficiencyAnalyzer.analyze(tripSamples)
+                val validSoc = tripSamples.mapNotNull { sample ->
+                    sample.socPercent.takeIf { it.isFinite() && it in 0.0..100.0 }
+                }
+                trips += Trip(
+                    startedAtMs = first.capturedAtMs,
+                    endedAtMs = end.capturedAtMs,
+                    startOdometerKm = first.odometerKm,
+                    endOdometerKm = last.odometerKm,
+                    distanceKm = distance,
+                    startSocPercent = validSoc.firstOrNull(),
+                    endSocPercent = validSoc.lastOrNull(),
+                    efficiencyDistanceKm = efficiency.distanceKm,
+                    efficiencySocConsumedPercent = efficiency.socConsumedPercent,
+                    efficiencyIntervalCount = efficiency.intervalCount,
+                    efficiencyExcludedIntervalCount = efficiency.excludedIntervalCount,
+                    efficiencyKmPerSocPercent = efficiency.kmPerSocPercent,
+                    chartPoints = buildChartPoints(tripSamples),
+                    completed = completed
+                )
+            }
+            start = null
+            lastMovement = null
+            distance = 0.0
+        }
+
+        fun addDistance(from: TripHistorySample, to: TripHistorySample) {
+            val elapsed = to.capturedAtMs - from.capturedAtMs
+            val delta = to.odometerKm - from.odometerKm
+            if (delta > 0.0 && isPlausibleDistance(delta, elapsed)) {
+                if (start == null) start = from
+                distance += delta
+                lastMovement = to
+            } else if (delta != 0.0) {
+                ignoredJumps++
+            }
+        }
+
+        fun mergeAfterCharge(firstActive: TripHistorySample): Boolean {
+            val previousTrip = trips.lastOrNull() ?: return false
+            val between = samples.filter {
+                it.capturedAtMs >= previousTrip.endedAtMs &&
+                    it.capturedAtMs <= firstActive.capturedAtMs
+            }
+            val firstCharge = between.firstOrNull { it.charging } ?: return false
+            val lastCharge = between.lastOrNull { it.charging } ?: return false
+            val afterCharge = between.firstOrNull {
+                it.capturedAtMs > lastCharge.capturedAtMs && it.online && !it.charging
+            } ?: return false
+            if (firstCharge.capturedAtMs - previousTrip.endedAtMs !in 0..CHARGE_START_AFTER_TRIP_MS) return false
+            if (firstActive.capturedAtMs - afterCharge.capturedAtMs !in 0..CHARGE_RESUME_WINDOW_MS) return false
+            val resumedMovement = samples.zipWithNext().any { (from, to) ->
+                from.capturedAtMs >= firstActive.capturedAtMs &&
+                    to.capturedAtMs <= afterCharge.capturedAtMs + CHARGE_RESUME_WINDOW_MS &&
+                    from.online && to.online && !from.charging && !to.charging &&
+                    to.odometerKm > from.odometerKm &&
+                    isPlausibleDistance(to.odometerKm - from.odometerKm, to.capturedAtMs - from.capturedAtMs)
+            }
+            if (!resumedMovement) return false
+
+            trips.removeAt(trips.lastIndex)
+            start = samples.firstOrNull { it.capturedAtMs == previousTrip.startedAtMs } ?: firstActive
+            distance = previousTrip.distanceKm
+            lastMovement = samples.lastOrNull {
+                it.capturedAtMs <= previousTrip.endedAtMs && it.online && !it.charging
+            } ?: firstActive
+            return true
+        }
+
+        for (sample in samples) {
+            if (!sample.online) {
+                candidateState = null
+                candidateFirst = null
+                candidateCount = 0
+                continue
+            }
+
+            val state = drivingState(sample)
+            val previous = previousOnline
+            val isSecondInactive = state == false && candidateState == false && candidateCount >= 1
+            if (confirmedState == true && previous != null && !isSecondInactive &&
+                !previous.charging && sample.capturedAtMs > previous.capturedAtMs
+            ) {
+                if (sample.capturedAtMs - previous.capturedAtMs > MAX_SAMPLE_GAP_MS) excludedGaps++
+                // The first cable-insertion snapshot can still contain the final road delta.
+                // No distance is counted between two charging snapshots or after unplugging.
+                if (!previous.charging) addDistance(previous, sample)
+            }
+
+            if (state == null) {
+                candidateState = null
+                candidateFirst = null
+                candidateCount = 0
+            } else {
+                val candidateElapsed = candidateFirst?.let { sample.capturedAtMs - it.capturedAtMs }
+                if (candidateState == state && candidateElapsed != null &&
+                    candidateElapsed in 1..STATE_CONFIRMATION_GAP_MS
+                ) {
+                    candidateCount++
+                } else {
+                    candidateState = state
+                    candidateFirst = sample
+                    candidateCount = 1
+                }
+
+                if (candidateCount >= 2 && confirmedState != state) {
+                    val firstConfirmedSample = candidateFirst ?: sample
+                    if (state) {
+                        if (!mergeAfterCharge(firstConfirmedSample)) {
+                            start = firstConfirmedSample
+                            lastMovement = null
+                            distance = 0.0
+                        }
+                        // Count the first confirmed active interval from its own baseline.
+                        if (!firstConfirmedSample.charging && !sample.charging) {
+                            addDistance(firstConfirmedSample, sample)
+                        }
+                    } else {
+                        finish(firstConfirmedSample, completed = true)
+                    }
+                    confirmedState = state
+                }
+            }
+
+            previousOnline = sample
+        }
+
+        if (start != null) {
+            finish(samples.lastOrNull { it.online }, completed = false)
+        }
+
+        val orderedTrips = trips.asReversed()
+        val dayStart = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
+            .atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val odometerIntervals = acceptedOdometerIntervals(samples)
+        val distanceToday = odometerIntervals.sumOf { interval ->
+            if (interval.fromAtMs >= dayStart && interval.toAtMs >= dayStart &&
+                interval.toAtMs <= nowMs
+            ) interval.distanceKm else 0.0
+        }
+        val lastChargeAtMs = samples.lastOrNull { it.charging }?.capturedAtMs
+        val sinceLastCharge = lastChargeAtMs?.let { chargeAt ->
+            odometerIntervals.filter { it.fromAtMs >= chargeAt }.sumOf { it.distanceKm }
+        }
+        val dailySummaries = orderedTrips
+            .filter { it.completed }
+            .groupBy {
+                java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zoneId).toLocalDate()
+            }
+            .entries
+            .sortedByDescending { it.key }
+            .map { (date, dayTrips) ->
+                DailySummary(
+                    date = date,
+                    tripCount = dayTrips.size,
+                    totalDistanceKm = dayTrips.sumOf { it.distanceKm },
+                    totalObservedDurationMs = dayTrips.sumOf { it.observedDurationMs },
+                    totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent },
+                    averageSpeedKmh = dayTrips.mapNotNull { it.averageSpeedKmh }
+                        .takeIf { it.isNotEmpty() }?.average()
+                )
+            }
+        return Report(
+            orderedTrips, excludedGaps, ignoredJumps, samples.size,
+            distanceToday, sinceLastCharge, dailySummaries, odometerIntervals
+        )
+    }
+
+    private fun analyzeLegacy(
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),
         zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
