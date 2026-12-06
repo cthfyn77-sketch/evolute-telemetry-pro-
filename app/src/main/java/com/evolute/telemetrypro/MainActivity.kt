@@ -177,7 +177,8 @@ class MainActivity : ComponentActivity() {
                     } == true
                     val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
                     val mileageSinceLastCharge = tripHistory.distanceSinceLastChargeKm
-                    val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips)
+                    val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
+                    val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState)
                     RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
                 },

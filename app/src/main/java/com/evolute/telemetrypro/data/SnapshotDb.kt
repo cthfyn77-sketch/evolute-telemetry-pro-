@@ -88,6 +88,31 @@ class SnapshotDb private constructor(context: Context) :
             rows
         }
 
+    private fun findBooleanSensor(rawJson: String, expectedName: String): Boolean? = runCatching {
+        val root = org.json.JSONObject(rawJson)
+        val sensors = root.optJSONObject("sensors") ?: root
+        val expected = expectedName.lowercase(java.util.Locale.ROOT).filter(Char::isLetterOrDigit)
+        val values = mutableListOf<Boolean>()
+        val keys = sensors.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key.lowercase(java.util.Locale.ROOT).filter(Char::isLetterOrDigit) == expected) {
+                val value = sensors.opt(key)
+                val parsed = when (value) {
+                    is Boolean -> value
+                    is Number -> when (value.toInt()) { 1 -> true; 0 -> false; else -> null }
+                    else -> when (value?.toString()?.trim()?.lowercase(java.util.Locale.ROOT)) {
+                        "true", "1", "yes", "да" -> true
+                        "false", "0", "no", "нет" -> false
+                        else -> null
+                    }
+                } ?: return@runCatching null
+                values += parsed
+            }
+        }
+        values.distinct().singleOrNull()
+    }.getOrNull()
+
     private fun findVehicleSpeed(rawJson: String): Double? {
         val names = setOf("speed")
         fun search(value: Any?): Double? = when (value) {
@@ -208,15 +233,19 @@ class SnapshotDb private constructor(context: Context) :
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(
-                    TripHistorySample(
-                        capturedAtMs = cursor.getLong(0),
-                        odometerKm = cursor.getDouble(1),
-                        socPercent = cursor.getDouble(2),
-                        online = cursor.getInt(3) == 1,
-                        charging = cursor.getInt(4) == 1,
-                        stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5),
-                        speedKmh = findVehicleSpeed(cursor.getString(6))
-                    )
+                    cursor.getString(6).let { rawSensors ->
+                        TripHistorySample(
+                            capturedAtMs = cursor.getLong(0),
+                            odometerKm = cursor.getDouble(1),
+                            socPercent = cursor.getDouble(2),
+                            online = cursor.getInt(3) == 1,
+                            charging = cursor.getInt(4) == 1,
+                            stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5),
+                            speedKmh = findVehicleSpeed(rawSensors),
+                            ignitionOn = findBooleanSensor(rawSensors, "isIgnitionOn"),
+                            parked = findBooleanSensor(rawSensors, "isParkedOn")
+                        )
+                    }
                 )
             }.asReversed()
         }

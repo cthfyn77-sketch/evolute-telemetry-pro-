@@ -73,4 +73,28 @@ class HomeConsumptionAnalyzerTest {
         assertEquals(10.14, result.valueKwhPer100Km!!, 0.0001)
         assertEquals(20, result.measuredTripCount)
     }
+
+    @Test
+    fun confirmedDrivingStateShowsCurrentEvenBeforeFirstMeasuredTripExists() {
+        val result = HomeConsumptionAnalyzer.analyze(
+            listOf(trip(1, 100.0, 20.0)),
+            currentDrivingState = true
+        )
+        assertEquals("Текущий", result.label)
+        assertNull(result.valueKwhPer100Km)
+    }
+
+    @Test
+    fun confirmedParkedStateShowsWeightedAverageInsteadOfOpenTrip() {
+        val result = HomeConsumptionAnalyzer.analyze(
+            listOf(
+                trip(1, 10.0, 4.0),
+                trip(2, 10.0, 2.0, completed = false)
+            ),
+            currentDrivingState = false
+        )
+        assertEquals("Средний", result.label)
+        assertEquals(20.8, result.valueKwhPer100Km!!, 0.0001)
+    }
+
 }
