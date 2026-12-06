@@ -1322,7 +1322,12 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
             Text(value, color = Color.White, fontSize = 23.sp)
-            Text(detail, color = Muted, fontSize = 11.sp, lineHe@Composable
+            Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+    }
+}
+
+@Composable
 private fun ChargingOverlay(soc: Double?) {
     val transition = rememberInfiniteTransition(label = "charging-energy-dots")
     val dotProgress = (0..2).map { index ->
@@ -1412,11 +1417,6 @@ private fun ChargingOverlay(soc: Double?) {
             fontSize = 29.sp,
             lineHeight = 33.sp
         )
-    }
-}
-
-            }
-        }
     }
 }
 
