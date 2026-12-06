@@ -33,7 +33,7 @@ object HomeConsumptionAnalyzer {
 
         val isCurrent = currentDrivingState ?: (currentTrip != null)
         if (isCurrent) {
-            val measured = measuredTrip(currentTrip)
+            val measured = currentTrip?.let(::measuredTrip)
             return Result(
                 valueKwhPer100Km = measured?.let { it.energyKwh / it.distanceKm * 100.0 },
                 label = "Текущий",
