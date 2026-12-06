@@ -1,4 +1,5 @@
 name: Android verification and permanently signed APKs
+# This branch builds the permanently signed Debug APK for vehicle status verification.
 
 on:
   push:
