@@ -266,7 +266,7 @@ object TripHistoryAnalyzer {
                 if (sample.capturedAtMs - previous.capturedAtMs > MAX_SAMPLE_GAP_MS) excludedGaps++
                 // The first cable-insertion snapshot can still contain the final road delta.
                 // No distance is counted between two charging snapshots or after unplugging.
-                if (!sample.charging || !previous.charging) addDistance(previous, sample)
+                if (!previous.charging) addDistance(previous, sample)
             }
 
             if (state == null) {
