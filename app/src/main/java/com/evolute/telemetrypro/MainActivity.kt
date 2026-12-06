@@ -1108,9 +1108,9 @@ private fun HomeDashboard(
                 Modifier.fillMaxSize(),
                 moving = moving,
                 headlightsOn = headlightsOn,
-                alpha = 1f
+                alpha = if (charging) 0.30f else 1f
             )
-            if (charging) ChargingOverlay()
+            if (charging) ChargingOverlay(socValue)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1322,23 +1322,24 @@ private fun DashboardMetric(title: String, value: String, detail: String, modifi
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
             Text(value, color = Color.White, fontSize = 23.sp)
-            Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 15.sp)
-        }
-    }
-}
-
-@Composable
-private fun ChargingOverlay() {
+            Text(detail, color = Muted, fontSize = 11.sp, lineHe@Composable
+private fun ChargingOverlay(soc: Double?) {
     val transition = rememberInfiniteTransition(label = "charging-energy-dots")
-    val phase = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "charging-energy-progress"
-    ).value
+    val dotProgress = (0..2).map { index ->
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 1_850,
+                    delayMillis = index * 260,
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "charging-dot-$index"
+        ).value
+    }
     val pulse = transition.animateFloat(
         initialValue = 0.78f,
         targetValue = 1f,
@@ -1348,44 +1349,72 @@ private fun ChargingOverlay() {
         ),
         label = "charging-energy-glow"
     ).value
+    val socText = soc?.takeIf { it.isFinite() }?.let {
+        if (it % 1.0 == 0.0) {
+            String.format(java.util.Locale("ru", "RU"), "%.0f%%", it)
+        } else {
+            String.format(java.util.Locale("ru", "RU"), "%.1f%%", it)
+        }
+    } ?: "—%"
 
-    Canvas(Modifier.fillMaxSize()) {
-        val centerX = size.width * 0.5f
-        val edgeInset = 4.dp.toPx()
-        val dotSpacing = 12.dp.toPx()
-        val travelDistance = (centerX - edgeInset - dotSpacing * 2f).coerceAtLeast(0f)
-        val y = size.height * 0.5f
-        val fade = if (phase < 0.72f) 1f else ((1f - phase) / 0.28f).coerceIn(0f, 1f)
-        val alpha = fade * (0.78f + pulse * 0.22f)
-        val dotColor = lerp(Color(0xFF35D6CC), Color(0xFF9BE8A7), phase)
-        val glowRadius = 13.dp.toPx()
-        val dotRadius = 3.2.dp.toPx()
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) {
+            val centerX = size.width * 0.5f
+            val edgeInset = size.width * 0.14f
+            val travelDistance = (centerX - edgeInset).coerceAtLeast(0f)
+            val y = size.height * 0.50f
+            val dotColor = lerp(Color(0xFF35D6CC), Color(0xFF9BE8A7), pulse)
+            val glowRadius = 12.dp.toPx()
+            val dotRadius = 3.2.dp.toPx()
 
-        // Three dots travel inward from each screen edge and fade out at the centre.
-        for (index in 0..2) {
-            val offset = dotSpacing * index
-            val left = Offset(edgeInset + travelDistance * phase + offset, y)
-            val right = Offset(size.width - left.x, y)
+            // Three independently staggered dots travel from each side toward the SOC.
+            dotProgress.forEach { progress ->
+                val fade = if (progress < 0.88f) 1f
+                    else ((1f - progress) / 0.12f).coerceIn(0f, 1f)
+                val alpha = fade * (0.78f + pulse * 0.22f)
+                val left = Offset(edgeInset + travelDistance * progress, y)
+                val right = Offset(size.width - left.x, y)
 
-            for (point in listOf(left, right)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            dotColor.copy(alpha = alpha * 0.42f),
-                            dotColor.copy(alpha = alpha * 0.14f),
-                            Color.Transparent
+                for (point in listOf(left, right)) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                dotColor.copy(alpha = alpha * 0.42f),
+                                dotColor.copy(alpha = alpha * 0.14f),
+                                Color.Transparent
+                            ),
+                            center = point,
+                            radius = glowRadius
                         ),
-                        center = point,
-                        radius = glowRadius
-                    ),
-                    radius = glowRadius,
-                    center = point
-                )
-                drawCircle(
-                    color = dotColor.copy(alpha = alpha),
-                    radius = dotRadius,
-                    center = point
-                )
+                        radius = glowRadius,
+                        center = point
+                    )
+                    drawCircle(
+                        color = dotColor.copy(alpha = alpha),
+                        radius = dotRadius,
+                        center = point
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "Зарядка",
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 22.dp),
+            color = Color(0xFF9BE8A7),
+            fontSize = 12.sp,
+            letterSpacing = 0.7.sp
+        )
+        Text(
+            text = socText,
+            modifier = Modifier.align(Alignment.Center),
+            color = Color.White.copy(alpha = pulse),
+            fontSize = 29.sp,
+            lineHeight = 33.sp
+        )
+    }
+}
+
             }
         }
     }
