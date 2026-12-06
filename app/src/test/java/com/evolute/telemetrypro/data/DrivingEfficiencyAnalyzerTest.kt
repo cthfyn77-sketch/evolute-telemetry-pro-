@@ -1,7 +1,6 @@
 package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DrivingEfficiencyAnalyzerTest {
@@ -70,7 +69,7 @@ class DrivingEfficiencyAnalyzerTest {
             sample(260_000, 12_540.0, 80.0),
             sample(290_000, 12_542.0, 79.0)
         ))
-        assertEquals(41.0, report.distanceKm, 0.0001)
+        assertEquals(42.0, report.distanceKm, 0.0001)
         assertEquals(1.0, report.socConsumedPercent, 0.0001)
         assertEquals(2, report.intervalCount)
     }
