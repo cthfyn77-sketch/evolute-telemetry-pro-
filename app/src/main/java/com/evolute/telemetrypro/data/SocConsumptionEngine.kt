@@ -151,7 +151,9 @@ internal object SocConsumptionEngine {
                 baseline = sample
                 invalidSinceBaseline = false
                 chargingSinceBaseline = sample.charging
-                pendingGap = false
+                // If the reconnect snapshot shows a SOC rise, the entire gap is
+                // excluded; preserve the visual break for the next accepted interval.
+                pendingGap = deltaSoc > EPSILON
                 previousTelemetry = sample
                 continue
             }
