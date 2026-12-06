@@ -86,7 +86,7 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(2.0, report.totalDistanceKm, 0.0001)
     }
 
-    @Test fun telemetryGapIsExcludedRatherThanInterpolated() {
+    @Test fun telemetryGapWithFlatOrFallingSocKeepsFullDistanceAndResetsBaseline() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(sample(1, 100.0, 80.0), sample(2, 101.0, 80.0, online = false),
                 sample(10, 102.0, 79.0), sample(11, 104.0, 78.0)),
@@ -96,9 +96,11 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(expected, report.averageKwhPer100Km!!, 0.0001)
         assertEquals(4.0, report.totalDistanceKm, 0.0001)
         assertEquals(4.0, report.todayDistanceKm, 0.0001)
-        assertEquals(1, report.tripPoints.size)
-        assertEquals(4.0, report.tripPoints.single().distanceKm, 0.0001)
-        assertTrue(report.tripPoints.single().gapBefore)
+        assertEquals(2, report.tripPoints.size)
+        assertEquals(2.0, report.tripPoints[0].distanceKm, 0.0001)
+        assertEquals(2.0, report.tripPoints[1].distanceKm, 0.0001)
+        assertTrue(report.tripPoints[0].gapBefore)
+        assertTrue(!report.tripPoints[1].gapBefore)
     }
 
     @Test fun chargeBoundaryResetsSinceChargeWindowWithoutErasingAllTimeHistory() {
