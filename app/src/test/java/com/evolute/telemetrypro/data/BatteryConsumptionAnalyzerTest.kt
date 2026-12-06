@@ -98,7 +98,7 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(4.0, report.todayDistanceKm, 0.0001)
         assertEquals(2, report.tripPoints.size)
         assertEquals(2.0, report.tripPoints[0].distanceKm, 0.0001)
-        assertEquals(2.0, report.tripPoints[1].distanceKm, 0.0001)
+        assertEquals(4.0, report.tripPoints[1].distanceKm, 0.0001)
         assertTrue(report.tripPoints[0].gapBefore)
         assertTrue(!report.tripPoints[1].gapBefore)
     }
