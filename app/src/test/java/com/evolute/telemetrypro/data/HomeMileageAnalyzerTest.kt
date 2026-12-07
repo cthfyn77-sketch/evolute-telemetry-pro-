@@ -210,4 +210,37 @@ class HomeMileageAnalyzerTest {
         assertEquals(0.0, report.dailyMileageKm!!, 0.0001)
     }
 
+    @Test
+    fun plausibleOdometerDeltaAcrossSlowOnlineUpdatesIsCounted() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(2 * 60_000L, 100.0),
+                sample(10 * 60_000L, 100.4),
+                sample(11 * 60_000L, 100.9)
+            ),
+            nowMs = dayStart + 11 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(0.9, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun explicitOfflineSampleBreaksMileageContinuity() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(2 * 60_000L, 100.0),
+                sample(3 * 60_000L, 100.0, online = false),
+                sample(10 * 60_000L, 105.0),
+                sample(11 * 60_000L, 105.5)
+            ),
+            nowMs = dayStart + 11 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
 }
