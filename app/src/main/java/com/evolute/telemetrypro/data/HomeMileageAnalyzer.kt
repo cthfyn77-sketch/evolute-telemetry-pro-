@@ -1,0 +1,185 @@
+package com.evolute.telemetrypro.data
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * Home-screen mileage derived only from persisted, online vehicle odometer samples.
+ *
+ * Daily mileage starts at the last trustworthy odometer reading before Moscow midnight.
+ * Distance since charge starts from the last online odometer sample while the cable was
+ * inserted, but only when a cable-removal sample follows within the 30-minute trust window.
+ */
+object HomeMileageAnalyzer {
+    const val MAX_ODOMETER_AGE_MS = 30 * 60_000L
+
+    data class Result(
+        val dailyMileageKm: Double?,
+        val distanceSinceLastChargeKm: Double?
+    )
+
+    private data class ChargeRun(
+        val firstChargingSample: TripHistorySample,
+        val lastChargingSample: TripHistorySample,
+        val unplugSample: TripHistorySample?
+    ) {
+        val isTrustworthy: Boolean
+            get() = unplugSample?.let {
+                it.capturedAtMs - lastChargingSample.capturedAtMs in 0..MAX_ODOMETER_AGE_MS
+            } == true
+    }
+
+    fun analyze(
+        input: List<TripHistorySample>,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.of("Europe/Moscow")
+    ): Result {
+        val samples = input.asSequence()
+            .filter {
+                it.capturedAtMs > 0L &&
+                    it.capturedAtMs <= nowMs &&
+                    it.odometerKm.isFinite() &&
+                    it.odometerKm >= 0.0
+            }
+            .sortedBy { it.capturedAtMs }
+            .distinctBy { it.capturedAtMs }
+            .toList()
+
+        if (samples.isEmpty()) return Result(null, null)
+
+        val dayStartMs = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zoneId)
+            .atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+        // Do not substitute the first post-midnight reading: it may already include
+        // distance from an unknown part of the previous day.
+        val dayBaseline = samples.lastOrNull {
+            it.online &&
+                it.capturedAtMs < dayStartMs &&
+                dayStartMs - it.capturedAtMs in 0..MAX_ODOMETER_AGE_MS
+        }
+        val latestOnline = samples.lastOrNull { it.online }
+        val dailyMileage = if (
+            dayBaseline != null &&
+            latestOnline != null &&
+            latestOnline.capturedAtMs >= dayStartMs
+        ) {
+            acceptedDistanceBetween(samples, dayBaseline, latestOnline)
+        } else {
+            null
+        }
+
+        val chargeRuns = findChargeRuns(samples)
+        val sinceLastCharge = distanceSinceLastTrustworthyCharge(samples, chargeRuns)
+
+        return Result(dailyMileage, sinceLastCharge)
+    }
+
+    private fun findChargeRuns(samples: List<TripHistorySample>): List<ChargeRun> {
+        val runs = mutableListOf<ChargeRun>()
+        var firstCharging: TripHistorySample? = null
+        var lastCharging: TripHistorySample? = null
+
+        for (sample in samples) {
+            if (sample.charging) {
+                if (sample.online) {
+                    if (firstCharging == null) firstCharging = sample
+                    lastCharging = sample
+                }
+            } else if (sample.online && firstCharging != null && lastCharging != null) {
+                runs += ChargeRun(firstCharging, lastCharging, sample)
+                firstCharging = null
+                lastCharging = null
+            }
+        }
+
+        if (firstCharging != null && lastCharging != null) {
+            // An active or not-yet-observed cable removal must not reset the tile.
+            runs += ChargeRun(firstCharging, lastCharging, null)
+        }
+        return runs
+    }
+
+    private fun distanceSinceLastTrustworthyCharge(
+        samples: List<TripHistorySample>,
+        chargeRuns: List<ChargeRun>
+    ): Double? {
+        if (chargeRuns.isEmpty()) return null
+
+        val lastTrustworthyIndex = chargeRuns.indexOfLast { it.isTrustworthy }
+        if (lastTrustworthyIndex < 0) return null
+
+        val trustedRun = chargeRuns[lastTrustworthyIndex]
+        val endSample = if (lastTrustworthyIndex == chargeRuns.lastIndex) {
+            samples.lastOrNull { it.online }
+        } else {
+            // A newer charge has no trustworthy unplug boundary. Freeze the last
+            // known value immediately before that uncertain charge instead of
+            // resetting to a guessed odometer.
+            val firstUncertainRun = chargeRuns[lastTrustworthyIndex + 1]
+            samples.lastOrNull {
+                it.online &&
+                    !it.charging &&
+                    it.capturedAtMs < firstUncertainRun.firstChargingSample.capturedAtMs
+            }
+        } ?: return null
+
+        if (endSample.capturedAtMs < trustedRun.lastChargingSample.capturedAtMs) return null
+        return acceptedDistanceBetween(samples, trustedRun.lastChargingSample, endSample)
+    }
+
+    /**
+     * Sum only positive, plausible odometer intervals. The last road interval before
+     * cable insertion and the first interval after removal are retained; odometer
+     * changes during a connected charging session are excluded.
+     */
+    private fun acceptedDistanceBetween(
+        samples: List<TripHistorySample>,
+        start: TripHistorySample,
+        end: TripHistorySample
+    ): Double {
+        if (end.capturedAtMs <= start.capturedAtMs) return 0.0
+
+        var baseline = start
+        var chargingSinceBaseline = start.charging
+        var totalKm = 0.0
+
+        for (sample in samples) {
+            if (sample.capturedAtMs <= start.capturedAtMs ||
+                sample.capturedAtMs > end.capturedAtMs
+            ) continue
+
+            if (sample.charging) {
+                if (sample.online) {
+                    val previous = baseline
+                    if (previous.online && !chargingSinceBaseline && !previous.charging) {
+                        totalKm += acceptedDelta(previous, sample)
+                    }
+                    baseline = sample
+                }
+                chargingSinceBaseline = true
+                continue
+            }
+
+            if (!sample.online) continue
+
+            val previous = baseline
+            if (previous.online && (!chargingSinceBaseline || previous.charging)) {
+                totalKm += acceptedDelta(previous, sample)
+            }
+            baseline = sample
+            chargingSinceBaseline = false
+        }
+
+        return totalKm.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+    }
+
+    private fun acceptedDelta(from: TripHistorySample, to: TripHistorySample): Double {
+        val elapsedMs = to.capturedAtMs - from.capturedAtMs
+        val deltaKm = to.odometerKm - from.odometerKm
+        return if (
+            deltaKm > 0.0 &&
+            OdometerDistanceValidator.isPlausible(deltaKm, elapsedMs)
+        ) deltaKm else 0.0
+    }
+}
