@@ -203,7 +203,9 @@ class MainActivity : ComponentActivity() {
                 onSocSamples = { sinceMs ->
                     analyticsRepository.socSamples(sinceMs)
                 },
-                onBatteryConsumption = { analyticsRepository.batteryConsumption() }
+                onBatteryConsumption = { analyticsRepository.batteryConsumption() },
+                onChargingTimeline = { sinceMs -> analyticsRepository.chargingTimeline(sinceMs) },
+                onTripConsumptionReport = { analyticsRepository.tripConsumption() }
             )
         }
     }
@@ -234,7 +236,9 @@ private fun TelemetryProApp(
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
-    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report
+    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report,
+    onChargingTimeline: suspend (Long) -> ChargingTimelineAnalyzer.Timeline,
+    onTripConsumptionReport: suspend () -> TripConsumptionAnalyzer.Report
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -259,6 +263,8 @@ private fun TelemetryProApp(
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
+    var chargingTimeline by remember { mutableStateOf(ChargingTimelineAnalyzer.Timeline.empty()) }
+    var tripConsumptionReport by remember { mutableStateOf<TripConsumptionAnalyzer.Report?>(null) }
     var socLoading by remember { mutableStateOf(false) }
     var batteryConsumptionReport by remember { mutableStateOf<BatteryConsumptionAnalyzer.Report?>(null) }
     var batteryConsumptionLoading by remember { mutableStateOf(false) }
@@ -342,6 +348,7 @@ private fun TelemetryProApp(
                 tripBatteryReport = withContext(Dispatchers.IO) { onTripBatteryComparison() }
                 batteryConsumptionLoading = true
                 batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
+                tripConsumptionReport = withContext(Dispatchers.IO) { onTripConsumptionReport() }
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось прочитать историю поездок"
             } finally {
@@ -396,6 +403,7 @@ private fun TelemetryProApp(
                 socLoading = true
                 try {
                     socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
+                    chargingTimeline = withContext(Dispatchers.IO) { onChargingTimeline(cutoff) }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
@@ -555,9 +563,7 @@ private fun TelemetryProApp(
                             batteryTempC = batteryTempC,
                             consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
                             consumptionLabel = homeConsumption.label,
-                            rangeConsumptionKwhPer100Km = estimate?.let {
-                                BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH * it.socPer100Km / 100.0
-                            },
+                            rangeConsumptionKwhPer100Km = estimate?.consumptionKwhPer100Km,
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
@@ -585,7 +591,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
-                            chargingTimeline = ChargingTimelineAnalyzer.analyze(socSamples),
+                            chargingTimeline = chargingTimeline,
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
@@ -624,16 +630,7 @@ private fun TelemetryProApp(
                     "Поездки" -> {
                         val zone = remember { java.time.ZoneId.of("Europe/Moscow") }
                         val today = java.time.LocalDate.now(zone)
-                        val report = remember(tripReport, batteryConsumptionReport) {
-                            tripReport?.let {
-                                TripConsumptionAnalyzer.analyze(
-                                    it,
-                                    batteryConsumptionReport?.historyPoints.orEmpty(),
-                                    zone,
-                                    batteryConsumptionReport?.currentTripPoints.orEmpty()
-                                )
-                            }
-                        }
+                        val report = tripConsumptionReport
                         val todayTrips = remember(report, today) {
                             report?.completedTrips.orEmpty().filter {
                                 java.time.Instant.ofEpochMilli(it.trip.startedAtMs).atZone(zone).toLocalDate() == today
