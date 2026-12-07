@@ -3,6 +3,7 @@ package com.evolute.telemetrypro.data
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeMileageAnalyzerTest {
@@ -40,17 +41,6 @@ class HomeMileageAnalyzerTest {
 
     @Test
     fun dailyMileageIsZeroUntilTheFirstOnlineReadingOfTheNewDay() {
-        val report = HomeMileageAnalyzer.analyze(
-            listOf(sample(-30_000L, 100.0)),
-            nowMs = dayStart + 20 * 60_000L,
-            zoneId = zone
-        )
-
-        assertEquals(0.0, report.dailyMileageKm!!, 0.0001)
-    }
-
-    @Test
-    fun dailyMileageRemainsZeroUntilFirstOnlineReadingOfNewDay() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(sample(-30_000L, 100.0)),
             nowMs = dayStart + 20 * 60_000L,
