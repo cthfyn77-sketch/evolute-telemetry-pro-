@@ -1,0 +1,142 @@
+package com.evolute.telemetrypro.data
+
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class HomeMileageAnalyzerTest {
+    private val zone = ZoneId.of("Europe/Moscow")
+    private val dayStart = LocalDate.of(2026, 12, 1)
+        .atStartOfDay(zone).toInstant().toEpochMilli()
+
+    private fun sample(
+        offsetMs: Long,
+        odometer: Double,
+        online: Boolean = true,
+        charging: Boolean = false
+    ) = TripHistorySample(
+        capturedAtMs = dayStart + offsetMs,
+        odometerKm = odometer,
+        socPercent = 70.0,
+        online = online,
+        charging = charging
+    )
+
+    @Test
+    fun dailyMileageUsesLastTrustworthyReadingBeforeMoscowMidnight() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(-10 * 60_000L, 100.0),
+                sample(5 * 60_000L, 100.6),
+                sample(10 * 60_000L, 101.2)
+            ),
+            nowMs = dayStart + 10 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(1.2, report.dailyMileageKm!!, 0.0001)
+    }
+
+    @Test
+    fun dailyMileageDoesNotUseStalePreMidnightReading() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(-31 * 60_000L, 100.0),
+                sample(10 * 60_000L, 101.0)
+            ),
+            nowMs = dayStart + 10 * 60_000L,
+            zoneId = zone
+        )
+
+        assertNull(report.dailyMileageKm)
+    }
+
+    @Test
+    fun dailyMileageCountsRoadDistanceOnBothSidesOfChargingSession() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(-5 * 60_000L, 10.0),
+                sample(5 * 60_000L, 10.5),
+                sample(10 * 60_000L, 10.7),
+                sample(20 * 60_000L, 25.0, charging = true),
+                sample(21 * 60_000L, 25.0),
+                sample(30 * 60_000L, 25.5)
+            ),
+            nowMs = dayStart + 30 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(1.2, report.dailyMileageKm!!, 0.0001)
+    }
+
+    @Test
+    fun distanceSinceChargeStartsAtLastChargingOdometerAfterCableRemoval() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(16 * 60_000L, 100.0, charging = true),
+                sample(16 * 60_000L + 15_000L, 100.0),
+                sample(17 * 60_000L, 100.5),
+                sample(18 * 60_000L, 101.0)
+            ),
+            nowMs = dayStart + 18 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(1.0, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun cableRemovalAfterMoreThanThirtyMinutesDoesNotCreateAnUntrustedAnchor() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(32 * 60_000L, 101.0),
+                sample(33 * 60_000L, 101.5)
+            ),
+            nowMs = dayStart + 33 * 60_000L,
+            zoneId = zone
+        )
+
+        assertNull(report.distanceSinceLastChargeKm)
+    }
+
+    @Test
+    fun activeChargeDoesNotResetPreviousDistanceUntilCableIsRemoved() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(2 * 60_000L, 100.0),
+                sample(3 * 60_000L, 100.5),
+                sample(4 * 60_000L, 101.0),
+                sample(5 * 60_000L, 101.0, charging = true),
+                sample(6 * 60_000L, 101.0, charging = true)
+            ),
+            nowMs = dayStart + 6 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(1.0, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun recalculationFromPersistedSamplesProducesSameValueAfterRestart() {
+        val samples = listOf(
+            sample(1_000L, 50.0, charging = true),
+            sample(2 * 60_000L, 50.0),
+            sample(3 * 60_000L, 50.4),
+            sample(4 * 60_000L, 50.8)
+        )
+
+        val first = HomeMileageAnalyzer.analyze(
+            samples, dayStart + 4 * 60_000L, zone
+        )
+        val afterRestart = HomeMileageAnalyzer.analyze(
+            samples.toList(), dayStart + 4 * 60_000L, zone
+        )
+
+        assertEquals(first.distanceSinceLastChargeKm!!, afterRestart.distanceSinceLastChargeKm!!, 0.0)
+    }
+}
