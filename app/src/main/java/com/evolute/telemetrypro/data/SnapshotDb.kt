@@ -33,7 +33,23 @@ class SnapshotDb private constructor(context: Context) :
         // unplugged. Carry forward the last confirmed state until EVACONNECT reports
         // an explicit true or false value.
         val resolvedCharging = charging ?: latestChargingState() ?: false
+        val rawSensors = t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString()
+        val previous = latestStoredSample()
         val now = System.currentTimeMillis()
+
+        // EVACONNECT may return the same vehicle-side snapshot on every 15-second
+        // poll. Do not persist it again when its source timestamp is unchanged.
+        // If the API omits that timestamp, retain at most one unchanged heartbeat
+        // per minute so continuity/gap detection still has real time anchors.
+        if (previous != null && previous.matches(t, resolvedCharging, rawSensors)) {
+            val sameSourceObservation = t.updatedAt.isNullOrBlank() ||
+                t.updatedAt == previous.apiUpdatedAt
+            val withinHeartbeatWindow = now - previous.capturedAtMs < UNCHANGED_HEARTBEAT_INTERVAL_MS
+            if (sameSourceObservation && (t.updatedAt == previous.apiUpdatedAt || withinHeartbeatWindow)) {
+                return
+            }
+        }
+
         val values = ContentValues().apply {
             put("captured_at", Instant.ofEpochMilli(now).toString())
             put("captured_ms", now)
@@ -41,9 +57,68 @@ class SnapshotDb private constructor(context: Context) :
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
             put("charging", if (resolvedCharging) 1 else 0)
-            put("sensors_json", t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString())
+            put("sensors_json", rawSensors)
         }
         writableDatabase.insertOrThrow("samples", null, values)
+    }
+
+    private data class StoredSample(
+        val capturedAtMs: Long,
+        val apiUpdatedAt: String?,
+        val soc: Double,
+        val odometer: Double,
+        val stockRange: Double?,
+        val online: Boolean,
+        val ready: Int,
+        val charging: Boolean,
+        val sensorsJson: String
+    ) {
+        fun matches(snapshot: TelemetrySnapshot, resolvedCharging: Boolean, rawSensors: String): Boolean =
+            soc == snapshot.soc &&
+                odometer == snapshot.odometer &&
+                stockRange == snapshot.stockRange &&
+                online == snapshot.online &&
+                ready == (snapshot.ready?.let { if (it) 1 else 0 } ?: -1) &&
+                charging == resolvedCharging &&
+                canonicalJson(sensorsJson) == canonicalJson(rawSensors)
+    }
+
+    private fun latestStoredSample(): StoredSample? = readableDatabase.rawQuery(
+        """SELECT captured_ms,api_updated_at,soc,odometer,stock_range,online,ready,charging,sensors_json
+           FROM samples ORDER BY id DESC LIMIT 1""", null
+    ).use { c ->
+        if (!c.moveToFirst()) return@use null
+        StoredSample(
+            capturedAtMs = c.getLong(0),
+            apiUpdatedAt = if (c.isNull(1)) null else c.getString(1),
+            soc = c.getDouble(2),
+            odometer = c.getDouble(3),
+            stockRange = if (c.isNull(4)) null else c.getDouble(4),
+            online = c.getInt(5) == 1,
+            ready = c.getInt(6),
+            charging = c.getInt(7) == 1,
+            sensorsJson = c.getString(8)
+        )
+    }
+
+    private fun canonicalJson(raw: String): String = runCatching {
+        fun canonical(value: Any?): Any? = when (value) {
+            is org.json.JSONObject -> org.json.JSONObject().also { out ->
+                value.keys().asSequence().toList().sorted().forEach { key -> out.put(key, canonical(value.opt(key))) }
+            }
+            is org.json.JSONArray -> org.json.JSONArray().also { out ->
+                for (index in 0 until value.length()) out.put(canonical(value.opt(index)))
+            }
+            else -> value
+        }
+        canonical(org.json.JSONObject(raw)).toString()
+    }.getOrDefault(raw)
+
+    internal fun batteryTemperatureFromRawJson(rawJson: String): Double? =
+        findBatteryTemperature(rawJson)
+
+    private companion object {
+        const val UNCHANGED_HEARTBEAT_INTERVAL_MS = 60_000L
     }
 
     private fun latestChargingState(): Boolean? =
@@ -174,7 +249,7 @@ class SnapshotDb private constructor(context: Context) :
      */
     fun batteryHistory(capturedAfterMs: Long? = null, limit: Int = 4_000): List<BatteryHistorySample> {
         val cap = limit.coerceAtLeast(2)
-        val where = if (capturedAfterMs == null) "" else " WHERE captured_ms >= ?"
+        val where = if (capturedAfterMs == null) " WHERE online=1" else " WHERE captured_ms >= ? AND online=1"
         val args = capturedAfterMs?.let { arrayOf(it.toString()) }
         return readableDatabase.rawQuery(
             "SELECT captured_at,soc,odometer,sensors_json FROM samples$where ORDER BY captured_ms ASC,id ASC",
