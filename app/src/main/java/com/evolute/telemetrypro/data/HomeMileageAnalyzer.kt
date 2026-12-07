@@ -164,7 +164,7 @@ object HomeMileageAnalyzer {
             if (!sample.online) continue
 
             val previous = baseline
-            if (previous.online && (!chargingSinceBaseline || previous.charging)) {
+            if (previous.online && !chargingSinceBaseline && !previous.charging) {
                 totalKm += acceptedDelta(previous, sample)
             }
             baseline = sample

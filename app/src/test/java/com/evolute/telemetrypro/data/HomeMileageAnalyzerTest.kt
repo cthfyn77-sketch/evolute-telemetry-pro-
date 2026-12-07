@@ -81,7 +81,7 @@ class HomeMileageAnalyzerTest {
             zoneId = zone
         )
 
-        assertEquals(1.2, report.dailyMileageKm!!, 0.0001)
+        assertEquals(0.7, report.dailyMileageKm!!, 0.0001)
     }
 
     @Test
@@ -207,7 +207,7 @@ class HomeMileageAnalyzerTest {
             nowMs = dayStart + 2 * 60_000L,
             zoneId = zone
         )
-        assertNull(report.dailyMileageKm)
+        assertEquals(0.0, report.dailyMileageKm!!, 0.0001)
     }
 
 }
