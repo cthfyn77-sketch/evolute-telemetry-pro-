@@ -204,15 +204,15 @@ class RangeEstimator {
         cachedAnalysis = null
     }
 
-    private companion object {
-        const val STEP_KM = 1.0
-        const val MAX_VALID_INTERVALS = 8
-        const val EPSILON = 0.0001
-        const val SOC_RISE_RESET_PERCENT = 0.2
-        const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
-        const val MAX_SAMPLE_DISTANCE_KM = 5.0
-        const val MAX_SOC_DROP_PERCENT = 20.0
-        @Volatile var currentSessionStartedAtMillis: Long = System.currentTimeMillis()
+    companion object {
+        private const val STEP_KM = 1.0
+        private const val MAX_VALID_INTERVALS = 8
+        private const val EPSILON = 0.0001
+        private const val SOC_RISE_RESET_PERCENT = 0.2
+        private const val TELEMETRY_GAP_MILLIS = 3 * 60 * 1000L
+        private const val MAX_SAMPLE_DISTANCE_KM = 5.0
+        private const val MAX_SOC_DROP_PERCENT = 20.0
+        @Volatile private var currentSessionStartedAtMillis: Long = System.currentTimeMillis()
         @JvmStatic fun beginSession(atMillis: Long = System.currentTimeMillis()) {
             currentSessionStartedAtMillis = atMillis
         }
