@@ -169,7 +169,7 @@ class HomeMileageAnalyzerTest {
     }
 
     @Test
-    fun longTelemetryGapIsExcludedButCountingResumesAfterFreshBaseline() {
+    fun plausibleLongOnlineIntervalIsCountedAndCountingContinues() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(
                 sample(1_000L, 100.0, charging = true),
@@ -178,6 +178,21 @@ class HomeMileageAnalyzerTest {
                 sample(11 * 60_000L, 110.5)
             ),
             nowMs = dayStart + 11 * 60_000L,
+            zoneId = zone
+        )
+        assertEquals(10.5, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun intervalLongerThanThirtyMinutesIsExcludedAndCountingResumes() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(2 * 60_000L, 100.0),
+                sample(40 * 60_000L, 110.0),
+                sample(41 * 60_000L, 110.5)
+            ),
+            nowMs = dayStart + 41 * 60_000L,
             zoneId = zone
         )
         assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
