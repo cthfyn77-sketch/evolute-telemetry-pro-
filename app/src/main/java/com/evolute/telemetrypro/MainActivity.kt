@@ -100,14 +100,17 @@ private data class RefreshState(
     val charging: Boolean,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
-    val homeConsumption: HomeConsumptionAnalyzer.Result,
     val batteryTempC: Double?,
     val outsideTempC: Double?,
-    val dailyMileageKm: Double?,
-    val distanceSinceLastChargeKm: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
     val diagnostics: String
+)
+
+private data class HomeAnalyticsState(
+    val homeConsumption: HomeConsumptionAnalyzer.Result,
+    val dailyMileageKm: Double?,
+    val distanceSinceLastChargeKm: Double?
 )
 
 class MainActivity : ComponentActivity() {
@@ -171,17 +174,21 @@ class MainActivity : ComponentActivity() {
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
-                    val tripSamples = db.tripHistorySamples()
-                    val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
-                    val charging = latestChargingSample?.let {
-                        it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
-                    } == true
-                    val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
-                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples, nowMs)
-                    val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
-                    val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState)
-                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
+                    val charging = db.isChargingNow(nowMs, ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS)
+                    RefreshState(latest, charging, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
+                },
+                onHomeAnalytics = {
+                    val db = SnapshotDb.get(this)
+                    val tripSamples = db.tripHistorySamples()
+                    val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
+                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples)
+                    val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples)
+                    HomeAnalyticsState(
+                        HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState),
+                        homeMileage.dailyMileageKm,
+                        homeMileage.distanceSinceLastChargeKm
+                    )
                 },
                 onTripHistory = {
                     TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
@@ -227,6 +234,7 @@ private fun TelemetryProApp(
     onRequestOtp: suspend (String) -> Unit,
     onLogin: suspend (String, String) -> Unit,
     onRefresh: suspend () -> RefreshState,
+    onHomeAnalytics: suspend () -> HomeAnalyticsState,
     onTripHistory: suspend () -> TripHistoryAnalyzer.Report,
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
@@ -283,11 +291,8 @@ private fun TelemetryProApp(
                 charging = result.charging
                 count = result.count
                 estimate = result.estimate
-                homeConsumption = result.homeConsumption
                 batteryTempC = result.batteryTempC
                 outsideTempC = result.outsideTempC
-                dailyMileageKm = result.dailyMileageKm
-                distanceSinceLastChargeKm = result.distanceSinceLastChargeKm
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
                 diagnostics = result.diagnostics
@@ -314,6 +319,24 @@ private fun TelemetryProApp(
                     break
                 }
                 refresh()
+            }
+        }
+    }
+
+    LaunchedEffect(session, tab) {
+        if (session && tab == "Главная") {
+            while (true) {
+                try {
+                    val result = withContext(Dispatchers.IO) { onHomeAnalytics() }
+                    homeConsumption = result.homeConsumption
+                    dailyMileageKm = result.dailyMileageKm
+                    distanceSinceLastChargeKm = result.distanceSinceLastChargeKm
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    status = e.message ?: "Не удалось обновить данные главного экрана"
+                }
+                kotlinx.coroutines.delay(30_000)
             }
         }
     }
@@ -361,45 +384,50 @@ private fun TelemetryProApp(
         }
     }
 
-    LaunchedEffect(session, tab, batteryPeriodMs, count) {
+    LaunchedEffect(session, tab, batteryPeriodMs) {
         if (session && tab == "Батарея") {
-            batteryLoading = true
-            try {
-                batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(batteryPeriodMs) }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось прочитать историю аккумулятора"
-            } finally {
-                batteryLoading = false
-            }
-        }
-    }
+            while (true) {
+                val cutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
 
-    LaunchedEffect(session, tab, batteryPeriodMs, count) {
-        if (session && tab == "Батарея") {
-            val cutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
-            socLoading = true
-            try {
-                socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось загрузить график SOC"
-            } finally {
-                socLoading = false
+                batteryLoading = true
+                try {
+                    batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(batteryPeriodMs) }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    status = e.message ?: "Не удалось прочитать историю аккумулятора"
+                } finally {
+                    batteryLoading = false
+                }
+
+                socLoading = true
+                try {
+                    socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    status = e.message ?: "Не удалось загрузить график SOC"
+                } finally {
+                    socLoading = false
+                }
+
+                batteryConsumptionLoading = true
+                try {
+                    batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    status = e.message ?: "Не удалось рассчитать расход батареи"
+                } finally {
+                    batteryConsumptionLoading = false
+                }
+
+                kotlinx.coroutines.delay(60_000)
             }
         } else {
+            batteryLoading = false
             socLoading = false
-        }
-    }
-
-    LaunchedEffect(session, tab, count) {
-        if (session && tab == "Батарея") {
-            batteryConsumptionLoading = true
-            try {
-                batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось рассчитать расход батареи"
-            } finally {
-                batteryConsumptionLoading = false
-            }
+            batteryConsumptionLoading = false
         }
     }
 
@@ -535,6 +563,9 @@ private fun TelemetryProApp(
                             batteryTempC = batteryTempC,
                             consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
                             consumptionLabel = homeConsumption.label,
+                            rangeConsumptionKwhPer100Km = estimate?.let {
+                                BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH * it.socPer100Km / 100.0
+                            },
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
@@ -997,6 +1028,7 @@ private fun HomeDashboard(
     batteryTempC: Double?,
     consumptionKwhPer100Km: Double?,
     consumptionLabel: String,
+    rangeConsumptionKwhPer100Km: Double?,
     outsideTempC: Double?,
     dailyMileageKm: Double?,
     distanceSinceLastChargeKm: Double?,
@@ -1126,7 +1158,10 @@ private fun HomeDashboard(
             modifier = Modifier.fillMaxWidth(),
             aboveMaximum = false,
             solidBarColor = rangeBarColor,
-            stockRangeKm = stockRangeKm
+            stockRangeKm = stockRangeKm,
+            topDetail = rangeConsumptionKwhPer100Km?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                "Расход для расчёта · ${String.format(java.util.Locale.forLanguageTag("ru-RU"), "%.1f", it)} кВт·ч/100 км"
+            }
         )
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1206,7 +1241,8 @@ private fun DashboardRangeTile(
     aboveMaximum: Boolean,
     solidBarColor: Color? = null,
     stockRangeKm: Double? = null,
-    valueColor: Color = Color.White
+    valueColor: Color = Color.White,
+    topDetail: String? = null
 ) {
     Card(
         modifier,
@@ -1226,6 +1262,9 @@ private fun DashboardRangeTile(
                             color = Color.White, fontSize = 13.sp, lineHeight = 15.sp, maxLines = 1)
                     }
                 }
+            }
+            topDetail?.let {
+                Text(it, color = Muted, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
             }
             Text(value, color = valueColor, fontSize = 27.sp, lineHeight = 31.sp, maxLines = 1)
             Canvas(Modifier.fillMaxWidth().height(5.dp)) {
