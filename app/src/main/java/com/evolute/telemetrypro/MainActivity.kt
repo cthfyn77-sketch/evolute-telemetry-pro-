@@ -1447,14 +1447,7 @@ private fun VehicleIllustration(
     )
 
     Box(modifier = modifier.clipToBounds()) {
-        Image(
-            painter = painterResource(id = R.drawable.vehicle_ijoy),
-            contentDescription = "Загруженное изображение Evolute i-JOY",
-            modifier = Modifier.fillMaxSize().offset(y = verticalMotion.dp),
-            contentScale = ContentScale.Fit,
-            alpha = alpha
-        )
-
+        // Draw the road first so the vehicle body and tyres remain in front of it.
         Canvas(Modifier.fillMaxSize()) {
             val scale = minOf(
                 size.width / vehicleBitmap.width.toFloat(),
@@ -1463,21 +1456,19 @@ private fun VehicleIllustration(
             val imageLeft = (size.width - vehicleBitmap.width * scale) / 2f
             val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
 
+            // The original illustration is 1244×658; animation coordinates use a 1280×720 design grid.
             fun pngPoint(x: Float, y: Float): Offset = Offset(
-                imageLeft + x * scale,
-                imageTop + y * scale
+                imageLeft + x * (vehicleBitmap.width / 1280f) * scale,
+                imageTop + y * (vehicleBitmap.height / 720f) * scale
             )
 
-            // A wider perspective road sits below and outside both visible wheels.
-            // Its lower edge is shifted away from the wheel silhouettes; lane blocks
-            // shrink and rotate with the front-left three-quarter projection.
             if (moving) {
-                // Align the road to the front-wheel span with small, symmetric outer margins.
-                // Keep the same front-left perspective and moving lane animation.
-                val roadNearStart = pngPoint(610f, 672f)
-                val roadFarStart = pngPoint(1260f, 572f)
-                val roadFarEnd = pngPoint(1260f, 614f)
-                val roadNearEnd = pngPoint(610f, 720f)
+                // Road follows the visible front-to-rear wheel span with small outer margins.
+                // Its cross-section is widened and kept within the illustration's actual bounds.
+                val roadNearStart = pngPoint(650f, 640f)
+                val roadFarStart = pngPoint(1190f, 520f)
+                val roadFarEnd = pngPoint(1190f, 600f)
+                val roadNearEnd = pngPoint(650f, 720f)
                 val roadSurface = Path().apply {
                     moveTo(roadNearStart.x, roadNearStart.y)
                     lineTo(roadFarStart.x, roadFarStart.y)
@@ -1487,16 +1478,16 @@ private fun VehicleIllustration(
                 }
                 drawPath(
                     path = roadSurface,
-                    color = Color(0xFF15232C).copy(alpha = 0.62f)
+                    color = Color(0xFF15232C).copy(alpha = 0.68f)
                 )
                 drawPath(
                     path = roadSurface,
-                    color = Color(0xFF8FA7B5).copy(alpha = 0.24f),
-                    style = Stroke(width = 1.5.dp.toPx())
+                    color = Color(0xFF8FA7B5).copy(alpha = 0.30f),
+                    style = Stroke(width = 1.6.dp.toPx())
                 )
 
-                val centerStart = pngPoint(610f, 696f)
-                val centerEnd = pngPoint(1260f, 593f)
+                val centerStart = pngPoint(650f, 680f)
+                val centerEnd = pngPoint(1190f, 560f)
                 val dx = centerEnd.x - centerStart.x
                 val dy = centerEnd.y - centerStart.y
                 val vectorLength = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
@@ -1532,6 +1523,29 @@ private fun VehicleIllustration(
                     )
                 }
             }
+        }
+
+        Image(
+            painter = painterResource(id = R.drawable.vehicle_ijoy),
+            contentDescription = "Загруженное изображение Evolute i-JOY",
+            modifier = Modifier.fillMaxSize().offset(y = verticalMotion.dp),
+            contentScale = ContentScale.Fit,
+            alpha = alpha
+        )
+
+        // Headlights remain above the car image; road is intentionally behind it.
+        Canvas(Modifier.fillMaxSize()) {
+            val scale = minOf(
+                size.width / vehicleBitmap.width.toFloat(),
+                size.height / vehicleBitmap.height.toFloat()
+            )
+            val imageLeft = (size.width - vehicleBitmap.width * scale) / 2f
+            val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
+
+            fun pngPoint(x: Float, y: Float): Offset = Offset(
+                imageLeft + x * (vehicleBitmap.width / 1280f) * scale,
+                imageTop + y * (vehicleBitmap.height / 720f) * scale
+            )
 
             if (headlightAlpha > 0.001f) {
                 val glowAlpha = headlightAlpha * alpha
