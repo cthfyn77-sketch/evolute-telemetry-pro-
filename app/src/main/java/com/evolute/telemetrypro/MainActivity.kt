@@ -85,6 +85,7 @@ import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.SocSample
 import com.evolute.telemetrypro.data.VehicleStatusResolver
 import com.evolute.telemetrypro.data.HomeConsumptionAnalyzer
+import com.evolute.telemetrypro.data.HomeMileageAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,10 +177,10 @@ class MainActivity : ComponentActivity() {
                         it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                     } == true
                     val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
-                    val mileageSinceLastCharge = tripHistory.distanceSinceLastChargeKm
+                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples, nowMs)
                     val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
                     val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState)
-                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
                 },
                 onTripHistory = {
@@ -1467,29 +1468,67 @@ private fun VehicleIllustration(
                 imageTop + y * scale
             )
 
-            // The moving lane marker sits outside the two visible right-side wheels,
-            // following their perspective line instead of crossing underneath the car.
+            // A wider perspective road sits below and outside both visible wheels.
+            // Its lower edge is shifted away from the wheel silhouettes; lane blocks
+            // shrink and rotate with the front-left three-quarter projection.
             if (moving) {
-                val roadStart = pngPoint(650f, 648f)
-                val roadEnd = pngPoint(1220f, 560f)
-                drawLine(
-                    color = Color(0xFF8FA7B5).copy(alpha = 0.28f),
-                    start = roadStart,
-                    end = roadEnd,
-                    strokeWidth = 3.dp.toPx(),
-                    cap = StrokeCap.Round
+                val roadNearStart = pngPoint(640f, 658f)
+                val roadFarStart = pngPoint(1220f, 570f)
+                val roadFarEnd = pngPoint(1220f, 610f)
+                val roadNearEnd = pngPoint(640f, 704f)
+                val roadSurface = Path().apply {
+                    moveTo(roadNearStart.x, roadNearStart.y)
+                    lineTo(roadFarStart.x, roadFarStart.y)
+                    lineTo(roadFarEnd.x, roadFarEnd.y)
+                    lineTo(roadNearEnd.x, roadNearEnd.y)
+                    close()
+                }
+                drawPath(
+                    path = roadSurface,
+                    color = Color(0xFF15232C).copy(alpha = 0.62f)
                 )
-                drawLine(
-                    color = Color(0xFFE7F4FA).copy(alpha = 0.9f),
-                    start = roadStart,
-                    end = roadEnd,
-                    strokeWidth = 1.8.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(13.dp.toPx(), 11.dp.toPx()),
-                        -roadPhase.dp.toPx()
+                drawPath(
+                    path = roadSurface,
+                    color = Color(0xFF8FA7B5).copy(alpha = 0.24f),
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+
+                val centerStart = pngPoint(640f, 681f)
+                val centerEnd = pngPoint(1220f, 590f)
+                val dx = centerEnd.x - centerStart.x
+                val dy = centerEnd.y - centerStart.y
+                val vectorLength = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                val tangentX = dx / vectorLength
+                val tangentY = dy / vectorLength
+                val normalX = -tangentY
+                val normalY = tangentX
+                val phase = (roadPhase / 26f).coerceIn(0f, 1f)
+
+                for (index in 0..3) {
+                    val position = (index * 0.31f + phase) % 1f
+                    val scaleAtDepth = 1f - 0.48f * position
+                    val center = Offset(
+                        centerStart.x + dx * position,
+                        centerStart.y + dy * position
                     )
-                )
+                    val halfLength = 22f * scaleAtDepth
+                    val halfWidth = 5.5f * scaleAtDepth
+                    val alongX = tangentX * halfLength
+                    val alongY = tangentY * halfLength
+                    val acrossX = normalX * halfWidth
+                    val acrossY = normalY * halfWidth
+                    val marker = Path().apply {
+                        moveTo(center.x - alongX - acrossX, center.y - alongY - acrossY)
+                        lineTo(center.x + alongX - acrossX, center.y + alongY - acrossY)
+                        lineTo(center.x + alongX + acrossX, center.y + alongY + acrossY)
+                        lineTo(center.x - alongX + acrossX, center.y - alongY + acrossY)
+                        close()
+                    }
+                    drawPath(
+                        path = marker,
+                        color = Color(0xFFE7F4FA).copy(alpha = 0.82f - 0.22f * position)
+                    )
+                }
             }
 
             if (headlightAlpha > 0.001f) {
