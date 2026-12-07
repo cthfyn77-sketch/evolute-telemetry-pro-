@@ -13,6 +13,7 @@ import java.time.ZoneId
  */
 object HomeMileageAnalyzer {
     const val MAX_ODOMETER_AGE_MS = 30 * 60_000L
+    const val MAX_SAMPLE_GAP_MS = TripHistoryAnalyzer.MAX_SAMPLE_GAP_MS
 
     data class Result(
         val dailyMileageKm: Double?,
@@ -42,8 +43,9 @@ object HomeMileageAnalyzer {
                     it.odometerKm.isFinite() &&
                     it.odometerKm >= 0.0
             }
+            // Keep same-timestamp rows: charging/cable state transitions can occur
+            // in separate persisted snapshots. Kotlin's sort is stable; DB order is id-stable.
             .sortedBy { it.capturedAtMs }
-            .distinctBy { it.capturedAtMs }
             .toList()
 
         if (samples.isEmpty()) return Result(null, null)
@@ -56,7 +58,7 @@ object HomeMileageAnalyzer {
         val dayBaseline = samples.lastOrNull {
             it.online &&
                 it.capturedAtMs < dayStartMs &&
-                dayStartMs - it.capturedAtMs in 0..MAX_ODOMETER_AGE_MS
+                dayStartMs - it.capturedAtMs in 0..MAX_SAMPLE_GAP_MS
         }
         val latestOnline = samples.lastOrNull { it.online }
         val dailyEnd = dayBaseline?.let { baseline ->
@@ -123,8 +125,11 @@ object HomeMileageAnalyzer {
             }
         } ?: return null
 
-        if (endSample.capturedAtMs < trustedRun.lastChargingSample.capturedAtMs) return null
-        return acceptedDistanceBetween(samples, trustedRun.lastChargingSample, endSample)
+        // Start at the first online sample after cable removal. The odometer may
+        // change while the connector is being removed, so that boundary delta is excluded.
+        val postUnplugSample = trustedRun.unplugSample ?: return null
+        if (endSample.capturedAtMs < postUnplugSample.capturedAtMs) return null
+        return acceptedDistanceBetween(samples, postUnplugSample, endSample)
     }
 
     /**
@@ -178,6 +183,7 @@ object HomeMileageAnalyzer {
         val deltaKm = to.odometerKm - from.odometerKm
         return if (
             deltaKm > 0.0 &&
+            elapsedMs <= MAX_SAMPLE_GAP_MS &&
             OdometerDistanceValidator.isPlausible(deltaKm, elapsedMs)
         ) deltaKm else 0.0
     }
