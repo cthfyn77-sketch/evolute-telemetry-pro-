@@ -1472,10 +1472,10 @@ private fun VehicleIllustration(
             // Its lower edge is shifted away from the wheel silhouettes; lane blocks
             // shrink and rotate with the front-left three-quarter projection.
             if (moving) {
-                val roadNearStart = pngPoint(640f, 658f)
-                val roadFarStart = pngPoint(1220f, 570f)
-                val roadFarEnd = pngPoint(1220f, 610f)
-                val roadNearEnd = pngPoint(640f, 704f)
+                val roadNearStart = pngPoint(760f, 672f)
+                val roadFarStart = pngPoint(1220f, 572f)
+                val roadFarEnd = pngPoint(1220f, 614f)
+                val roadNearEnd = pngPoint(760f, 720f)
                 val roadSurface = Path().apply {
                     moveTo(roadNearStart.x, roadNearStart.y)
                     lineTo(roadFarStart.x, roadFarStart.y)
@@ -1493,8 +1493,8 @@ private fun VehicleIllustration(
                     style = Stroke(width = 1.5.dp.toPx())
                 )
 
-                val centerStart = pngPoint(640f, 681f)
-                val centerEnd = pngPoint(1220f, 590f)
+                val centerStart = pngPoint(760f, 696f)
+                val centerEnd = pngPoint(1220f, 593f)
                 val dx = centerEnd.x - centerStart.x
                 val dy = centerEnd.y - centerStart.y
                 val vectorLength = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
@@ -1511,8 +1511,8 @@ private fun VehicleIllustration(
                         centerStart.x + dx * position,
                         centerStart.y + dy * position
                     )
-                    val halfLength = 22f * scaleAtDepth
-                    val halfWidth = 5.5f * scaleAtDepth
+                    val halfLength = 24f * scaleAtDepth
+                    val halfWidth = 6.5f * scaleAtDepth
                     val alongX = tangentX * halfLength
                     val alongY = tangentY * halfLength
                     val acrossX = normalX * halfWidth
