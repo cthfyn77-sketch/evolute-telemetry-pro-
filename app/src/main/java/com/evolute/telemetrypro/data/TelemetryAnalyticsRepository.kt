@@ -114,7 +114,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     }
 
     @Synchronized
-    fun batteryHistory(sinceMs: Long): BatteryHistoryAnalyzer.Report =
+    internal fun batteryHistory(sinceMs: Long): BatteryHistoryAnalyzer.Report =
         batteryGraphData(sinceMs).history
 
     @Synchronized
