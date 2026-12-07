@@ -3,7 +3,6 @@ package com.evolute.telemetrypro.data
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomeMileageAnalyzerTest {
@@ -25,7 +24,7 @@ class HomeMileageAnalyzerTest {
     )
 
     @Test
-    fun dailyMileageUsesLastTrustworthyReadingBeforeMoscowMidnight() {
+    fun dailyMileageUsesFirstOnlineOdometerReadingOfCurrentMoscowDay() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(
                 sample(-30_000L, 100.0),
@@ -36,7 +35,18 @@ class HomeMileageAnalyzerTest {
             zoneId = zone
         )
 
-        assertEquals(1.2, report.dailyMileageKm!!, 0.0001)
+        assertEquals(0.6, report.dailyMileageKm!!, 0.0001)
+    }
+
+    @Test
+    fun dailyMileageIsZeroUntilTheFirstOnlineReadingOfTheNewDay() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(sample(-30_000L, 100.0)),
+            nowMs = dayStart + 20 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(0.0, report.dailyMileageKm!!, 0.0001)
     }
 
     @Test
@@ -51,17 +61,18 @@ class HomeMileageAnalyzerTest {
     }
 
     @Test
-    fun dailyMileageDoesNotUseStalePreMidnightReading() {
+    fun firstAvailableReadingAfterOvernightDowntimeBecomesDailyBaseline() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(
                 sample(-31 * 60_000L, 100.0),
-                sample(10 * 60_000L, 101.0)
+                sample(10 * 60_000L, 101.0),
+                sample(11 * 60_000L, 101.5)
             ),
-            nowMs = dayStart + 10 * 60_000L,
+            nowMs = dayStart + 11 * 60_000L,
             zoneId = zone
         )
 
-        assertNull(report.dailyMileageKm)
+        assertEquals(0.5, report.dailyMileageKm!!, 0.0001)
     }
 
     @Test

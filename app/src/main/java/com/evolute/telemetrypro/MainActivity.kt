@@ -1472,10 +1472,12 @@ private fun VehicleIllustration(
             // Its lower edge is shifted away from the wheel silhouettes; lane blocks
             // shrink and rotate with the front-left three-quarter projection.
             if (moving) {
-                val roadNearStart = pngPoint(760f, 672f)
-                val roadFarStart = pngPoint(1220f, 572f)
-                val roadFarEnd = pngPoint(1220f, 614f)
-                val roadNearEnd = pngPoint(760f, 720f)
+                // Extend the road past the outside edges of both front wheels.
+                // Keep the same front-left perspective while increasing its lateral span.
+                val roadNearStart = pngPoint(520f, 672f)
+                val roadFarStart = pngPoint(1280f, 572f)
+                val roadFarEnd = pngPoint(1280f, 614f)
+                val roadNearEnd = pngPoint(520f, 720f)
                 val roadSurface = Path().apply {
                     moveTo(roadNearStart.x, roadNearStart.y)
                     lineTo(roadFarStart.x, roadFarStart.y)
@@ -1493,8 +1495,8 @@ private fun VehicleIllustration(
                     style = Stroke(width = 1.5.dp.toPx())
                 )
 
-                val centerStart = pngPoint(760f, 696f)
-                val centerEnd = pngPoint(1220f, 593f)
+                val centerStart = pngPoint(520f, 696f)
+                val centerEnd = pngPoint(1280f, 593f)
                 val dx = centerEnd.x - centerStart.x
                 val dy = centerEnd.y - centerStart.y
                 val vectorLength = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)

@@ -7,9 +7,9 @@ import java.time.ZoneId
 /**
  * Home-screen mileage derived only from persisted, online vehicle odometer samples.
  *
- * Daily mileage starts at the last trustworthy odometer reading before Moscow midnight.
- * Distance since charge starts from the last online odometer sample while the cable was
- * inserted, but only when a cable-removal sample follows within the 30-minute trust window.
+ * Daily mileage starts at the first online odometer reading of the current Moscow day.
+ * Distance since charge starts at the odometer reading on the first confirmed online
+ * sample after cable removal, within the 30-minute boundary trust window.
  */
 object HomeMileageAnalyzer {
     const val MAX_ODOMETER_AGE_MS = 30 * 60_000L
@@ -53,21 +53,17 @@ object HomeMileageAnalyzer {
         val dayStartMs = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zoneId)
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
 
-        // Do not substitute the first post-midnight reading: it may already include
-        // distance from an unknown part of the previous day.
-        val dayBaseline = samples.lastOrNull {
-            it.online &&
-                it.capturedAtMs < dayStartMs &&
-                dayStartMs - it.capturedAtMs in 0..MAX_SAMPLE_GAP_MS
+        // The first online odometer reading recorded on this Moscow calendar day
+        // is the day's anchor. Never carry yesterday's odometer into today's tile.
+        val todaySamples = samples.filter {
+            it.online && it.capturedAtMs >= dayStartMs
         }
-        val latestOnline = samples.lastOrNull { it.online }
-        val dailyEnd = dayBaseline?.let { baseline ->
-            latestOnline?.takeIf { it.capturedAtMs >= dayStartMs } ?: baseline
-        }
-        val dailyMileage = if (dayBaseline != null && dailyEnd != null) {
-            acceptedDistanceBetween(samples, dayBaseline, dailyEnd)
-        } else {
-            null
+        val dayBaseline = todaySamples.firstOrNull()
+        val dailyEnd = todaySamples.lastOrNull()
+        val dailyMileage = when {
+            dayBaseline == null -> 0.0
+            dailyEnd == null -> 0.0
+            else -> acceptedDistanceBetween(samples, dayBaseline, dailyEnd)
         }
 
         val chargeRuns = findChargeRuns(samples)
