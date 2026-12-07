@@ -7,6 +7,19 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
 
+private fun canonicalJson(raw: String): String = runCatching {
+    fun canonical(value: Any?): Any? = when (value) {
+        is org.json.JSONObject -> org.json.JSONObject().also { out ->
+            value.keys().asSequence().toList().sorted().forEach { key -> out.put(key, canonical(value.opt(key))) }
+        }
+        is org.json.JSONArray -> org.json.JSONArray().also { out ->
+            for (index in 0 until value.length()) out.put(canonical(value.opt(index)))
+        }
+        else -> value
+    }
+    canonical(org.json.JSONObject(raw)).toString()
+}.getOrDefault(raw)
+
 class SnapshotDb private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -100,19 +113,6 @@ class SnapshotDb private constructor(context: Context) :
             sensorsJson = c.getString(8)
         )
     }
-
-    private fun canonicalJson(raw: String): String = runCatching {
-        fun canonical(value: Any?): Any? = when (value) {
-            is org.json.JSONObject -> org.json.JSONObject().also { out ->
-                value.keys().asSequence().toList().sorted().forEach { key -> out.put(key, canonical(value.opt(key))) }
-            }
-            is org.json.JSONArray -> org.json.JSONArray().also { out ->
-                for (index in 0 until value.length()) out.put(canonical(value.opt(index)))
-            }
-            else -> value
-        }
-        canonical(org.json.JSONObject(raw)).toString()
-    }.getOrDefault(raw)
 
     internal fun batteryTemperatureFromRawJson(rawJson: String): Double? =
         findBatteryTemperature(rawJson)
