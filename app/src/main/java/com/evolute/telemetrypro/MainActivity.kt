@@ -1472,8 +1472,8 @@ private fun VehicleIllustration(
             // Its lower edge is shifted away from the wheel silhouettes; lane blocks
             // shrink and rotate with the front-left three-quarter projection.
             if (moving) {
-                // Extend the road past the outside edges of both front wheels.
-                // Keep the same front-left perspective while increasing its lateral span.
+                // Align the road to the front-wheel span with small, symmetric outer margins.
+                // Keep the same front-left perspective and moving lane animation.
                 val roadNearStart = pngPoint(610f, 672f)
                 val roadFarStart = pngPoint(1260f, 572f)
                 val roadFarEnd = pngPoint(1260f, 614f)
