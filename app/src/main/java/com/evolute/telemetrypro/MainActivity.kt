@@ -523,20 +523,6 @@ private fun TelemetryProApp(
                                 VehicleStatusResolver.State.UNKNOWN -> "На связи"
                             }
                         }
-                        val vehicleDetail = when {
-                            noConnection -> capturedAtMs?.let {
-                                java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                                    .format(java.util.Date(it))
-                            } ?: ""
-                            else -> when (resolvedVehicleStatus) {
-                                VehicleStatusResolver.State.CHARGING -> "Кабель подключён"
-                                VehicleStatusResolver.State.OPEN -> "Центральный замок открыт"
-                                VehicleStatusResolver.State.CLOSED -> "Центральный замок закрыт"
-                                VehicleStatusResolver.State.READY_TO_DRIVE -> "Зажигание включено • автомобиль припаркован"
-                                VehicleStatusResolver.State.IN_TRANSIT -> "Зажигание включено • автомобиль не припаркован"
-                                VehicleStatusResolver.State.UNKNOWN -> "Состояние недоступно"
-                            }
-                        }
                         val rangeDescription = when (estimate?.source) {
                             RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
                             RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Начальная оценка уточняется по телеметрии"
@@ -559,7 +545,6 @@ private fun TelemetryProApp(
                             headlightsOn = !noConnection && (resolvedVehicleStatus == VehicleStatusResolver.State.READY_TO_DRIVE || resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT),
                             moving = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT,
                             charging = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.CHARGING,
-                            telemetryDetail = vehicleDetail
                         )
                     }
                     "Батарея" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1022,7 +1007,6 @@ private fun HomeDashboard(
     headlightsOn: Boolean,
     moving: Boolean,
     charging: Boolean,
-    telemetryDetail: String
 ) {
     val socValue = soc?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
     val rangeValue = rangeKm?.takeIf { it.isFinite() && it >= 0.0 }
@@ -1091,14 +1075,6 @@ private fun HomeDashboard(
                         fontSize = 14.sp,
                         maxLines = 1
                     )
-                    if (telemetryDetail.isNotBlank()) {
-                        Text(
-                            telemetryDetail,
-                            color = Muted,
-                            fontSize = 9.sp,
-                            maxLines = 2
-                        )
-                    }
                 }
             }
             Text(
@@ -1491,11 +1467,11 @@ private fun VehicleIllustration(
                 imageTop + y * scale
             )
 
-            // A restrained animated road marker stays below the vehicle silhouette.
+            // The moving lane marker sits outside the two visible right-side wheels,
+            // following their perspective line instead of crossing underneath the car.
             if (moving) {
-                val roadY = minOf(size.height - 2.dp.toPx(), imageTop + vehicleBitmap.height * scale * 0.965f)
-                val roadStart = Offset(size.width * 0.14f, roadY)
-                val roadEnd = Offset(size.width * 0.86f, roadY)
+                val roadStart = pngPoint(650f, 648f)
+                val roadEnd = pngPoint(1220f, 560f)
                 drawLine(
                     color = Color(0xFF8FA7B5).copy(alpha = 0.28f),
                     start = roadStart,
@@ -1511,7 +1487,7 @@ private fun VehicleIllustration(
                     cap = StrokeCap.Round,
                     pathEffect = PathEffect.dashPathEffect(
                         floatArrayOf(13.dp.toPx(), 11.dp.toPx()),
-                        roadPhase.dp.toPx()
+                        -roadPhase.dp.toPx()
                     )
                 )
             }
