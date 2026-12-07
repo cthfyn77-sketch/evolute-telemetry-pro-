@@ -28,11 +28,11 @@ class HomeMileageAnalyzerTest {
     fun dailyMileageUsesLastTrustworthyReadingBeforeMoscowMidnight() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(
-                sample(-10 * 60_000L, 100.0),
-                sample(5 * 60_000L, 100.6),
-                sample(10 * 60_000L, 101.2)
+                sample(-30_000L, 100.0),
+                sample(30_000L, 100.6),
+                sample(60_000L, 101.2)
             ),
-            nowMs = dayStart + 10 * 60_000L,
+            nowMs = dayStart + 60_000L,
             zoneId = zone
         )
 
@@ -42,7 +42,7 @@ class HomeMileageAnalyzerTest {
     @Test
     fun dailyMileageRemainsZeroUntilFirstOnlineReadingOfNewDay() {
         val report = HomeMileageAnalyzer.analyze(
-            listOf(sample(-5 * 60_000L, 100.0)),
+            listOf(sample(-30_000L, 100.0)),
             nowMs = dayStart + 20 * 60_000L,
             zoneId = zone
         )
@@ -68,15 +68,15 @@ class HomeMileageAnalyzerTest {
     fun dailyMileageCountsRoadDistanceOnBothSidesOfChargingSession() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(
-                sample(-5 * 60_000L, 10.0),
-                sample(5 * 60_000L, 10.5),
-                sample(10 * 60_000L, 10.7),
-                sample(20 * 60_000L, 10.7, charging = true),
-                sample(25 * 60_000L, 25.0, charging = true),
-                sample(26 * 60_000L, 25.0),
-                sample(30 * 60_000L, 25.5)
+                sample(-30_000L, 10.0),
+                sample(30_000L, 10.5),
+                sample(60_000L, 10.7),
+                sample(90_000L, 10.7, charging = true),
+                sample(120_000L, 25.0, charging = true),
+                sample(130_000L, 25.0),
+                sample(160_000L, 25.5)
             ),
-            nowMs = dayStart + 30 * 60_000L,
+            nowMs = dayStart + 160_000L,
             zoneId = zone
         )
 
