@@ -13,7 +13,9 @@ import java.time.ZoneId
  */
 object HomeMileageAnalyzer {
     const val MAX_ODOMETER_AGE_MS = 30 * 60_000L
-    const val MAX_SAMPLE_GAP_MS = TripHistoryAnalyzer.MAX_SAMPLE_GAP_MS
+    // Home tiles may span slower EVACONNECT updates than trip reconstruction.
+    // Keep a finite continuity window, then validate the implied average speed.
+    const val MAX_SAMPLE_GAP_MS = 30 * 60_000L
 
     data class Result(
         val dailyMileageKm: Double?,
@@ -161,7 +163,12 @@ object HomeMileageAnalyzer {
                 continue
             }
 
-            if (!sample.online) continue
+            if (!sample.online) {
+                // An explicit offline snapshot breaks continuity: never bridge its distance.
+                baseline = sample
+                chargingSinceBaseline = sample.charging
+                continue
+            }
 
             val previous = baseline
             if (previous.online && !chargingSinceBaseline && !previous.charging) {
