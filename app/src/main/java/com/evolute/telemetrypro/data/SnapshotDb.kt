@@ -111,8 +111,7 @@ class SnapshotDb private constructor(context: Context) :
             rows
         }
 
-    private fun findBooleanSensor(rawJson: String, expectedName: String): Boolean? = runCatching {
-        val root = org.json.JSONObject(rawJson)
+    private fun findBooleanSensor(root: org.json.JSONObject, expectedName: String): Boolean? = runCatching {
         val sensors = root.optJSONObject("sensors") ?: root
         val expected = expectedName.lowercase(java.util.Locale.ROOT).filter(Char::isLetterOrDigit)
         val values = mutableListOf<Boolean>()
@@ -136,7 +135,7 @@ class SnapshotDb private constructor(context: Context) :
         values.distinct().singleOrNull()
     }.getOrNull()
 
-    private fun findVehicleSpeed(rawJson: String): Double? {
+    private fun findVehicleSpeed(root: org.json.JSONObject): Double? {
         val names = setOf("speed")
         fun search(value: Any?): Double? = when (value) {
             is org.json.JSONObject -> {
@@ -147,7 +146,7 @@ class SnapshotDb private constructor(context: Context) :
             is org.json.JSONArray -> (0 until value.length()).asSequence().mapNotNull { index -> search(value.opt(index)) }.firstOrNull()
             else -> null
         }
-        return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
+        return search(root)
     }
 
     private fun findBatteryTemperature(rawJson: String): Double? {
@@ -289,7 +288,7 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     private fun readTripHistorySample(cursor: Cursor): TripHistorySample {
-        val rawSensors = cursor.getString(7)
+        val sensors = runCatching { org.json.JSONObject(cursor.getString(7)) }.getOrNull()
         return TripHistorySample(
             capturedAtMs = cursor.getLong(1),
             odometerKm = cursor.getDouble(2),
@@ -297,9 +296,9 @@ class SnapshotDb private constructor(context: Context) :
             online = cursor.getInt(4) == 1,
             charging = cursor.getInt(5) == 1,
             stockRangeKm = if (cursor.isNull(6)) null else cursor.getDouble(6),
-            speedKmh = findVehicleSpeed(rawSensors),
-            ignitionOn = findBooleanSensor(rawSensors, "isIgnitionOn"),
-            parked = findBooleanSensor(rawSensors, "isParkedOn"),
+            speedKmh = sensors?.let(::findVehicleSpeed),
+            ignitionOn = sensors?.let { findBooleanSensor(it, "isIgnitionOn") },
+            parked = sensors?.let { findBooleanSensor(it, "isParkedOn") },
             sampleId = cursor.getLong(0)
         )
     }
