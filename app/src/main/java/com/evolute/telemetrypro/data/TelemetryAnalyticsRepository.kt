@@ -7,7 +7,7 @@ package com.evolute.telemetrypro.data
  * Reports are then derived from that same list and shared by the dashboard,
  * battery, trips, charging and efficiency screens.
  */
-class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
+internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     data class HomeMetrics(
         val homeConsumption: HomeConsumptionAnalyzer.Result,
         val dailyMileageKm: Double?,
