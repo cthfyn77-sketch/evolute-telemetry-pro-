@@ -120,47 +120,16 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
             cachedBatteryGraphSinceMs != sinceMs ||
             cachedBatteryGraphLatestId != latestId
         ) {
-            val measured = samples.filter {
-                it.online && it.socPercent.isFinite() && it.socPercent in 0.0..100.0 &&
-                    it.capturedAtMs >= sinceMs
-            }
-            val pointCount = minOf(measured.size, MAX_SOC_GRAPH_POINTS)
-            val targetIndices = if (pointCount == measured.size || pointCount < 2) null else
-                (0 until pointCount).map { index ->
-                    (index.toLong() * (measured.size - 1L) / (pointCount - 1L)).toInt()
-                }.toHashSet()
-            val socPoints = ArrayList<SocSample>(pointCount)
-            var previousAt: Long? = null
-            var gapSincePreviousPlotted = false
-            measured.forEachIndexed { index, sample ->
-                if (previousAt != null && sample.capturedAtMs - previousAt!! > SOC_CONTINUITY_GAP_MS) {
-                    gapSincePreviousPlotted = true
-                }
-                if (targetIndices == null || index in targetIndices) {
-                    socPoints += SocSample(
-                        capturedAtMs = sample.capturedAtMs,
-                        soc = sample.socPercent,
-                        odometer = sample.odometerKm,
-                        online = sample.online,
-                        ready = sample.ready,
-                        charging = sample.charging,
-                        batteryTemp = db.batteryTemperatureFromRawJson(sample.rawSensorsJson),
-                        gapBefore = gapSincePreviousPlotted
-                    )
-                    gapSincePreviousPlotted = false
-                }
-                previousAt = sample.capturedAtMs
-            }
-            val history = measured.map {
-                BatteryHistorySample(
-                    capturedAt = java.time.Instant.ofEpochMilli(it.capturedAtMs).toString(),
-                    soc = it.socPercent,
-                    odometer = it.odometerKm,
-                    sensorsJson = it.rawSensorsJson
-                )
-            }
+            // The repository owns the period cache. Each query is purpose-built:
+            // the battery analyzer receives its bounded all-history sample set, while
+            // the SOC chart keeps its own 1,500-point display limit and gap markers.
+            // Both are sourced from the same SQLite telemetry ledger and refreshed
+            // together under one cache key, avoiding independent screen-side work.
+            val cutoff = sinceMs.takeIf { it > 0L }
+            val history = BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
+            val socPoints = db.recentSocSamples(sinceMs)
             cachedBatteryGraph = BatteryGraphData(
-                history = BatteryHistoryAnalyzer.analyze(history),
+                history = history,
                 socSamples = socPoints,
                 chargingTimeline = ChargingTimelineAnalyzer.analyze(socPoints)
             )
