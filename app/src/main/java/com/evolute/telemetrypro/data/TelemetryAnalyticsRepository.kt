@@ -16,7 +16,8 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
 
     private data class BatteryGraphData(
         val history: BatteryHistoryAnalyzer.Report,
-        val socSamples: List<SocSample>
+        val socSamples: List<SocSample>,
+        val chargingTimeline: ChargingTimelineAnalyzer.Timeline
     )
 
     private var cachedBatteryGraphSinceMs: Long? = null
@@ -36,6 +37,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     private var cachedHomeMetrics: HomeMetrics? = null
     private var cachedBatteryConsumption: BatteryConsumptionAnalyzer.Report? = null
     private var cachedTripBatteryComparison: TripBatteryComparisonAnalyzer.Report? = null
+    private var cachedTripConsumption: TripConsumptionAnalyzer.Report? = null
 
     private var cachedChargingHistory: ChargingSessionAnalyzer.Report? = null
     private var cachedDrivingEfficiency: DrivingEfficiencyAnalyzer.Report? = null
@@ -102,6 +104,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
             cachedHomeMetrics = null
             cachedBatteryConsumption = null
             cachedTripBatteryComparison = null
+            cachedTripConsumption = null
             cachedChargingHistory = null
             cachedDrivingEfficiency = null
             cachedTimeBucket = Long.MIN_VALUE
@@ -158,7 +161,8 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
             }
             cachedBatteryGraph = BatteryGraphData(
                 history = BatteryHistoryAnalyzer.analyze(history),
-                socSamples = socPoints
+                socSamples = socPoints,
+                chargingTimeline = ChargingTimelineAnalyzer.analyze(socPoints)
             )
             cachedBatteryGraphSinceMs = sinceMs
             cachedBatteryGraphLatestId = latestId
@@ -173,6 +177,10 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     @Synchronized
     fun socSamples(sinceMs: Long): List<SocSample> =
         batteryGraphData(sinceMs).socSamples
+
+    @Synchronized
+    fun chargingTimeline(sinceMs: Long): ChargingTimelineAnalyzer.Timeline =
+        batteryGraphData(sinceMs).chargingTimeline
 
     @Synchronized
     fun tripHistory(nowMs: Long = System.currentTimeMillis()): TripHistoryAnalyzer.Report {
@@ -244,6 +252,22 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
             cachedTimeBucket = bucket
         }
         return cachedTripBatteryComparison!!
+    }
+
+    @Synchronized
+    fun tripConsumption(nowMs: Long = System.currentTimeMillis()): TripConsumptionAnalyzer.Report {
+        val bucket = timeBucket(nowMs)
+        if (cachedTripConsumption == null || cachedTimeBucket != bucket) {
+            val trips = tripHistory(nowMs)
+            val consumption = batteryConsumption(nowMs)
+            cachedTripConsumption = TripConsumptionAnalyzer.analyze(
+                tripReport = trips,
+                batteryGraphPoints = consumption.historyPoints,
+                currentTripGraphPoints = consumption.currentTripPoints
+            )
+            cachedTimeBucket = bucket
+        }
+        return cachedTripConsumption!!
     }
 
     @Synchronized
