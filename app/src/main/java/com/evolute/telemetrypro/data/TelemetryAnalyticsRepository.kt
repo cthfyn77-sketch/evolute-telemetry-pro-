@@ -45,18 +45,32 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     /** Shared range calculation, hydrated incrementally from the same SQLite stream. */
     @Synchronized
     fun rangeEstimate(latest: TelemetrySnapshot?): RangeEstimator.Estimate? {
+        // Range history is projected from the same normalized snapshot stream as
+        // trips, charging and battery analytics; it no longer performs its own DB read.
+        val samples = refreshSamples()
         val latestId = db.latestSampleId() ?: 0L
+        if (latestId < rangeSamplesReadThroughId) {
+            rangeEstimator.clear()
+            rangeSamplesReadThroughId = 0L
+            latestResolvedRangeSoc = null
+        }
         if (latestId != rangeSamplesReadThroughId) {
-            val newSamples = if (rangeSamplesReadThroughId == 0L) {
-                db.recentSamples()
-            } else {
-                db.recentSamplesAfterId(rangeSamplesReadThroughId)
+            val newSamples = samples.filter { it.sampleId > rangeSamplesReadThroughId }
+            val rangeSamples = newSamples.map {
+                RangeEstimator.Sample(
+                    odometerKm = it.odometerKm,
+                    socPercent = it.socPercent,
+                    capturedAtMillis = it.capturedAtMs,
+                    charging = it.charging,
+                    online = it.online,
+                    apiUpdatedAt = it.apiUpdatedAt
+                )
             }
-            newSamples.forEach(rangeEstimator::add)
+            rangeSamples.forEach(rangeEstimator::add)
             if (rangeSamplesReadThroughId == 0L) {
-                latestResolvedRangeSoc = RangeSocResolver.resolve(latest, newSamples)
+                latestResolvedRangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
             } else {
-                newSamples.asReversed().firstOrNull {
+                rangeSamples.asReversed().firstOrNull {
                     it.online && it.socPercent.isFinite() && it.socPercent in 0.0..100.0
                 }?.let { latestResolvedRangeSoc = it.socPercent }
             }
@@ -97,15 +111,54 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
 
     @Synchronized
     private fun batteryGraphData(sinceMs: Long): BatteryGraphData {
+        val samples = refreshSamples()
         val latestId = db.latestSampleId() ?: 0L
         if (cachedBatteryGraph == null ||
             cachedBatteryGraphSinceMs != sinceMs ||
             cachedBatteryGraphLatestId != latestId
         ) {
-            val cutoff = sinceMs.takeIf { it > 0L }
+            val measured = samples.filter {
+                it.online && it.socPercent.isFinite() && it.socPercent in 0.0..100.0 &&
+                    it.capturedAtMs >= sinceMs
+            }
+            val pointCount = minOf(measured.size, MAX_SOC_GRAPH_POINTS)
+            val targetIndices = if (pointCount == measured.size || pointCount < 2) null else
+                (0 until pointCount).map { index ->
+                    (index.toLong() * (measured.size - 1L) / (pointCount - 1L)).toInt()
+                }.toHashSet()
+            val socPoints = ArrayList<SocSample>(pointCount)
+            var previousAt: Long? = null
+            var gapSincePreviousPlotted = false
+            measured.forEachIndexed { index, sample ->
+                if (previousAt != null && sample.capturedAtMs - previousAt!! > SOC_CONTINUITY_GAP_MS) {
+                    gapSincePreviousPlotted = true
+                }
+                if (targetIndices == null || index in targetIndices) {
+                    socPoints += SocSample(
+                        capturedAtMs = sample.capturedAtMs,
+                        soc = sample.socPercent,
+                        odometer = sample.odometerKm,
+                        online = sample.online,
+                        ready = sample.ignitionOn,
+                        charging = sample.charging,
+                        batteryTemp = db.batteryTemperatureFromRawJson(sample.rawSensorsJson),
+                        gapBefore = gapSincePreviousPlotted
+                    )
+                    gapSincePreviousPlotted = false
+                }
+                previousAt = sample.capturedAtMs
+            }
+            val history = measured.map {
+                BatteryHistorySample(
+                    capturedAt = java.time.Instant.ofEpochMilli(it.capturedAtMs).toString(),
+                    soc = it.socPercent,
+                    odometer = it.odometerKm,
+                    sensorsJson = it.rawSensorsJson
+                )
+            }
             cachedBatteryGraph = BatteryGraphData(
-                history = BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff)),
-                socSamples = db.recentSocSamples(sinceMs)
+                history = BatteryHistoryAnalyzer.analyze(history),
+                socSamples = socPoints
             )
             cachedBatteryGraphSinceMs = sinceMs
             cachedBatteryGraphLatestId = latestId
@@ -175,9 +228,15 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
         val bucket = timeBucket(nowMs)
         if (cachedTripBatteryComparison == null || cachedTimeBucket != bucket) {
             val tripReport = tripHistory(nowMs)
-            val batterySamples = cachedTripBatterySamples ?: db.tripBatterySamples().also {
-                cachedTripBatterySamples = it
-            }
+            val batterySamples = cachedTripBatterySamples ?: samples.map {
+                TripBatterySample(
+                    capturedAtMs = it.capturedAtMs,
+                    socPercent = it.socPercent,
+                    online = it.online,
+                    charging = it.charging,
+                    sensorsJson = it.rawSensorsJson
+                )
+            }.also { cachedTripBatterySamples = it }
             cachedTripBatteryComparison = TripBatteryComparisonAnalyzer.analyze(
                 tripReport.trips,
                 batterySamples
@@ -208,5 +267,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     private companion object {
         const val REPORT_REFRESH_INTERVAL_MS = 15_000L
         const val MAX_CACHED_TRIP_SAMPLES = 20_000
+        const val MAX_SOC_GRAPH_POINTS = 1500
+        const val SOC_CONTINUITY_GAP_MS = 90_000L
     }
 }
