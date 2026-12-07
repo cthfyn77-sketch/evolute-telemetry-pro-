@@ -160,6 +160,35 @@ class SnapshotDbPersistenceTest {
     }
 
     @Test
+    fun tripHistoryCanReadOnlyRowsInsertedAfterTheLastProcessedId() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(90.0, 10.0, null, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            val first = db.tripHistorySamples()
+            assertEquals(1, first.size)
+            val lastProcessedId = first.last().sampleId
+
+            db.insert(TelemetrySnapshot(89.0, 11.0, null, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            db.insert(TelemetrySnapshot(88.0, 12.0, null, true, true, null, emptyMap()))
+
+            val appended = db.tripHistorySamplesAfterId(lastProcessedId)
+            assertEquals(2, appended.size)
+            assertEquals(11.0, appended.first().odometerKm, 0.001)
+            assertEquals(12.0, appended.last().odometerKm, 0.001)
+            assertTrue(appended.first().sampleId > lastProcessedId)
+            assertTrue(appended.zipWithNext().all { (a, b) -> b.sampleId > a.sampleId })
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun socHistoryKeepsOnlyOnlineMeasurementsAndParsesBatteryTemperature() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()

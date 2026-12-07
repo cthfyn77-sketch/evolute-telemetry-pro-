@@ -10,7 +10,9 @@ data class TripHistorySample(
     val stockRangeKm: Double? = null,
     val speedKmh: Double? = null,
     val ignitionOn: Boolean? = null,
-    val parked: Boolean? = null
+    val parked: Boolean? = null,
+    /** SQLite insertion order, used to append new snapshots without reloading history. */
+    val sampleId: Long = 0L
 )
 
 object TripHistoryAnalyzer {

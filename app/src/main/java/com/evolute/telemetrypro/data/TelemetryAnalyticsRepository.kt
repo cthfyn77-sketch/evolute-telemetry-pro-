@@ -14,7 +14,7 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
         val distanceSinceLastChargeKm: Double?
     )
 
-    private var cachedSampleCount = -1L
+    private var cachedLatestSampleId = 0L
     private var cachedSamples: List<TripHistorySample> = emptyList()
     private var cachedTripBatterySamples: List<TripBatterySample>? = null
 
@@ -31,13 +31,18 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
 
     @Synchronized
     private fun refreshSamples(): List<TripHistorySample> {
-        val count = db.count()
-        if (count != cachedSampleCount) {
-            // tripHistorySamples parses the small set of state/speed sensors.
-            // Keep this normalized list shared instead of parsing the same JSON
-            // independently for every screen.
-            cachedSamples = db.tripHistorySamples()
-            cachedSampleCount = count
+        val latestId = db.latestSampleId() ?: 0L
+        if (latestId != cachedLatestSampleId) {
+            // Hydrate the bounded history once, then append only newly inserted
+            // rows. Sensor JSON is normalized once and reused by every screen.
+            cachedSamples = if (cachedLatestSampleId == 0L || latestId < cachedLatestSampleId) {
+                db.tripHistorySamples()
+            } else {
+                (cachedSamples + db.tripHistorySamplesAfterId(cachedLatestSampleId))
+                    .sortedWith(compareBy<TripHistorySample> { it.capturedAtMs }.thenBy { it.sampleId })
+                    .takeLast(MAX_CACHED_TRIP_SAMPLES)
+            }
+            cachedLatestSampleId = latestId
             cachedTripBatterySamples = null
             cachedTripHistory = null
             cachedHomeMetrics = null
@@ -136,5 +141,6 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
 
     private companion object {
         const val REPORT_REFRESH_INTERVAL_MS = 15_000L
+        const val MAX_CACHED_TRIP_SAMPLES = 20_000
     }
 }

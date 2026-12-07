@@ -2,6 +2,7 @@ package com.evolute.telemetrypro.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
@@ -269,27 +270,40 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging,stock_range,sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
+            "SELECT id,captured_ms,odometer,soc,online,charging,stock_range,sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(
-                    cursor.getString(6).let { rawSensors ->
-                        TripHistorySample(
-                            capturedAtMs = cursor.getLong(0),
-                            odometerKm = cursor.getDouble(1),
-                            socPercent = cursor.getDouble(2),
-                            online = cursor.getInt(3) == 1,
-                            charging = cursor.getInt(4) == 1,
-                            stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5),
-                            speedKmh = findVehicleSpeed(rawSensors),
-                            ignitionOn = findBooleanSensor(rawSensors, "isIgnitionOn"),
-                            parked = findBooleanSensor(rawSensors, "isParkedOn")
-                        )
-                    }
-                )
+                while (cursor.moveToNext()) add(readTripHistorySample(cursor))
             }.asReversed()
         }
+
+    /** Newly inserted trip samples after the last processed SQLite row ID. */
+    fun tripHistorySamplesAfterId(afterId: Long): List<TripHistorySample> =
+        readableDatabase.rawQuery(
+            "SELECT id,captured_ms,odometer,soc,online,charging,stock_range,sensors_json FROM samples WHERE id > ? ORDER BY captured_ms ASC, id ASC",
+            arrayOf(afterId.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(readTripHistorySample(cursor))
+            }
+        }
+
+    private fun readTripHistorySample(cursor: Cursor): TripHistorySample {
+        val rawSensors = cursor.getString(7)
+        return TripHistorySample(
+            capturedAtMs = cursor.getLong(1),
+            odometerKm = cursor.getDouble(2),
+            socPercent = cursor.getDouble(3),
+            online = cursor.getInt(4) == 1,
+            charging = cursor.getInt(5) == 1,
+            stockRangeKm = if (cursor.isNull(6)) null else cursor.getDouble(6),
+            speedKmh = findVehicleSpeed(rawSensors),
+            ignitionOn = findBooleanSensor(rawSensors, "isIgnitionOn"),
+            parked = findBooleanSensor(rawSensors, "isParkedOn"),
+            sampleId = cursor.getLong(0)
+        )
+    }
 
     /** Full local snapshots for trip-level battery comparisons; raw sensor JSON is preserved. */
     fun tripBatterySamples(limit: Int = 20_000): List<TripBatterySample> =
