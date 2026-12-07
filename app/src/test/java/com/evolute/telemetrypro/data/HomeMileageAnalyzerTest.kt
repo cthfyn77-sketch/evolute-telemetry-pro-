@@ -151,4 +151,62 @@ class HomeMileageAnalyzerTest {
 
         assertEquals(first.distanceSinceLastChargeKm!!, afterRestart.distanceSinceLastChargeKm!!, 0.0)
     }
+
+    @Test
+    fun distanceSinceChargeExcludesOdometerChangeAtCableRemovalBoundary() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(10 * 60_000L, 100.0, charging = true),
+                sample(11 * 60_000L, 100.8),
+                sample(12 * 60_000L, 101.3)
+            ),
+            nowMs = dayStart + 12 * 60_000L,
+            zoneId = zone
+        )
+        assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun longTelemetryGapIsExcludedButCountingResumesAfterFreshBaseline() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(2 * 60_000L, 100.0),
+                sample(3 * 60_000L, 110.0),
+                sample(4 * 60_000L, 110.5)
+            ),
+            nowMs = dayStart + 4 * 60_000L,
+            zoneId = zone
+        )
+        assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun sameTimestampChargingAndUnplugSamplesAreBothPreserved() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(1_000L, 100.0, charging = false),
+                sample(2 * 60_000L, 100.5)
+            ),
+            nowMs = dayStart + 2 * 60_000L,
+            zoneId = zone
+        )
+        assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun dailyMileageRejectsStalePreMidnightBaselineAcrossLongGap() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(-2 * 60_000L, 100.0),
+                sample(2 * 60_000L, 101.0)
+            ),
+            nowMs = dayStart + 2 * 60_000L,
+            zoneId = zone
+        )
+        assertNull(report.dailyMileageKm)
+    }
+
 }
