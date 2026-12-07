@@ -140,16 +140,21 @@ object HomeMileageAnalyzer {
         start: TripHistorySample,
         end: TripHistorySample
     ): Double {
-        if (end.capturedAtMs <= start.capturedAtMs) return 0.0
+        // Use the persisted sample order (captured_ms, then SQLite id), not timestamps
+        // alone. A cable-removal transition can be a second row with the same timestamp
+        // as the day's first sample; it must still clear the charging state.
+        val startIndex = samples.indexOfFirst { it === start }
+        if (startIndex < 0) return 0.0
+        val endIndex = if (start === end) startIndex else
+            (startIndex + 1 until samples.size).firstOrNull { samples[it] === end } ?: return 0.0
+        if (endIndex <= startIndex) return 0.0
 
         var baseline = start
         var chargingSinceBaseline = start.charging
         var totalKm = 0.0
 
-        for (sample in samples) {
-            if (sample.capturedAtMs <= start.capturedAtMs ||
-                sample.capturedAtMs > end.capturedAtMs
-            ) continue
+        for (sampleIndex in (startIndex + 1)..endIndex) {
+            val sample = samples[sampleIndex]
 
             if (sample.charging) {
                 if (sample.online) {
@@ -186,6 +191,7 @@ object HomeMileageAnalyzer {
         val deltaKm = to.odometerKm - from.odometerKm
         return if (
             deltaKm > 0.0 &&
+            elapsedMs > 0L &&
             elapsedMs <= MAX_SAMPLE_GAP_MS &&
             OdometerDistanceValidator.isPlausible(deltaKm, elapsedMs)
         ) deltaKm else 0.0

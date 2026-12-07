@@ -10,6 +10,7 @@ import android.os.IBinder
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.evolute.telemetrypro.data.KeystoreTokenStore
+import com.evolute.telemetrypro.data.ChargingCableStateParser
 import com.evolute.telemetrypro.data.ReadySignalParser
 import com.evolute.telemetrypro.CollectionDiagnostics
 import com.evolute.telemetrypro.data.SnapshotDb
@@ -80,9 +81,7 @@ class CollectorService : Service() {
                             sensors = sensors,
                             rawSensorsJson = rawSensors
                         )
-                        val charging = snapshot.sensors["isChargingGunInserted"]?.let {
-                            it.equals("true", true) || it == "1"
-                        } == true
+                        val charging = ChargingCableStateParser.parse(snapshot.sensors)
                         SnapshotDb.get(this@CollectorService).insert(snapshot, charging)
                         val successMessage = "Снимок EVACONNECT записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
                         CollectionDiagnostics.record(this@CollectorService, successMessage, true)

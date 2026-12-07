@@ -27,7 +27,11 @@ class SnapshotDb private constructor(context: Context) :
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
-    @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean = false) {
+    @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean? = null) {
+        // A missing/invalid sensor value is unknown, not evidence that the cable was
+        // unplugged. Carry forward the last confirmed state until EVACONNECT reports
+        // an explicit true or false value.
+        val resolvedCharging = charging ?: latestChargingState() ?: false
         val now = System.currentTimeMillis()
         val values = ContentValues().apply {
             put("captured_at", Instant.ofEpochMilli(now).toString())
@@ -35,11 +39,18 @@ class SnapshotDb private constructor(context: Context) :
             put("api_updated_at", t.updatedAt)
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
-            put("charging", if (charging) 1 else 0)
+            put("charging", if (resolvedCharging) 1 else 0)
             put("sensors_json", t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString())
         }
         writableDatabase.insertOrThrow("samples", null, values)
     }
+
+    private fun latestChargingState(): Boolean? =
+        readableDatabase.rawQuery(
+            "SELECT charging FROM samples ORDER BY id DESC LIMIT 1", null
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) == 1 else null
+        }
 
     /** Chronological SOC samples for the interactive battery graph. Only measured online values are plotted. */
     fun recentSocSamples(sinceMs: Long, limit: Int = 1500): List<SocSample> =

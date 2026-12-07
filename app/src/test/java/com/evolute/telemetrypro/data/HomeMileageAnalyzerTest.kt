@@ -258,4 +258,43 @@ class HomeMileageAnalyzerTest {
         assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
     }
 
+    @Test
+    fun dailyAndSinceChargeMileageMatchWhenFirstTripFollowsMorningCharge() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(
+                sample(1_000L, 100.0, charging = true),
+                sample(10 * 60_000L, 100.0, charging = true),
+                // The cable-removal row is persisted at the same millisecond as the
+                // final charging row and must still switch the analyzer to road mode.
+                sample(10 * 60_000L, 100.0, charging = false),
+                sample(11 * 60_000L, 100.5),
+                sample(12 * 60_000L, 101.0)
+            ),
+            nowMs = dayStart + 12 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(1.0, report.dailyMileageKm!!, 0.0001)
+        assertEquals(1.0, report.distanceSinceLastChargeKm!!, 0.0001)
+        assertEquals(report.dailyMileageKm!!, report.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
+    @Test
+    fun bothMileageTilesAdvanceTogetherForEachAcceptedOdometerInterval() {
+        val before = listOf(
+            sample(1_000L, 100.0, charging = true),
+            sample(2 * 60_000L, 100.0, charging = false),
+            sample(3 * 60_000L, 100.5)
+        )
+        val after = before + sample(4 * 60_000L, 101.5)
+
+        val first = HomeMileageAnalyzer.analyze(before, dayStart + 3 * 60_000L, zone)
+        val second = HomeMileageAnalyzer.analyze(after, dayStart + 4 * 60_000L, zone)
+
+        assertEquals(0.5, first.dailyMileageKm!!, 0.0001)
+        assertEquals(0.5, first.distanceSinceLastChargeKm!!, 0.0001)
+        assertEquals(1.5, second.dailyMileageKm!!, 0.0001)
+        assertEquals(1.5, second.distanceSinceLastChargeKm!!, 0.0001)
+    }
+
 }
