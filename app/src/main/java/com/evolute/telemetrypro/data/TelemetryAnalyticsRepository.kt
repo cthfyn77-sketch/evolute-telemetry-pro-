@@ -192,6 +192,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
             cachedHomeMetrics = null
             cachedBatteryConsumption = null
             cachedTripBatteryComparison = null
+            cachedTripConsumption = null
         }
         return cachedTripHistory!!
     }
