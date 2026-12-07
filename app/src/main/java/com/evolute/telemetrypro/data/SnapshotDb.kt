@@ -187,13 +187,13 @@ class SnapshotDb private constructor(context: Context) :
         } else {
             val stride = ((total.toLong() + cap - 1L) / cap.toLong()).toInt().coerceAtLeast(1)
             val sampleWhere = if (capturedAfterMs == null) {
-                "WHERE (id % ? = 0 OR id = (SELECT id FROM samples ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+                "WHERE (id % ? = 0 OR id = (SELECT id FROM samples ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples ORDER BY captured_ms DESC,id DESC LIMIT 1))"
             } else {
-                "WHERE captured_ms >= ? AND (id % ? = 0 OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+                "WHERE captured_ms >= ? AND (id % ? = 0 OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms DESC,id DESC LIMIT 1))"
             }
             sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples $sampleWhere ORDER BY captured_ms ASC,id ASC"
             args = if (capturedAfterMs == null) arrayOf(stride.toString())
-                else arrayOf(capturedAfterMs.toString(), stride.toString(), capturedAfterMs.toString())
+                else arrayOf(capturedAfterMs.toString(), stride.toString(), capturedAfterMs.toString(), capturedAfterMs.toString())
         }
         return readableDatabase.rawQuery(sql, args).use { cursor ->
             buildList {
