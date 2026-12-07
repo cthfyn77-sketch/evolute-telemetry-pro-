@@ -139,7 +139,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
                         soc = sample.socPercent,
                         odometer = sample.odometerKm,
                         online = sample.online,
-                        ready = sample.ignitionOn,
+                        ready = sample.ready,
                         charging = sample.charging,
                         batteryTemp = db.batteryTemperatureFromRawJson(sample.rawSensorsJson),
                         gapBefore = gapSincePreviousPlotted
