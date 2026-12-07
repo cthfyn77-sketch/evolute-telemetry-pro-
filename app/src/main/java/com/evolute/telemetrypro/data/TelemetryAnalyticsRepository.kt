@@ -114,7 +114,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
 
     @Synchronized
     private fun batteryGraphData(sinceMs: Long): BatteryGraphData {
-        val samples = refreshSamples()
+        refreshSamples()
         val latestId = db.latestSampleId() ?: 0L
         if (cachedBatteryGraph == null ||
             cachedBatteryGraphSinceMs != sinceMs ||
@@ -261,7 +261,5 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     private companion object {
         const val REPORT_REFRESH_INTERVAL_MS = 15_000L
         const val MAX_CACHED_TRIP_SAMPLES = 20_000
-        const val MAX_SOC_GRAPH_POINTS = 1500
-        const val SOC_CONTINUITY_GAP_MS = 90_000L
     }
 }
