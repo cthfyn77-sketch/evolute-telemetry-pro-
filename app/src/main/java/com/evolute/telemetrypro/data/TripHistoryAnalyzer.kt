@@ -16,7 +16,9 @@ data class TripHistorySample(
     /** Original source timestamp, shared with the range estimator's duplicate guard. */
     val apiUpdatedAt: String? = null,
     /** Original sensor payload, parsed once and reused by battery/trip analytics. */
-    val rawSensorsJson: String = "{}"
+    val rawSensorsJson: String = "{}",
+    /** Confirmed vehicle READY state, distinct from ignition/parked sensor flags. */
+    val ready: Boolean? = null
 )
 
 object TripHistoryAnalyzer {
