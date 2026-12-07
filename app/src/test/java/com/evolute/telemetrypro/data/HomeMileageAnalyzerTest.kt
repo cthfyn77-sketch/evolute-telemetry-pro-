@@ -40,6 +40,17 @@ class HomeMileageAnalyzerTest {
     }
 
     @Test
+    fun dailyMileageRemainsZeroUntilFirstOnlineReadingOfNewDay() {
+        val report = HomeMileageAnalyzer.analyze(
+            listOf(sample(-5 * 60_000L, 100.0)),
+            nowMs = dayStart + 20 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(0.0, report.dailyMileageKm!!, 0.0001)
+    }
+
+    @Test
     fun dailyMileageDoesNotUseStalePreMidnightReading() {
         val report = HomeMileageAnalyzer.analyze(
             listOf(
