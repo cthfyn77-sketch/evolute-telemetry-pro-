@@ -224,7 +224,7 @@ internal class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
 
     @Synchronized
     fun tripBatteryComparison(nowMs: Long = System.currentTimeMillis()): TripBatteryComparisonAnalyzer.Report {
-        refreshSamples()
+        val samples = refreshSamples()
         val bucket = timeBucket(nowMs)
         if (cachedTripBatteryComparison == null || cachedTimeBucket != bucket) {
             val tripReport = tripHistory(nowMs)
