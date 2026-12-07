@@ -14,6 +14,10 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
         val distanceSinceLastChargeKm: Double?
     )
 
+    private val rangeEstimator = RangeEstimator()
+    private var rangeSamplesReadThroughId = 0L
+    private var latestResolvedRangeSoc: Double? = null
+
     private var cachedLatestSampleId = 0L
     private var cachedSamples: List<TripHistorySample> = emptyList()
     private var cachedTripBatterySamples: List<TripBatterySample>? = null
@@ -28,6 +32,33 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
     private var cachedDrivingEfficiency: DrivingEfficiencyAnalyzer.Report? = null
 
     private fun timeBucket(nowMs: Long): Long = nowMs / REPORT_REFRESH_INTERVAL_MS
+
+    /** Shared range calculation, hydrated incrementally from the same SQLite stream. */
+    @Synchronized
+    fun rangeEstimate(latest: TelemetrySnapshot?): RangeEstimator.Estimate? {
+        val latestId = db.latestSampleId() ?: 0L
+        if (latestId != rangeSamplesReadThroughId) {
+            val newSamples = if (rangeSamplesReadThroughId == 0L) {
+                db.recentSamples()
+            } else {
+                db.recentSamplesAfterId(rangeSamplesReadThroughId)
+            }
+            newSamples.forEach(rangeEstimator::add)
+            if (rangeSamplesReadThroughId == 0L) {
+                latestResolvedRangeSoc = RangeSocResolver.resolve(latest, newSamples)
+            } else {
+                newSamples.asReversed().firstOrNull {
+                    it.online && it.socPercent.isFinite() && it.socPercent in 0.0..100.0
+                }?.let { latestResolvedRangeSoc = it.socPercent }
+            }
+            rangeSamplesReadThroughId = latestId
+        }
+        if (latest?.online == true && latest.soc.isFinite() && latest.soc in 0.0..100.0) {
+            latestResolvedRangeSoc = latest.soc
+        }
+        val remainingSoc = latestResolvedRangeSoc ?: latest?.soc
+        return remainingSoc?.let { rangeEstimator.estimate(it, latest?.stockRange) }
+    }
 
     @Synchronized
     private fun refreshSamples(): List<TripHistorySample> {
