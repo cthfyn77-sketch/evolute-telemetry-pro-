@@ -85,6 +85,7 @@ import com.evolute.telemetrypro.data.RangeEstimator
 import com.evolute.telemetrypro.data.SocSample
 import com.evolute.telemetrypro.data.VehicleStatusResolver
 import com.evolute.telemetrypro.data.HomeConsumptionAnalyzer
+import com.evolute.telemetrypro.data.HomeMileageAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,10 +177,10 @@ class MainActivity : ComponentActivity() {
                         it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                     } == true
                     val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
-                    val mileageSinceLastCharge = tripHistory.distanceSinceLastChargeKm
+                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples, nowMs)
                     val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
                     val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState)
-                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.dailyMileageKm(), mileageSinceLastCharge, db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
                 },
                 onTripHistory = {
@@ -1446,6 +1447,84 @@ private fun VehicleIllustration(
     )
 
     Box(modifier = modifier.clipToBounds()) {
+        // Draw the road first so the vehicle body and tyres remain in front of it.
+        Canvas(Modifier.fillMaxSize()) {
+            val scale = minOf(
+                size.width / vehicleBitmap.width.toFloat(),
+                size.height / vehicleBitmap.height.toFloat()
+            )
+            val imageLeft = (size.width - vehicleBitmap.width * scale) / 2f
+            val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
+
+            // The original illustration is 1244×658; animation coordinates use a 1280×720 design grid.
+            fun pngPoint(x: Float, y: Float): Offset = Offset(
+                imageLeft + x * (vehicleBitmap.width / 1280f) * scale,
+                imageTop + y * (vehicleBitmap.height / 720f) * scale
+            )
+
+            if (moving) {
+                // Road follows the visible front-to-rear wheel span with small outer margins.
+                // Its cross-section is widened and kept within the illustration's actual bounds.
+                val roadNearStart = pngPoint(650f, 640f)
+                val roadFarStart = pngPoint(1190f, 520f)
+                val roadFarEnd = pngPoint(1190f, 600f)
+                val roadNearEnd = pngPoint(650f, 720f)
+                val roadSurface = Path().apply {
+                    moveTo(roadNearStart.x, roadNearStart.y)
+                    lineTo(roadFarStart.x, roadFarStart.y)
+                    lineTo(roadFarEnd.x, roadFarEnd.y)
+                    lineTo(roadNearEnd.x, roadNearEnd.y)
+                    close()
+                }
+                drawPath(
+                    path = roadSurface,
+                    color = Color(0xFF15232C).copy(alpha = 0.68f)
+                )
+                drawPath(
+                    path = roadSurface,
+                    color = Color(0xFF8FA7B5).copy(alpha = 0.30f),
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+
+                val centerStart = pngPoint(650f, 680f)
+                val centerEnd = pngPoint(1190f, 560f)
+                val dx = centerEnd.x - centerStart.x
+                val dy = centerEnd.y - centerStart.y
+                val vectorLength = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                val tangentX = dx / vectorLength
+                val tangentY = dy / vectorLength
+                val normalX = -tangentY
+                val normalY = tangentX
+                val phase = (roadPhase / 26f).coerceIn(0f, 1f)
+
+                for (index in 0..3) {
+                    val position = (index * 0.31f + phase) % 1f
+                    val scaleAtDepth = 1f - 0.48f * position
+                    val center = Offset(
+                        centerStart.x + dx * position,
+                        centerStart.y + dy * position
+                    )
+                    val halfLength = 24f * scaleAtDepth
+                    val halfWidth = 6.5f * scaleAtDepth
+                    val alongX = tangentX * halfLength
+                    val alongY = tangentY * halfLength
+                    val acrossX = normalX * halfWidth
+                    val acrossY = normalY * halfWidth
+                    val marker = Path().apply {
+                        moveTo(center.x - alongX - acrossX, center.y - alongY - acrossY)
+                        lineTo(center.x + alongX - acrossX, center.y + alongY - acrossY)
+                        lineTo(center.x + alongX + acrossX, center.y + alongY + acrossY)
+                        lineTo(center.x - alongX + acrossX, center.y - alongY + acrossY)
+                        close()
+                    }
+                    drawPath(
+                        path = marker,
+                        color = Color(0xFFE7F4FA).copy(alpha = 0.82f - 0.22f * position)
+                    )
+                }
+            }
+        }
+
         Image(
             painter = painterResource(id = R.drawable.vehicle_ijoy),
             contentDescription = "Загруженное изображение Evolute i-JOY",
@@ -1454,6 +1533,7 @@ private fun VehicleIllustration(
             alpha = alpha
         )
 
+        // Headlights remain above the car image; road is intentionally behind it.
         Canvas(Modifier.fillMaxSize()) {
             val scale = minOf(
                 size.width / vehicleBitmap.width.toFloat(),
@@ -1463,34 +1543,9 @@ private fun VehicleIllustration(
             val imageTop = (size.height - vehicleBitmap.height * scale) / 2f + verticalMotion.dp.toPx()
 
             fun pngPoint(x: Float, y: Float): Offset = Offset(
-                imageLeft + x * scale,
-                imageTop + y * scale
+                imageLeft + x * (vehicleBitmap.width / 1280f) * scale,
+                imageTop + y * (vehicleBitmap.height / 720f) * scale
             )
-
-            // The moving lane marker sits outside the two visible right-side wheels,
-            // following their perspective line instead of crossing underneath the car.
-            if (moving) {
-                val roadStart = pngPoint(650f, 648f)
-                val roadEnd = pngPoint(1220f, 560f)
-                drawLine(
-                    color = Color(0xFF8FA7B5).copy(alpha = 0.28f),
-                    start = roadStart,
-                    end = roadEnd,
-                    strokeWidth = 3.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = Color(0xFFE7F4FA).copy(alpha = 0.9f),
-                    start = roadStart,
-                    end = roadEnd,
-                    strokeWidth = 1.8.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(13.dp.toPx(), 11.dp.toPx()),
-                        -roadPhase.dp.toPx()
-                    )
-                )
-            }
 
             if (headlightAlpha > 0.001f) {
                 val glowAlpha = headlightAlpha * alpha
