@@ -127,6 +127,39 @@ class SnapshotDbPersistenceTest {
     }
 
     @Test
+    fun batteryHistoryDownsamplingKeepsEvenlySpacedEndpoints() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            (0..4).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 90.0 - index,
+                        odometer = 10.0 + index,
+                        stockRange = null,
+                        online = true,
+                        ready = false,
+                        updatedAt = "2026-12-07T12:0$index:00Z",
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            val sampled = db.batteryHistory(limit = 3)
+            assertEquals(3, sampled.size)
+            assertEquals(10.0, sampled.first().odometer, 0.001)
+            assertEquals(12.0, sampled[1].odometer, 0.001)
+            assertEquals(14.0, sampled.last().odometer, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun rangeHistoryCanLoadOnlyRowsInsertedAfterTheProcessedId() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()

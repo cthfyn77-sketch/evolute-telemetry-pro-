@@ -14,6 +14,15 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
         val distanceSinceLastChargeKm: Double?
     )
 
+    private data class BatteryGraphData(
+        val history: BatteryHistoryAnalyzer.Report,
+        val socSamples: List<SocSample>
+    )
+
+    private var cachedBatteryGraphSinceMs: Long? = null
+    private var cachedBatteryGraphLatestId = -1L
+    private var cachedBatteryGraph: BatteryGraphData? = null
+
     private val rangeEstimator = RangeEstimator()
     private var rangeSamplesReadThroughId = 0L
     private var latestResolvedRangeSoc: Double? = null
@@ -85,6 +94,32 @@ class TelemetryAnalyticsRepository(private val db: SnapshotDb) {
         }
         return cachedSamples
     }
+
+    @Synchronized
+    private fun batteryGraphData(sinceMs: Long): BatteryGraphData {
+        val latestId = db.latestSampleId() ?: 0L
+        if (cachedBatteryGraph == null ||
+            cachedBatteryGraphSinceMs != sinceMs ||
+            cachedBatteryGraphLatestId != latestId
+        ) {
+            val cutoff = sinceMs.takeIf { it > 0L }
+            cachedBatteryGraph = BatteryGraphData(
+                history = BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff)),
+                socSamples = db.recentSocSamples(sinceMs)
+            )
+            cachedBatteryGraphSinceMs = sinceMs
+            cachedBatteryGraphLatestId = latestId
+        }
+        return cachedBatteryGraph!!
+    }
+
+    @Synchronized
+    fun batteryHistory(sinceMs: Long): BatteryHistoryAnalyzer.Report =
+        batteryGraphData(sinceMs).history
+
+    @Synchronized
+    fun socSamples(sinceMs: Long): List<SocSample> =
+        batteryGraphData(sinceMs).socSamples
 
     @Synchronized
     fun tripHistory(nowMs: Long = System.currentTimeMillis()): TripHistoryAnalyzer.Report {

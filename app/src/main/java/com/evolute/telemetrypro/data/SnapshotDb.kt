@@ -176,36 +176,35 @@ class SnapshotDb private constructor(context: Context) :
     fun batteryHistory(capturedAfterMs: Long? = null, limit: Int = 4_000): List<BatteryHistorySample> {
         val cap = limit.coerceAtLeast(2)
         val where = if (capturedAfterMs == null) "" else " WHERE captured_ms >= ?"
-        val baseArgs = capturedAfterMs?.let { arrayOf(it.toString()) }
-        val total = readableDatabase.rawQuery("SELECT COUNT(*) FROM samples$where", baseArgs).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getInt(0) else 0
-        }
-        val sql: String
-        val args: Array<String>?
-        if (total <= cap) {
-            sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples$where ORDER BY captured_ms ASC,id ASC"
-            args = baseArgs
-        } else {
-            val stride = ((total.toLong() + cap - 1L) / cap.toLong()).toInt().coerceAtLeast(1)
-            val sampleWhere = if (capturedAfterMs == null) {
-                "WHERE (id % ? = 0 OR id = (SELECT id FROM samples ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+        val args = capturedAfterMs?.let { arrayOf(it.toString()) }
+        return readableDatabase.rawQuery(
+            "SELECT captured_at,soc,odometer,sensors_json FROM samples$where ORDER BY captured_ms ASC,id ASC",
+            args
+        ).use { cursor ->
+            val total = cursor.count
+            val pointCount = minOf(total, cap)
+            val targetIndices = if (pointCount < total && pointCount > 1) {
+                (0 until pointCount).map { point ->
+                    (point.toLong() * (total - 1).toLong() / (pointCount - 1).toLong()).toInt()
+                }.toHashSet()
             } else {
-                "WHERE captured_ms >= ? AND (id % ? = 0 OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+                null
             }
-            sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples $sampleWhere ORDER BY captured_ms ASC,id ASC"
-            args = if (capturedAfterMs == null) arrayOf(stride.toString())
-                else arrayOf(capturedAfterMs.toString(), stride.toString(), capturedAfterMs.toString(), capturedAfterMs.toString())
-        }
-        return readableDatabase.rawQuery(sql, args).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(
-                    BatteryHistorySample(
-                        capturedAt = cursor.getString(0),
-                        soc = cursor.getDouble(1),
-                        odometer = cursor.getDouble(2),
-                        sensorsJson = cursor.getString(3)
-                    )
-                )
+                var index = 0
+                while (cursor.moveToNext()) {
+                    if (targetIndices == null || index in targetIndices) {
+                        add(
+                            BatteryHistorySample(
+                                capturedAt = cursor.getString(0),
+                                soc = cursor.getDouble(1),
+                                odometer = cursor.getDouble(2),
+                                sensorsJson = cursor.getString(3)
+                            )
+                        )
+                    }
+                    index++
+                }
             }
         }
     }

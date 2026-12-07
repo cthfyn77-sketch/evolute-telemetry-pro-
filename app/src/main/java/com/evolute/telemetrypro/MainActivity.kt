@@ -197,12 +197,12 @@ class MainActivity : ComponentActivity() {
                 onDrivingEfficiency = {
                     analyticsRepository.drivingEfficiency()
                 },
-                onBatteryHistory = { periodMs ->
-                    val db = SnapshotDb.get(this)
-                    val cutoff = periodMs?.let { System.currentTimeMillis() - it }
-                    BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
+                onBatteryHistory = { sinceMs ->
+                    analyticsRepository.batteryHistory(sinceMs)
                 },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onSocSamples = { sinceMs ->
+                    analyticsRepository.socSamples(sinceMs)
+                },
                 onBatteryConsumption = { analyticsRepository.batteryConsumption() }
             )
         }
@@ -232,7 +232,7 @@ private fun TelemetryProApp(
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
-    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
+    onBatteryHistory: suspend (Long) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
     onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report
 ) {
@@ -384,7 +384,7 @@ private fun TelemetryProApp(
 
                 batteryLoading = true
                 try {
-                    batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(batteryPeriodMs) }
+                    batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(cutoff) }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
