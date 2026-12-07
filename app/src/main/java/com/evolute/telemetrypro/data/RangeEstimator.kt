@@ -22,7 +22,11 @@ class RangeEstimator {
         val socPer100Km: Double,
         val distanceWindowKm: Double,
         val source: Source
-    )
+    ) {
+        /** Energy consumption derived from the same SOC rate used for the range estimate. */
+        val consumptionKwhPer100Km: Double
+            get() = BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH * socPer100Km / 100.0
+    }
 
     enum class Source { MEASURED_1_KM, OEM_FALLBACK }
 
