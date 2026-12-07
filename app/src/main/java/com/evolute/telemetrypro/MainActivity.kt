@@ -79,6 +79,7 @@ import kotlin.math.roundToInt
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
+import com.evolute.telemetrypro.data.TelemetryAnalyticsRepository
 import com.evolute.telemetrypro.data.TripHistoryPeriod
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
@@ -115,6 +116,7 @@ private data class HomeAnalyticsState(
 
 class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
+    private lateinit var analyticsRepository: TelemetryAnalyticsRepository
     private val rangeEstimator = RangeEstimator()
     private var rangeEstimatorSampleCount = -1L
     private var latestResolvedRangeSoc: Double? = null
@@ -154,6 +156,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = KeystoreTokenStore(this)
+        analyticsRepository = TelemetryAnalyticsRepository(SnapshotDb.get(this))
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -189,30 +192,24 @@ class MainActivity : ComponentActivity() {
                         CollectionDiagnostics.summary(this))
                 },
                 onHomeAnalytics = {
-                    val db = SnapshotDb.get(this)
-                    val tripSamples = db.tripHistorySamples()
-                    val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
-                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples)
-                    val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples)
+                    val metrics = analyticsRepository.homeMetrics()
                     HomeAnalyticsState(
-                        HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState),
-                        homeMileage.dailyMileageKm,
-                        homeMileage.distanceSinceLastChargeKm
+                        metrics.homeConsumption,
+                        metrics.dailyMileageKm,
+                        metrics.distanceSinceLastChargeKm
                     )
                 },
                 onTripHistory = {
-                    TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyticsRepository.tripHistory()
                 },
                 onTripBatteryComparison = {
-                    val db = SnapshotDb.get(this)
-                    val trips = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).trips
-                    TripBatteryComparisonAnalyzer.analyze(trips, db.tripBatterySamples())
+                    analyticsRepository.tripBatteryComparison()
                 },
                 onChargingHistory = {
-                    ChargingSessionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyticsRepository.chargingHistory()
                 },
                 onDrivingEfficiency = {
-                    DrivingEfficiencyAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyticsRepository.drivingEfficiency()
                 },
                 onBatteryHistory = { periodMs ->
                     val db = SnapshotDb.get(this)
@@ -220,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onBatteryConsumption = { BatteryConsumptionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples()) }
+                onBatteryConsumption = { analyticsRepository.batteryConsumption() }
             )
         }
     }
