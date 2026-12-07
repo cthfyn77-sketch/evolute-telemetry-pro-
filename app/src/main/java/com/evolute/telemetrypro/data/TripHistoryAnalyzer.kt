@@ -10,7 +10,15 @@ data class TripHistorySample(
     val stockRangeKm: Double? = null,
     val speedKmh: Double? = null,
     val ignitionOn: Boolean? = null,
-    val parked: Boolean? = null
+    val parked: Boolean? = null,
+    /** SQLite insertion order, used to append new snapshots without reloading history. */
+    val sampleId: Long = 0L,
+    /** Original source timestamp, shared with the range estimator's duplicate guard. */
+    val apiUpdatedAt: String? = null,
+    /** Original sensor payload, parsed once and reused by battery/trip analytics. */
+    val rawSensorsJson: String = "{}",
+    /** Confirmed vehicle READY state, distinct from ignition/parked sensor flags. */
+    val ready: Boolean? = null
 )
 
 object TripHistoryAnalyzer {

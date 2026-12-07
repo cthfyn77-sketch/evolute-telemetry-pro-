@@ -2,9 +2,23 @@ package com.evolute.telemetrypro.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.time.Instant
+
+private fun canonicalJson(raw: String): String = runCatching {
+    fun canonical(value: Any?): Any? = when (value) {
+        is org.json.JSONObject -> org.json.JSONObject().also { out ->
+            value.keys().asSequence().toList().sorted().forEach { key -> out.put(key, canonical(value.opt(key))) }
+        }
+        is org.json.JSONArray -> org.json.JSONArray().also { out ->
+            for (index in 0 until value.length()) out.put(canonical(value.opt(index)))
+        }
+        else -> value
+    }
+    canonical(org.json.JSONObject(raw)).toString()
+}.getOrDefault(raw)
 
 class SnapshotDb private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 1) {
@@ -32,7 +46,23 @@ class SnapshotDb private constructor(context: Context) :
         // unplugged. Carry forward the last confirmed state until EVACONNECT reports
         // an explicit true or false value.
         val resolvedCharging = charging ?: latestChargingState() ?: false
+        val rawSensors = t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString()
+        val previous = latestStoredSample()
         val now = System.currentTimeMillis()
+
+        // EVACONNECT may return the same vehicle-side snapshot on every 15-second
+        // poll. Do not persist it again when its source timestamp is unchanged.
+        // If the API omits that timestamp, retain at most one unchanged heartbeat
+        // per minute so continuity/gap detection still has real time anchors.
+        if (previous != null && previous.matches(t, resolvedCharging, rawSensors)) {
+            val repeatedSourceTimestamp = !t.updatedAt.isNullOrBlank() &&
+                t.updatedAt == previous.apiUpdatedAt
+            val withinHeartbeatWindow = now - previous.capturedAtMs < UNCHANGED_HEARTBEAT_INTERVAL_MS
+            if (repeatedSourceTimestamp || (t.updatedAt.isNullOrBlank() && withinHeartbeatWindow)) {
+                return
+            }
+        }
+
         val values = ContentValues().apply {
             put("captured_at", Instant.ofEpochMilli(now).toString())
             put("captured_ms", now)
@@ -40,10 +70,52 @@ class SnapshotDb private constructor(context: Context) :
             put("soc", t.soc); put("odometer", t.odometer); put("stock_range", t.stockRange)
             put("online", if (t.online) 1 else 0); put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
             put("charging", if (resolvedCharging) 1 else 0)
-            put("sensors_json", t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString())
+            put("sensors_json", rawSensors)
         }
         writableDatabase.insertOrThrow("samples", null, values)
     }
+
+    private data class StoredSample(
+        val capturedAtMs: Long,
+        val apiUpdatedAt: String?,
+        val soc: Double,
+        val odometer: Double,
+        val stockRange: Double?,
+        val online: Boolean,
+        val ready: Int,
+        val charging: Boolean,
+        val sensorsJson: String
+    ) {
+        fun matches(snapshot: TelemetrySnapshot, resolvedCharging: Boolean, rawSensors: String): Boolean =
+            soc == snapshot.soc &&
+                odometer == snapshot.odometer &&
+                stockRange == snapshot.stockRange &&
+                online == snapshot.online &&
+                ready == (snapshot.ready?.let { if (it) 1 else 0 } ?: -1) &&
+                charging == resolvedCharging &&
+                canonicalJson(sensorsJson) == canonicalJson(rawSensors)
+    }
+
+    private fun latestStoredSample(): StoredSample? = readableDatabase.rawQuery(
+        """SELECT captured_ms,api_updated_at,soc,odometer,stock_range,online,ready,charging,sensors_json
+           FROM samples ORDER BY id DESC LIMIT 1""", null
+    ).use { c ->
+        if (!c.moveToFirst()) return@use null
+        StoredSample(
+            capturedAtMs = c.getLong(0),
+            apiUpdatedAt = if (c.isNull(1)) null else c.getString(1),
+            soc = c.getDouble(2),
+            odometer = c.getDouble(3),
+            stockRange = if (c.isNull(4)) null else c.getDouble(4),
+            online = c.getInt(5) == 1,
+            ready = c.getInt(6),
+            charging = c.getInt(7) == 1,
+            sensorsJson = c.getString(8)
+        )
+    }
+
+    internal fun batteryTemperatureFromRawJson(rawJson: String): Double? =
+        findBatteryTemperature(rawJson)
 
     private fun latestChargingState(): Boolean? =
         readableDatabase.rawQuery(
@@ -110,8 +182,7 @@ class SnapshotDb private constructor(context: Context) :
             rows
         }
 
-    private fun findBooleanSensor(rawJson: String, expectedName: String): Boolean? = runCatching {
-        val root = org.json.JSONObject(rawJson)
+    private fun findBooleanSensor(root: org.json.JSONObject, expectedName: String): Boolean? = runCatching {
         val sensors = root.optJSONObject("sensors") ?: root
         val expected = expectedName.lowercase(java.util.Locale.ROOT).filter(Char::isLetterOrDigit)
         val values = mutableListOf<Boolean>()
@@ -135,7 +206,7 @@ class SnapshotDb private constructor(context: Context) :
         values.distinct().singleOrNull()
     }.getOrNull()
 
-    private fun findVehicleSpeed(rawJson: String): Double? {
+    private fun findVehicleSpeed(root: org.json.JSONObject): Double? {
         val names = setOf("speed")
         fun search(value: Any?): Double? = when (value) {
             is org.json.JSONObject -> {
@@ -146,7 +217,7 @@ class SnapshotDb private constructor(context: Context) :
             is org.json.JSONArray -> (0 until value.length()).asSequence().mapNotNull { index -> search(value.opt(index)) }.firstOrNull()
             else -> null
         }
-        return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
+        return search(root)
     }
 
     private fun findBatteryTemperature(rawJson: String): Double? {
@@ -174,37 +245,36 @@ class SnapshotDb private constructor(context: Context) :
      */
     fun batteryHistory(capturedAfterMs: Long? = null, limit: Int = 4_000): List<BatteryHistorySample> {
         val cap = limit.coerceAtLeast(2)
-        val where = if (capturedAfterMs == null) "" else " WHERE captured_ms >= ?"
-        val baseArgs = capturedAfterMs?.let { arrayOf(it.toString()) }
-        val total = readableDatabase.rawQuery("SELECT COUNT(*) FROM samples$where", baseArgs).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getInt(0) else 0
-        }
-        val sql: String
-        val args: Array<String>?
-        if (total <= cap) {
-            sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples$where ORDER BY captured_ms ASC,id ASC"
-            args = baseArgs
-        } else {
-            val stride = ((total.toLong() + cap - 1L) / cap.toLong()).toInt().coerceAtLeast(1)
-            val sampleWhere = if (capturedAfterMs == null) {
-                "WHERE (id % ? = 0 OR id = (SELECT id FROM samples ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+        val where = if (capturedAfterMs == null) " WHERE online=1" else " WHERE captured_ms >= ? AND online=1"
+        val args = capturedAfterMs?.let { arrayOf(it.toString()) }
+        return readableDatabase.rawQuery(
+            "SELECT captured_at,soc,odometer,sensors_json FROM samples$where ORDER BY captured_ms ASC,id ASC",
+            args
+        ).use { cursor ->
+            val total = cursor.count
+            val pointCount = minOf(total, cap)
+            val targetIndices = if (pointCount < total && pointCount > 1) {
+                (0 until pointCount).map { point ->
+                    (point.toLong() * (total - 1).toLong() / (pointCount - 1).toLong()).toInt()
+                }.toHashSet()
             } else {
-                "WHERE captured_ms >= ? AND (id % ? = 0 OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+                null
             }
-            sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples $sampleWhere ORDER BY captured_ms ASC,id ASC"
-            args = if (capturedAfterMs == null) arrayOf(stride.toString())
-                else arrayOf(capturedAfterMs.toString(), stride.toString(), capturedAfterMs.toString(), capturedAfterMs.toString())
-        }
-        return readableDatabase.rawQuery(sql, args).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(
-                    BatteryHistorySample(
-                        capturedAt = cursor.getString(0),
-                        soc = cursor.getDouble(1),
-                        odometer = cursor.getDouble(2),
-                        sensorsJson = cursor.getString(3)
-                    )
-                )
+                var index = 0
+                while (cursor.moveToNext()) {
+                    if (targetIndices == null || index in targetIndices) {
+                        add(
+                            BatteryHistorySample(
+                                capturedAt = cursor.getString(0),
+                                soc = cursor.getDouble(1),
+                                odometer = cursor.getDouble(2),
+                                sensorsJson = cursor.getString(3)
+                            )
+                        )
+                    }
+                    index++
+                }
             }
         }
     }
@@ -269,27 +339,44 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging,stock_range,sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
+            "SELECT id,captured_ms,odometer,soc,online,ready,charging,stock_range,sensors_json,api_updated_at FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(
-                    cursor.getString(6).let { rawSensors ->
-                        TripHistorySample(
-                            capturedAtMs = cursor.getLong(0),
-                            odometerKm = cursor.getDouble(1),
-                            socPercent = cursor.getDouble(2),
-                            online = cursor.getInt(3) == 1,
-                            charging = cursor.getInt(4) == 1,
-                            stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5),
-                            speedKmh = findVehicleSpeed(rawSensors),
-                            ignitionOn = findBooleanSensor(rawSensors, "isIgnitionOn"),
-                            parked = findBooleanSensor(rawSensors, "isParkedOn")
-                        )
-                    }
-                )
+                while (cursor.moveToNext()) add(readTripHistorySample(cursor))
             }.asReversed()
         }
+
+    /** Newly inserted trip samples after the last processed SQLite row ID. */
+    fun tripHistorySamplesAfterId(afterId: Long): List<TripHistorySample> =
+        readableDatabase.rawQuery(
+            "SELECT id,captured_ms,odometer,soc,online,ready,charging,stock_range,sensors_json,api_updated_at FROM samples WHERE id > ? ORDER BY captured_ms ASC, id ASC",
+            arrayOf(afterId.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(readTripHistorySample(cursor))
+            }
+        }
+
+    private fun readTripHistorySample(cursor: Cursor): TripHistorySample {
+        val rawSensors = cursor.getString(8)
+        val sensors = runCatching { org.json.JSONObject(rawSensors) }.getOrNull()
+        return TripHistorySample(
+            capturedAtMs = cursor.getLong(1),
+            odometerKm = cursor.getDouble(2),
+            socPercent = cursor.getDouble(3),
+            online = cursor.getInt(4) == 1,
+            charging = cursor.getInt(6) == 1,
+            stockRangeKm = if (cursor.isNull(7)) null else cursor.getDouble(7),
+            speedKmh = sensors?.let(::findVehicleSpeed),
+            ignitionOn = sensors?.let { findBooleanSensor(it, "isIgnitionOn") },
+            parked = sensors?.let { findBooleanSensor(it, "isParkedOn") },
+            sampleId = cursor.getLong(0),
+            apiUpdatedAt = if (cursor.isNull(9)) null else cursor.getString(9),
+            rawSensorsJson = rawSensors,
+            ready = cursor.getInt(5).let { if (it < 0) null else it == 1 }
+        )
+    }
 
     /** Full local snapshots for trip-level battery comparisons; raw sensor JSON is preserved. */
     fun tripBatterySamples(limit: Int = 20_000): List<TripBatterySample> =
@@ -342,6 +429,33 @@ class SnapshotDb private constructor(context: Context) :
             c.getInt(3) == 1, c.getInt(4).let { if (it < 0) null else it == 1 }, if (c.isNull(5)) null else c.getString(5), sensors)
     }
 
+    /** Latest insertion ID; used as a cheap cursor for incremental range-history reads. */
+    fun latestSampleId(): Long? = readableDatabase.rawQuery(
+        "SELECT id FROM samples ORDER BY id DESC LIMIT 1", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getLong(0) else null
+    }
+
+    /** Range samples inserted after the last processed SQLite row ID. */
+    fun recentSamplesAfterId(afterId: Long): List<RangeEstimator.Sample> =
+        readableDatabase.rawQuery(
+            "SELECT odometer,soc,captured_ms,charging,online,api_updated_at FROM samples WHERE id > ? ORDER BY id ASC",
+            arrayOf(afterId.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(
+                    RangeEstimator.Sample(
+                        odometerKm = cursor.getDouble(0),
+                        socPercent = cursor.getDouble(1),
+                        capturedAtMillis = cursor.getLong(2),
+                        charging = cursor.getInt(3) == 1,
+                        online = cursor.getInt(4) == 1,
+                        apiUpdatedAt = if (cursor.isNull(5)) null else cursor.getString(5)
+                    )
+                )
+            }
+        }
+
     /** Full chronological history for range estimation, including offline rows as continuity markers. */
     fun recentSamples(limit: Int = 20_000): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(
@@ -359,6 +473,7 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     companion object {
+        private const val UNCHANGED_HEARTBEAT_INTERVAL_MS = 60_000L
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }

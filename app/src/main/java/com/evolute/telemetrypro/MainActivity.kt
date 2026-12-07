@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import com.evolute.telemetrypro.data.TelemetrySnapshot
-import com.evolute.telemetrypro.data.RangeSocResolver
 import com.evolute.telemetrypro.data.BatteryHistoryAnalyzer
 import com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer
 import com.evolute.telemetrypro.data.ChargingSessionAnalyzer
@@ -79,6 +78,7 @@ import kotlin.math.roundToInt
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
+import com.evolute.telemetrypro.data.TelemetryAnalyticsRepository
 import com.evolute.telemetrypro.data.TripHistoryPeriod
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
@@ -115,6 +115,7 @@ private data class HomeAnalyticsState(
 
 class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
+    private lateinit var analyticsRepository: TelemetryAnalyticsRepository
 
     private fun ensurePython() {
         if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = KeystoreTokenStore(this)
+        analyticsRepository = TelemetryAnalyticsRepository(SnapshotDb.get(this))
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -164,53 +166,46 @@ class MainActivity : ComponentActivity() {
                 onRefresh = {
                     val db = SnapshotDb.get(this)
                     val latest = db.latest()
-                    val estimator = RangeEstimator()
-                    val rangeSamples = db.recentSamples()
-                    rangeSamples.forEach(estimator::add)
-                    val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
-                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, latest?.stockRange) }
+                    val rangeEstimate = analyticsRepository.rangeEstimate(latest)
+                    val sampleCount = db.count()
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
                     val charging = db.isChargingNow(nowMs, ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS)
-                    RefreshState(latest, charging, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, charging, sampleCount, rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
                 },
                 onHomeAnalytics = {
-                    val db = SnapshotDb.get(this)
-                    val tripSamples = db.tripHistorySamples()
-                    val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
-                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples)
-                    val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples)
+                    val metrics = analyticsRepository.homeMetrics()
                     HomeAnalyticsState(
-                        HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState),
-                        homeMileage.dailyMileageKm,
-                        homeMileage.distanceSinceLastChargeKm
+                        metrics.homeConsumption,
+                        metrics.dailyMileageKm,
+                        metrics.distanceSinceLastChargeKm
                     )
                 },
                 onTripHistory = {
-                    TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyticsRepository.tripHistory()
                 },
                 onTripBatteryComparison = {
-                    val db = SnapshotDb.get(this)
-                    val trips = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).trips
-                    TripBatteryComparisonAnalyzer.analyze(trips, db.tripBatterySamples())
+                    analyticsRepository.tripBatteryComparison()
                 },
                 onChargingHistory = {
-                    ChargingSessionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyticsRepository.chargingHistory()
                 },
                 onDrivingEfficiency = {
-                    DrivingEfficiencyAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyticsRepository.drivingEfficiency()
                 },
-                onBatteryHistory = { periodMs ->
-                    val db = SnapshotDb.get(this)
-                    val cutoff = periodMs?.let { System.currentTimeMillis() - it }
-                    BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
+                onBatteryHistory = { sinceMs ->
+                    analyticsRepository.batteryHistory(sinceMs)
                 },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onBatteryConsumption = { BatteryConsumptionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples()) }
+                onSocSamples = { sinceMs ->
+                    analyticsRepository.socSamples(sinceMs)
+                },
+                onBatteryConsumption = { analyticsRepository.batteryConsumption() },
+                onChargingTimeline = { sinceMs -> analyticsRepository.chargingTimeline(sinceMs) },
+                onTripConsumptionReport = { analyticsRepository.tripConsumption() }
             )
         }
     }
@@ -239,9 +234,11 @@ private fun TelemetryProApp(
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
-    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
+    onBatteryHistory: suspend (Long) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
-    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report
+    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report,
+    onChargingTimeline: suspend (Long) -> ChargingTimelineAnalyzer.Timeline,
+    onTripConsumptionReport: suspend () -> TripConsumptionAnalyzer.Report
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -266,6 +263,8 @@ private fun TelemetryProApp(
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
+    var chargingTimeline by remember { mutableStateOf(ChargingTimelineAnalyzer.Timeline.empty()) }
+    var tripConsumptionReport by remember { mutableStateOf<TripConsumptionAnalyzer.Report?>(null) }
     var socLoading by remember { mutableStateOf(false) }
     var batteryConsumptionReport by remember { mutableStateOf<BatteryConsumptionAnalyzer.Report?>(null) }
     var batteryConsumptionLoading by remember { mutableStateOf(false) }
@@ -349,6 +348,7 @@ private fun TelemetryProApp(
                 tripBatteryReport = withContext(Dispatchers.IO) { onTripBatteryComparison() }
                 batteryConsumptionLoading = true
                 batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
+                tripConsumptionReport = withContext(Dispatchers.IO) { onTripConsumptionReport() }
             } catch (e: Exception) {
                 status = e.message ?: "Не удалось прочитать историю поездок"
             } finally {
@@ -391,7 +391,7 @@ private fun TelemetryProApp(
 
                 batteryLoading = true
                 try {
-                    batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(batteryPeriodMs) }
+                    batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(cutoff) }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
@@ -403,6 +403,7 @@ private fun TelemetryProApp(
                 socLoading = true
                 try {
                     socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
+                    chargingTimeline = withContext(Dispatchers.IO) { onChargingTimeline(cutoff) }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
@@ -553,9 +554,8 @@ private fun TelemetryProApp(
                             }
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
-                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Начальная оценка уточняется по телеметрии"
-                            RangeEstimator.Source.DEFAULT_BASELINE -> "Начальный коэффициент • 3,5 км на 1% SOC"
+                            RangeEstimator.Source.MEASURED_1_KM -> "Расчёт по последним 8 достоверным километровым интервалам"
+                            RangeEstimator.Source.OEM_FALLBACK -> "Штатный запас хода автомобиля"
                             null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
@@ -563,9 +563,7 @@ private fun TelemetryProApp(
                             batteryTempC = batteryTempC,
                             consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
                             consumptionLabel = homeConsumption.label,
-                            rangeConsumptionKwhPer100Km = estimate?.let {
-                                BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH * it.socPer100Km / 100.0
-                            },
+                            rangeConsumptionKwhPer100Km = estimate?.consumptionKwhPer100Km,
                             outsideTempC = outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
@@ -593,7 +591,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
-                            chargingTimeline = ChargingTimelineAnalyzer.analyze(socSamples),
+                            chargingTimeline = chargingTimeline,
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
@@ -632,16 +630,7 @@ private fun TelemetryProApp(
                     "Поездки" -> {
                         val zone = remember { java.time.ZoneId.of("Europe/Moscow") }
                         val today = java.time.LocalDate.now(zone)
-                        val report = remember(tripReport, batteryConsumptionReport) {
-                            tripReport?.let {
-                                TripConsumptionAnalyzer.analyze(
-                                    it,
-                                    batteryConsumptionReport?.historyPoints.orEmpty(),
-                                    zone,
-                                    batteryConsumptionReport?.currentTripPoints.orEmpty()
-                                )
-                            }
-                        }
+                        val report = tripConsumptionReport
                         val todayTrips = remember(report, today) {
                             report?.completedTrips.orEmpty().filter {
                                 java.time.Instant.ofEpochMilli(it.trip.startedAtMs).atZone(zone).toLocalDate() == today

@@ -11,6 +11,34 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SnapshotDbPersistenceTest {
     @Test
+    fun repeatedSourceSnapshotIsNotPersistedButChangedTelemetryIs() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val first = TelemetrySnapshot(
+                soc = 82.0,
+                odometer = 120.5,
+                stockRange = 190.0,
+                online = true,
+                ready = true,
+                updatedAt = "2026-12-07T12:00:00Z",
+                sensors = mapOf("batteryTemp" to "24.0")
+            )
+            db.insert(first, charging = false)
+            db.insert(first, charging = false)
+            assertEquals("Repeated polling of one source observation is not new history", 1L, db.count())
+
+            db.insert(first.copy(soc = 81.9), charging = false)
+            assertEquals("A real SOC change is retained even if the source timestamp is unchanged", 2L, db.count())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun offlineSnapshotsRemainInHistoryAsRangeContinuityMarkers() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
@@ -23,7 +51,7 @@ class SnapshotDbPersistenceTest {
             db.insert(TelemetrySnapshot(98.0, 3.0, 170.0, true, true, null, emptyMap()))
 
             assertEquals(3L, db.count())
-            assertEquals(3, db.batteryHistory().size)
+            assertEquals(2, db.batteryHistory().size)
             val rangeSamples = db.recentSamples()
             assertEquals(3, rangeSamples.size)
             assertEquals(1.0, rangeSamples.first().odometerKm, 0.001)
@@ -118,10 +146,105 @@ class SnapshotDbPersistenceTest {
             }
             val estimate = estimator.estimate(92.0, latest.stockRange)
             assertNotNull(estimate)
-            assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, estimate!!.source)
+            assertEquals(RangeEstimator.Source.MEASURED_1_KM, estimate!!.source)
             assertEquals(92.0, estimate.rangeKm, 0.001)
         } finally {
             db.close()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
+    fun batteryHistoryDownsamplingKeepsEvenlySpacedEndpoints() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            (0..4).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 90.0 - index,
+                        odometer = 10.0 + index,
+                        stockRange = null,
+                        online = true,
+                        ready = false,
+                        updatedAt = "2026-12-07T12:0$index:00Z",
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            val sampled = db.batteryHistory(limit = 3)
+            assertEquals(3, sampled.size)
+            assertEquals(10.0, sampled.first().odometer, 0.001)
+            assertEquals(12.0, sampled[1].odometer, 0.001)
+            assertEquals(14.0, sampled.last().odometer, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
+    fun rangeHistoryCanLoadOnlyRowsInsertedAfterTheProcessedId() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            (0..2).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 90.0 - index,
+                        odometer = 10.0 + index,
+                        stockRange = null,
+                        online = true,
+                        ready = false,
+                        updatedAt = "2026-12-07T12:0$index:00Z",
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            assertEquals(3L, db.latestSampleId())
+            val appended = db.recentSamplesAfterId(1L)
+            assertEquals(2, appended.size)
+            assertEquals(11.0, appended.first().odometerKm, 0.001)
+            assertEquals(12.0, appended.last().odometerKm, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
+    fun tripHistoryCanReadOnlyRowsInsertedAfterTheLastProcessedId() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(TelemetrySnapshot(90.0, 10.0, null, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            val first = db.tripHistorySamples()
+            assertEquals(1, first.size)
+            val lastProcessedId = first.last().sampleId
+
+            db.insert(TelemetrySnapshot(89.0, 11.0, null, true, true, null, emptyMap()))
+            Thread.sleep(2)
+            db.insert(TelemetrySnapshot(88.0, 12.0, null, true, true, null, emptyMap()))
+
+            val appended = db.tripHistorySamplesAfterId(lastProcessedId)
+            assertEquals(2, appended.size)
+            assertEquals(11.0, appended.first().odometerKm, 0.001)
+            assertEquals(12.0, appended.last().odometerKm, 0.001)
+            assertTrue(appended.first().sampleId > lastProcessedId)
+            assertTrue(appended.zipWithNext().all { (a, b) -> b.sampleId > a.sampleId })
+        } finally {
+            SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }

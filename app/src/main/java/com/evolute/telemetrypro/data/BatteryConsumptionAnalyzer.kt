@@ -35,7 +35,8 @@ object BatteryConsumptionAnalyzer {
     fun analyze(
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),
-        zoneId: ZoneId = MOSCOW
+        zoneId: ZoneId = MOSCOW,
+        tripReportOverride: TripHistoryAnalyzer.Report? = null
     ): Report {
         val samples = input.asSequence()
             .filter {
@@ -47,7 +48,7 @@ object BatteryConsumptionAnalyzer {
             .toList()
         val dayStart = Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate()
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val tripReport = TripHistoryAnalyzer.analyze(samples, nowMs, zoneId)
+        val tripReport = tripReportOverride ?: TripHistoryAnalyzer.analyze(samples, nowMs, zoneId)
         val canonicalIntervals = tripReport.odometerIntervals
         val history = SocConsumptionEngine.analyze(
             samples.map {
