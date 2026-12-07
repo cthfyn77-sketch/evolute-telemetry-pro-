@@ -117,10 +117,6 @@ class SnapshotDb private constructor(context: Context) :
     internal fun batteryTemperatureFromRawJson(rawJson: String): Double? =
         findBatteryTemperature(rawJson)
 
-    private companion object {
-        const val UNCHANGED_HEARTBEAT_INTERVAL_MS = 60_000L
-    }
-
     private fun latestChargingState(): Boolean? =
         readableDatabase.rawQuery(
             "SELECT charging FROM samples ORDER BY id DESC LIMIT 1", null
@@ -477,6 +473,7 @@ class SnapshotDb private constructor(context: Context) :
         }
 
     companion object {
+        private const val UNCHANGED_HEARTBEAT_INTERVAL_MS = 60_000L
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
