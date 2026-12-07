@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
     private lateinit var analyticsRepository: TelemetryAnalyticsRepository
     private val rangeEstimator = RangeEstimator()
-    private var rangeEstimatorSampleCount = -1L
+    private var rangeSamplesReadThroughId = 0L
     private var latestResolvedRangeSoc: Double? = null
 
     private fun ensurePython() {
@@ -170,18 +170,29 @@ class MainActivity : ComponentActivity() {
                 onRefresh = {
                     val db = SnapshotDb.get(this)
                     val latest = db.latest()
-                    val sampleCount = db.count()
-                    if (sampleCount != rangeEstimatorSampleCount) {
-                        // Hydrate once, then only refresh the estimator when SQLite gains rows.
-                        val rangeSamples = db.recentSamples()
+                    val latestSampleId = db.latestSampleId() ?: 0L
+                    if (latestSampleId != rangeSamplesReadThroughId) {
+                        val rangeSamples = if (rangeSamplesReadThroughId == 0L) {
+                            db.recentSamples()
+                        } else {
+                            db.recentSamplesAfterId(rangeSamplesReadThroughId)
+                        }
                         rangeSamples.forEach(rangeEstimator::add)
-                        latestResolvedRangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
-                        rangeEstimatorSampleCount = sampleCount
-                    } else if (latest?.online == true) {
+                        if (rangeSamplesReadThroughId == 0L) {
+                            latestResolvedRangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
+                        } else {
+                            rangeSamples.asReversed().firstOrNull {
+                                it.online && it.socPercent.isFinite() && it.socPercent in 0.0..100.0
+                            }?.let { latestResolvedRangeSoc = it.socPercent }
+                        }
+                        rangeSamplesReadThroughId = latestSampleId
+                    }
+                    if (latest?.online == true && latest.soc.isFinite() && latest.soc in 0.0..100.0) {
                         latestResolvedRangeSoc = latest.soc
                     }
-                    val rangeSoc = latest?.takeIf { it.online }?.soc ?: latestResolvedRangeSoc ?: latest?.soc
+                    val rangeSoc = latestResolvedRangeSoc ?: latest?.soc
                     val rangeEstimate = rangeSoc?.let { rangeEstimator.estimate(it, latest?.stockRange) }
+                    val sampleCount = db.count()
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),

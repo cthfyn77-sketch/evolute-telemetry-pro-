@@ -342,6 +342,33 @@ class SnapshotDb private constructor(context: Context) :
             c.getInt(3) == 1, c.getInt(4).let { if (it < 0) null else it == 1 }, if (c.isNull(5)) null else c.getString(5), sensors)
     }
 
+    /** Latest insertion ID; used as a cheap cursor for incremental range-history reads. */
+    fun latestSampleId(): Long? = readableDatabase.rawQuery(
+        "SELECT id FROM samples ORDER BY id DESC LIMIT 1", null
+    ).use { cursor ->
+        if (cursor.moveToFirst()) cursor.getLong(0) else null
+    }
+
+    /** Range samples inserted after the last processed SQLite row ID. */
+    fun recentSamplesAfterId(afterId: Long): List<RangeEstimator.Sample> =
+        readableDatabase.rawQuery(
+            "SELECT odometer,soc,captured_ms,charging,online,api_updated_at FROM samples WHERE id > ? ORDER BY id ASC",
+            arrayOf(afterId.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(
+                    RangeEstimator.Sample(
+                        odometerKm = cursor.getDouble(0),
+                        socPercent = cursor.getDouble(1),
+                        capturedAtMillis = cursor.getLong(2),
+                        charging = cursor.getInt(3) == 1,
+                        online = cursor.getInt(4) == 1,
+                        apiUpdatedAt = if (cursor.isNull(5)) null else cursor.getString(5)
+                    )
+                )
+            }
+        }
+
     /** Full chronological history for range estimation, including offline rows as continuity markers. */
     fun recentSamples(limit: Int = 20_000): List<RangeEstimator.Sample> =
         readableDatabase.rawQuery(

@@ -127,6 +127,39 @@ class SnapshotDbPersistenceTest {
     }
 
     @Test
+    fun rangeHistoryCanLoadOnlyRowsInsertedAfterTheProcessedId() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            (0..2).forEach { index ->
+                db.insert(
+                    TelemetrySnapshot(
+                        soc = 90.0 - index,
+                        odometer = 10.0 + index,
+                        stockRange = null,
+                        online = true,
+                        ready = false,
+                        updatedAt = "2026-12-07T12:0$index:00Z",
+                        sensors = emptyMap()
+                    )
+                )
+                Thread.sleep(2)
+            }
+
+            assertEquals(3L, db.latestSampleId())
+            val appended = db.recentSamplesAfterId(1L)
+            assertEquals(2, appended.size)
+            assertEquals(11.0, appended.first().odometerKm, 0.001)
+            assertEquals(12.0, appended.last().odometerKm, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun socHistoryKeepsOnlyOnlineMeasurementsAndParsesBatteryTemperature() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
