@@ -59,12 +59,11 @@ object HomeMileageAnalyzer {
                 dayStartMs - it.capturedAtMs in 0..MAX_ODOMETER_AGE_MS
         }
         val latestOnline = samples.lastOrNull { it.online }
-        val dailyMileage = if (
-            dayBaseline != null &&
-            latestOnline != null &&
-            latestOnline.capturedAtMs >= dayStartMs
-        ) {
-            acceptedDistanceBetween(samples, dayBaseline, latestOnline)
+        val dailyEnd = dayBaseline?.let { baseline ->
+            latestOnline?.takeIf { it.capturedAtMs >= dayStartMs } ?: baseline
+        }
+        val dailyMileage = if (dayBaseline != null && dailyEnd != null) {
+            acceptedDistanceBetween(samples, dayBaseline, dailyEnd)
         } else {
             null
         }
