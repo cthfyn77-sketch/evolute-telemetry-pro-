@@ -188,9 +188,9 @@ class HomeMileageAnalyzerTest {
             listOf(
                 sample(1_000L, 100.0, charging = true),
                 sample(1_000L, 100.0, charging = false),
-                sample(2 * 60_000L, 100.5)
+                sample(10 * 60_000L, 100.5)
             ),
-            nowMs = dayStart + 2 * 60_000L,
+            nowMs = dayStart + 10 * 60_000L,
             zoneId = zone
         )
         assertEquals(0.5, report.distanceSinceLastChargeKm!!, 0.0001)
