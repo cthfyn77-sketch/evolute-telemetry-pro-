@@ -60,8 +60,9 @@ class HomeMileageAnalyzerTest {
                 sample(-5 * 60_000L, 10.0),
                 sample(5 * 60_000L, 10.5),
                 sample(10 * 60_000L, 10.7),
-                sample(20 * 60_000L, 25.0, charging = true),
-                sample(21 * 60_000L, 25.0),
+                sample(20 * 60_000L, 10.7, charging = true),
+                sample(25 * 60_000L, 25.0, charging = true),
+                sample(26 * 60_000L, 25.0),
                 sample(30 * 60_000L, 25.5)
             ),
             nowMs = dayStart + 30 * 60_000L,
