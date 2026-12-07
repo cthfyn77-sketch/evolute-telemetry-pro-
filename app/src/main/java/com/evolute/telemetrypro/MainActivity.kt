@@ -571,9 +571,8 @@ private fun TelemetryProApp(
                             }
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
-                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Начальная оценка уточняется по телеметрии"
-                            RangeEstimator.Source.DEFAULT_BASELINE -> "Начальный коэффициент • 3,5 км на 1% SOC"
+                            RangeEstimator.Source.MEASURED_1_KM -> "Расчёт по последним 8 достоверным километровым интервалам"
+                            RangeEstimator.Source.OEM_FALLBACK -> "Штатный запас хода автомобиля"
                             null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
