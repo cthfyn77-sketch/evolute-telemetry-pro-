@@ -52,6 +52,17 @@ class SnapshotDb private constructor(context: Context) :
             if (cursor.moveToFirst()) cursor.getInt(0) == 1 else null
         }
 
+    fun isChargingNow(nowMs: Long = System.currentTimeMillis(), maxAgeMs: Long = 90_000L): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT charging,online,captured_ms FROM samples ORDER BY captured_ms DESC,id DESC LIMIT 1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return@use false
+            val capturedAt = cursor.getLong(2)
+            cursor.getInt(0) == 1 && cursor.getInt(1) == 1 &&
+                nowMs - capturedAt in 0..maxAgeMs
+        }
+
     /** Chronological SOC samples for the interactive battery graph. Only measured online values are plotted. */
     fun recentSocSamples(sinceMs: Long, limit: Int = 1500): List<SocSample> =
         readableDatabase.rawQuery(
@@ -157,14 +168,33 @@ class SnapshotDb private constructor(context: Context) :
         return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
     }
 
-    /** Chronological battery history for the selected period; raw sensor JSON is read unchanged. */
-    fun batteryHistory(capturedAfterMs: Long? = null): List<BatteryHistorySample> {
-        val sql = if (capturedAfterMs == null) {
-            "SELECT captured_at,soc,odometer,sensors_json FROM samples ORDER BY captured_ms ASC"
-        } else {
-            "SELECT captured_at,soc,odometer,sensors_json FROM samples WHERE captured_ms >= ? ORDER BY captured_ms ASC"
+    /**
+     * Chronological battery history, evenly sampled from the selected period.
+     * Raw sensor JSON is parsed only for a bounded set of representative rows.
+     */
+    fun batteryHistory(capturedAfterMs: Long? = null, limit: Int = 4_000): List<BatteryHistorySample> {
+        val cap = limit.coerceAtLeast(2)
+        val where = if (capturedAfterMs == null) "" else " WHERE captured_ms >= ?"
+        val baseArgs = capturedAfterMs?.let { arrayOf(it.toString()) }
+        val total = readableDatabase.rawQuery("SELECT COUNT(*) FROM samples$where", baseArgs).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
         }
-        val args = capturedAfterMs?.let { arrayOf(it.toString()) }
+        val sql: String
+        val args: Array<String>?
+        if (total <= cap) {
+            sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples$where ORDER BY captured_ms ASC,id ASC"
+            args = baseArgs
+        } else {
+            val stride = ((total.toLong() + cap - 1L) / cap.toLong()).toInt().coerceAtLeast(1)
+            val sampleWhere = if (capturedAfterMs == null) {
+                "WHERE (id % ? = 0 OR id = (SELECT id FROM samples ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+            } else {
+                "WHERE captured_ms >= ? AND (id % ? = 0 OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms ASC,id ASC LIMIT 1) OR id = (SELECT id FROM samples WHERE captured_ms >= ? ORDER BY captured_ms DESC,id DESC LIMIT 1))"
+            }
+            sql = "SELECT captured_at,soc,odometer,sensors_json FROM samples $sampleWhere ORDER BY captured_ms ASC,id ASC"
+            args = if (capturedAfterMs == null) arrayOf(stride.toString())
+                else arrayOf(capturedAfterMs.toString(), stride.toString(), capturedAfterMs.toString(), capturedAfterMs.toString())
+        }
         return readableDatabase.rawQuery(sql, args).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(

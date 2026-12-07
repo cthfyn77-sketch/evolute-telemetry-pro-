@@ -39,13 +39,15 @@ internal object BatteryHistoryAnalyzer {
 
     fun analyze(history: List<BatteryHistorySample>): Report {
         val series = linkedMapOf<String, MutableList<Point>>()
-        val socPath = history.asSequence()
-            .map { extract(it.sensorsJson).keys.firstOrNull(::isSocPath) }
+        // Parse each retained JSON snapshot once; the SOC-path lookup and graph series
+        // share the same extracted sensor map.
+        val extractedHistory = history.map { sample -> sample to extract(sample.sensorsJson) }
+        val socPath = extractedHistory.asSequence()
+            .map { (_, values) -> values.keys.firstOrNull(::isSocPath) }
             .firstOrNull { it != null } ?: "SOC"
 
-        history.forEach { sample ->
+        extractedHistory.forEach { (sample, values) ->
             val at = runCatching { Instant.parse(sample.capturedAt) }.getOrNull() ?: return@forEach
-            val values = extract(sample.sensorsJson)
             values.forEach { (path, value) ->
                 series.getOrPut(path) { mutableListOf() }.add(
                     Point(at, value, sample.odometer.takeIf { it.isFinite() && it >= 0.0 })
