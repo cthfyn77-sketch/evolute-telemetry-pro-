@@ -115,6 +115,9 @@ private data class HomeAnalyticsState(
 
 class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
+    private val rangeEstimator = RangeEstimator()
+    private var rangeEstimatorSampleCount = -1L
+    private var latestResolvedRangeSoc: Double? = null
 
     private fun ensurePython() {
         if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
@@ -164,18 +167,25 @@ class MainActivity : ComponentActivity() {
                 onRefresh = {
                     val db = SnapshotDb.get(this)
                     val latest = db.latest()
-                    val estimator = RangeEstimator()
-                    val rangeSamples = db.recentSamples()
-                    rangeSamples.forEach(estimator::add)
-                    val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
-                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, latest?.stockRange) }
+                    val sampleCount = db.count()
+                    if (sampleCount != rangeEstimatorSampleCount) {
+                        // Hydrate once, then only refresh the estimator when SQLite gains rows.
+                        val rangeSamples = db.recentSamples()
+                        rangeSamples.forEach(rangeEstimator::add)
+                        latestResolvedRangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
+                        rangeEstimatorSampleCount = sampleCount
+                    } else if (latest?.online == true) {
+                        latestResolvedRangeSoc = latest.soc
+                    }
+                    val rangeSoc = latest?.takeIf { it.online }?.soc ?: latestResolvedRangeSoc ?: latest?.soc
+                    val rangeEstimate = rangeSoc?.let { rangeEstimator.estimate(it, latest?.stockRange) }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
                         nowMs
                     )
                     val charging = db.isChargingNow(nowMs, ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS)
-                    RefreshState(latest, charging, db.count(), rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.latestCapturedAtMs(), gapReport,
+                    RefreshState(latest, charging, sampleCount, rangeEstimate, db.latestBatteryTemperature(), db.latestOutsideTemperature(), db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
                 },
                 onHomeAnalytics = {

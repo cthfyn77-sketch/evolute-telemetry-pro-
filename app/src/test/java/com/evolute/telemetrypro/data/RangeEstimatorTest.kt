@@ -8,6 +8,19 @@ class RangeEstimatorTest {
         online: Boolean = true, updatedAt: String? = null) =
         RangeEstimator.Sample(odo, soc, minute * 120_000L + 1L, charging, online, updatedAt)
 
+    @Test fun cachedAnalysisIsInvalidatedWhenANewSampleArrives() {
+        val estimator = RangeEstimator()
+        val initial = estimator.estimate(80.0, null, sessionStartedAtMillis = 0L)!!
+        assertEquals(280.0, initial.rangeKm, 0.0001)
+
+        estimator.add(sample(80.0, 100.0, 0))
+        estimator.add(sample(79.0, 102.0, 1))
+        val updated = estimator.estimate(79.0, null, sessionStartedAtMillis = 0L)!!
+        val blendedKmPerSoc = (3.5 + 3.5 + 2.0) / 3.0
+        assertEquals(79.0 * blendedKmPerSoc, updated.rangeKm, 0.0001)
+        assertEquals(RangeEstimator.Source.BLENDED_SOC_EFFICIENCY, updated.source)
+    }
+
     @Test fun startsWithAgreedDefaultOfThreePointFiveKmPerSocPercent() {
         val result = RangeEstimator().estimate(80.0, 240.0, sessionStartedAtMillis = 0L)!!
         assertEquals(RangeEstimator.Source.DEFAULT_BASELINE, result.source)
