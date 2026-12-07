@@ -11,6 +11,34 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class SnapshotDbPersistenceTest {
     @Test
+    fun repeatedSourceSnapshotIsNotPersistedButChangedTelemetryIs() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val first = TelemetrySnapshot(
+                soc = 82.0,
+                odometer = 120.5,
+                stockRange = 190.0,
+                online = true,
+                ready = true,
+                updatedAt = "2026-12-07T12:00:00Z",
+                sensors = mapOf("batteryTemp" to "24.0")
+            )
+            db.insert(first, charging = false)
+            db.insert(first, charging = false)
+            assertEquals("Repeated polling of one source observation is not new history", 1L, db.count())
+
+            db.insert(first.copy(soc = 81.9), charging = false)
+            assertEquals("A real SOC change is retained even if the source timestamp is unchanged", 2L, db.count())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun offlineSnapshotsRemainInHistoryAsRangeContinuityMarkers() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
@@ -23,7 +51,7 @@ class SnapshotDbPersistenceTest {
             db.insert(TelemetrySnapshot(98.0, 3.0, 170.0, true, true, null, emptyMap()))
 
             assertEquals(3L, db.count())
-            assertEquals(3, db.batteryHistory().size)
+            assertEquals(2, db.batteryHistory().size)
             val rangeSamples = db.recentSamples()
             assertEquals(3, rangeSamples.size)
             assertEquals(1.0, rangeSamples.first().odometerKm, 0.001)
