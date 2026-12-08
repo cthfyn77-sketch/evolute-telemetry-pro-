@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
         if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Ошибка SMS-авторизации"))
         val access = result.optString("access_token")
         val refresh = result.optString("refresh_token")
-        if (access.isBlank() || refresh.isBlank()) throw IOException("EVACONNECT не вернул пару токенов")
+        if (access.isBlank() || refresh.isBlank()) throw IOException("EVA Assist не вернул пару токенов")
         tokenStore.save(ApiClient.Tokens(access, refresh,
             result.optString("user_id").takeIf { it.isNotBlank() },
             result.optString("user_token").takeIf { it.isNotBlank() },
@@ -261,7 +261,7 @@ private fun TelemetryProApp(
     var smsCode by rememberSaveable { mutableStateOf("") }
     var session by remember { mutableStateOf(hasSession) }
     var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(if (hasSession) "Авторизация EVACONNECT сохранена" else "Войдите по SMS для подключения автомобиля") }
+    var status by remember { mutableStateOf(if (hasSession) "Авторизация EVA Assist сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
     var charging by remember { mutableStateOf(false) }
@@ -335,7 +335,7 @@ private fun TelemetryProApp(
                 val available = withContext(Dispatchers.IO) { onSessionAvailable() }
                 if (!available) {
                     session = false
-                    status = "Сессия EVACONNECT недоступна • выполните вход по SMS"
+                    status = "Сессия EVA Assist недоступна • выполните вход по SMS"
                     break
                 }
                 refresh()
@@ -457,7 +457,7 @@ private fun TelemetryProApp(
             if (!session) {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Авторизация EVACONNECT по SMS", color = Cyan, fontSize = 18.sp)
+                        Text("Авторизация EVA Assist по SMS", color = Cyan, fontSize = 18.sp)
                         Text(
                             "Введите номер телефона с кодом страны. Регион авторизации зафиксирован: RU. После входа приложение само подключится к автомобилю и начнёт обновлять телеметрию.",
                             color = Muted, fontSize = 12.sp
@@ -470,7 +470,7 @@ private fun TelemetryProApp(
                         )
                         Button(enabled = !busy && phone.filter(Char::isDigit).length in 8..15, onClick = {
                             busy = true
-                            status = "Запрашиваем SMS-код EVACONNECT…"
+                            status = "Запрашиваем SMS-код EVA Assist…"
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) { onRequestOtp(phone) }
@@ -497,7 +497,7 @@ private fun TelemetryProApp(
                                     session = true
                                     smsCode = ""
                                     status = "Вход выполнен • подключение к автомобилю запущено"
-                                } catch (e: Exception) { status = e.message ?: "Не удалось войти в EVACONNECT" }
+                                } catch (e: Exception) { status = e.message ?: "Не удалось войти в EVA Assist" }
                                 finally { busy = false }
                             }
                         }, modifier = Modifier.fillMaxWidth()) {
