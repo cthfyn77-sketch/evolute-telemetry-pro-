@@ -79,6 +79,7 @@ import kotlin.math.roundToInt
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
+import com.evolute.telemetrypro.data.ServerTripsPage
 import com.evolute.telemetrypro.data.TripHistoryPeriod
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
@@ -144,6 +145,24 @@ class MainActivity : ComponentActivity() {
             result.optString("widget_id").takeIf { it.isNotBlank() }))
         ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
     }
+
+    private fun fetchServerTrips(): ServerTripsPage {
+        val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
+        ensurePython()
+        val raw = Python.getInstance().getModule("evaconnect_android")
+            .callAttr("fetch_server_trips", saved.access, saved.refresh, 20, 0).toString()
+        val result = JSONObject(raw)
+        val access = result.optString("access_token", saved.access).ifBlank { saved.access }
+        val refresh = result.optString("refresh_token", saved.refresh).ifBlank { saved.refresh }
+        if (access != saved.access || refresh != saved.refresh) {
+            tokenStore.save(saved.copy(access = access, refresh = refresh))
+        }
+        if (!result.optBoolean("ok", false)) {
+            throw IOException(result.optString("error", "Не удалось получить поездки EVA Assist"))
+        }
+        return ServerTripsPage.fromJson(result)
+    }
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -186,6 +205,7 @@ class MainActivity : ComponentActivity() {
                 onTripHistory = {
                     TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
                 },
+                onServerTrips = { withContext(Dispatchers.IO) { fetchServerTrips() } },
                 onTripBatteryComparison = {
                     val db = SnapshotDb.get(this)
                     val trips = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).trips
@@ -228,6 +248,7 @@ private fun TelemetryProApp(
     onLogin: suspend (String, String) -> Unit,
     onRefresh: suspend () -> RefreshState,
     onTripHistory: suspend () -> TripHistoryAnalyzer.Report,
+    onServerTrips: suspend () -> ServerTripsPage,
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
@@ -269,6 +290,10 @@ private fun TelemetryProApp(
     var efficiencyReport by remember { mutableStateOf<DrivingEfficiencyAnalyzer.Report?>(null) }
     var efficiencyLoading by remember { mutableStateOf(false) }
     var tripLoading by remember { mutableStateOf(false) }
+    var serverTripsPage by remember { mutableStateOf<ServerTripsPage?>(null) }
+    var serverTripsLoading by remember { mutableStateOf(false) }
+    var serverTripsError by remember { mutableStateOf<String?>(null) }
+    var serverTripsFetchedAtMs by remember { mutableLongStateOf(0L) }
     var completedTripsPeriod by rememberSaveable { mutableStateOf(TripHistoryPeriod.Filter.TODAY) }
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
@@ -314,6 +339,23 @@ private fun TelemetryProApp(
                     break
                 }
                 refresh()
+            }
+        }
+    }
+
+    LaunchedEffect(session, tab) {
+        if (session && tab == "Поездки" &&
+            (serverTripsFetchedAtMs == 0L || System.currentTimeMillis() - serverTripsFetchedAtMs >= 15 * 60_000L)
+        ) {
+            serverTripsLoading = true
+            serverTripsError = null
+            try {
+                serverTripsPage = onServerTrips()
+                serverTripsFetchedAtMs = System.currentTimeMillis()
+            } catch (e: Exception) {
+                serverTripsError = e.message ?: "Не удалось получить историю с EVA Assist"
+            } finally {
+                serverTripsLoading = false
             }
         }
     }
@@ -643,6 +685,60 @@ private fun TelemetryProApp(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            item(key = "server-trips") {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Panel)
+                                ) {
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("История поездок EVA Assist", color = Cyan, fontSize = 14.sp)
+                                        when {
+                                            serverTripsLoading -> Text("Загружаем данные сервера…", color = Muted, fontSize = 11.sp)
+                                            serverTripsError != null -> Text(serverTripsError ?: "", color = Muted, fontSize = 11.sp)
+                                            serverTripsPage == null -> Text("Данные сервера ещё не загружены", color = Muted, fontSize = 11.sp)
+                                            serverTripsPage?.rows.isNullOrEmpty() -> Text("Сервер не вернул поездки", color = Muted, fontSize = 11.sp)
+                                            else -> {
+                                                val page = serverTripsPage!!
+                                                Text("Всего записей: ${page.total ?: page.rows.size}", color = Color.White, fontSize = 12.sp)
+                                                page.rows.take(5).forEach { trip ->
+                                                    val start = trip.startedAtMs?.let {
+                                                        java.time.Instant.ofEpochMilli(it).atZone(zone)
+                                                            .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
+                                                    } ?: "Время неизвестно"
+                                                    val end = trip.endedAtMs?.let {
+                                                        java.time.Instant.ofEpochMilli(it).atZone(zone)
+                                                            .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                                                    }
+                                                    val socStart = trip.startSocPercent?.let { "${"%.0f".format(it)}%" } ?: "—"
+                                                    val socEnd = trip.endSocPercent?.let { "${"%.0f".format(it)}%" } ?: "—"
+                                                    val odoStart = trip.odometerFirstKm?.let { "${"%.1f".format(it)}" } ?: "—"
+                                                    val odoEnd = trip.odometerLastKm?.let { "${"%.1f".format(it)}" } ?: "—"
+                                                    Text(
+                                                        if (end != null) "$start — $end" else start,
+                                                        color = Color.White,
+                                                        fontSize = 11.sp
+                                                    )
+                                                    Text(
+                                                        "SOC $socStart → $socEnd • Одометр $odoStart → $odoEnd км",
+                                                        color = Muted,
+                                                        fontSize = 10.sp
+                                                    )
+                                                }
+                                                Text(
+                                                    "Дистанция и расход сервера пока не используются в расчётах: единицы полей ещё не подтверждены.",
+                                                    color = Muted,
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 13.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             item(key = "trip-summary") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Поездки за день", color = Cyan, fontSize = 16.sp)
