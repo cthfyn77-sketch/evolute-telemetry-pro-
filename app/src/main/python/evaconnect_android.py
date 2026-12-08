@@ -45,7 +45,11 @@ def _is_sensitive_api_key(key):
     return bool(
         normalized in {"lat", "lon", "lng"}
         or re.search(r"(?:^|[_-])(lat|lon|lng)$", original, re.IGNORECASE)
-        or re.search(r"[A-Z](lat|lon|lng)$", original)
+        or (
+            len(original) > 3
+            and original[-3].isupper()
+            and normalized.endswith(("lat", "lon", "lng"))
+        )
     )
 
 
