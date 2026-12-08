@@ -70,6 +70,7 @@ import com.evolute.telemetrypro.data.ChargingSessionAnalyzer
 import com.evolute.telemetrypro.data.ChargingTimelineAnalyzer
 import com.evolute.telemetrypro.data.DrivingEfficiencyAnalyzer
 import com.evolute.telemetrypro.data.KeystoreTokenStore
+import com.evolute.telemetrypro.data.EvaAssistApiMutex
 import com.evolute.telemetrypro.data.ApiClient
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -91,6 +92,7 @@ import com.evolute.telemetrypro.data.HomeMileageAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 private val Graphite = Color(0xFF101820)
 private val Panel = Color(0xFF1B2933)
@@ -119,7 +121,7 @@ class MainActivity : ComponentActivity() {
         if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
     }
 
-    private fun requestSms(phone: String) {
+    private suspend fun requestSms(phone: String) = EvaAssistApiMutex.mutex.withLock {
         val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
         require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
         ensurePython()
@@ -129,7 +131,7 @@ class MainActivity : ComponentActivity() {
         if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Не удалось отправить SMS"))
     }
 
-    private fun signIn(phone: String, code: String) {
+    private suspend fun signIn(phone: String, code: String) = EvaAssistApiMutex.mutex.withLock {
         val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
         require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
         ensurePython()
@@ -147,7 +149,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
     }
 
-    private fun fetchServerTrips(): ServerTripsPage {
+    private suspend fun fetchServerTrips(): ServerTripsPage = EvaAssistApiMutex.mutex.withLock {
         val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
         ensurePython()
         val raw = Python.getInstance().getModule("evaconnect_android")
@@ -161,10 +163,10 @@ class MainActivity : ComponentActivity() {
         if (!result.optBoolean("ok", false)) {
             throw IOException(result.optString("error", "Не удалось получить поездки EVA Assist"))
         }
-        return ServerTripsPage.fromJson(result)
+        ServerTripsPage.fromJson(result)
     }
 
-    private fun fetchServerTripDetails(travelId: Long, startTimeSeconds: Long): ServerTripDetails {
+    private suspend fun fetchServerTripDetails(travelId: Long, startTimeSeconds: Long): ServerTripDetails = EvaAssistApiMutex.mutex.withLock {
         val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
         ensurePython()
         val raw = Python.getInstance().getModule("evaconnect_android")
@@ -178,7 +180,7 @@ class MainActivity : ComponentActivity() {
         if (!result.optBoolean("ok", false)) {
             throw IOException(result.optString("error", "Не удалось получить подробности поездки EVA Assist"))
         }
-        return ServerTripDetails.fromJson(result.optJSONObject("trip") ?: JSONObject())
+        ServerTripDetails.fromJson(result.optJSONObject("trip") ?: JSONObject())
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
