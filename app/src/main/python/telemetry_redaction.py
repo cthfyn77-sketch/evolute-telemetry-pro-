@@ -16,9 +16,9 @@ def _is_sensitive_api_key(key: Any) -> bool:
     if normalized == "id" or any(
         marker in normalized
         for marker in (
-            "accesstoken", "refreshtoken", "authorization", "password",
-            "secret", "imei", "vin", "phone", "userid", "carid",
-            "vehicleid", "accountid", "tripid", "travelid",
+            "accesstoken", "refreshtoken", "usertoken", "authorization",
+            "password", "secret", "apikey", "imei", "vin", "phone",
+            "userid", "carid", "vehicleid", "accountid", "tripid", "travelid",
         )
     ):
         return True
@@ -27,6 +27,8 @@ def _is_sensitive_api_key(key: Any) -> bool:
         for marker in (
             "address", "addr", "location", "latitude", "longitude",
             "gps", "coordinate", "destination", "origin", "place",
+            "route", "polyline", "waypoint", "geohash", "geofence",
+            "street", "postalcode", "postcode",
         )
     ):
         return True
@@ -58,3 +60,29 @@ def redact_api_value(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
+
+
+def redact_error_message(message: Any) -> str:
+    """Remove credentials and account, vehicle and route identifiers from errors."""
+    safe = str(message) or "Unknown error"
+    safe = re.sub(
+        r"/client-bff-service/telemetry/[^\\s?]+",
+        "/client-bff-service/telemetry/{vehicle}",
+        safe,
+        flags=re.IGNORECASE,
+    )
+    safe = re.sub(
+        r"/car-service/travels/(?:search|details)/[^\\s?]+",
+        "/car-service/travels/{redacted}",
+        safe,
+        flags=re.IGNORECASE,
+    )
+    safe = re.sub(r"(?<=/)[0-9a-fA-F]{24}(?=/|[?&#\\s]|$)", "{id}", safe)
+    credential = (
+        r"(?i)([\"']?(?:access[-_]?token|refresh[-_]?token|user[-_]?token|"
+        r"authorization|api[-_]?key|password|secret|imei|vin|phone)[\"']?"
+        r"\\s*[:=]\\s*)(?:(?:Bearer)\\s+)?"
+        r"(\"[^\"]*\"|'[^']*'|[^,;\\s&}]+)"
+    )
+    safe = re.sub(credential, r"\\1[REDACTED]", safe)
+    return re.sub(r"[\\r\\n\\t]+", " ", safe).strip()
