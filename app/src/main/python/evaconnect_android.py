@@ -130,3 +130,56 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
     payload["access_token"] = store.access_token or ""
     payload["refresh_token"] = store.refresh_token or ""
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+def _first_last_pair(value):
+    """Return only the confirmed first/last values from a server trip summary."""
+    if isinstance(value, dict):
+        return {"first": value.get("first"), "last": value.get("last")}
+    if value is None:
+        return {"first": None, "last": None}
+    return {
+        "first": getattr(value, "first", None),
+        "last": getattr(value, "last", None),
+    }
+
+
+def _safe_server_trip(trip):
+    """Allowlist trip summary fields; never return description, addresses or GPS points."""
+    return {
+        "travel_id": getattr(trip, "id", None),
+        "segment_start_time": getattr(trip, "segment_start_time", None),
+        "segment_end_time": getattr(trip, "segment_end_time", None),
+        "start_date": getattr(trip, "start_date", None),
+        "end_date": getattr(trip, "end_date", None),
+        "title": getattr(trip, "title", None),
+        "server_distance_raw": getattr(trip, "distance", None),
+        "server_battery_consumption_raw": getattr(trip, "battery_consumption", None),
+        "odometer": _first_last_pair(getattr(trip, "odometer", None)),
+        "battery": _first_last_pair(getattr(trip, "battery", None)),
+    }
+
+
+def fetch_server_trips(access_token: str, refresh_token: str, limit: int = 20, offset: int = 0) -> str:
+    """Fetch read-only trip summaries from EVA Assist; omit addresses and route coordinates."""
+    store = TokenStore(path=None)
+    store.access_token = access_token or None
+    store.refresh_token = refresh_token or None
+    try:
+        safe_limit = max(1, min(int(limit), 20))
+        safe_offset = max(0, min(int(offset), 10000))
+        with EvoluteClient(token_store=store) as client:
+            car_id = client.default_car_id()
+            page = client.list_trips(car_id, limit=safe_limit, offset=safe_offset)
+            payload = {
+                "ok": True,
+                "rows": [_safe_server_trip(trip) for trip in (page.rows or [])],
+                "total": getattr(page, "total", None),
+                "offset": getattr(page, "offset", safe_offset),
+                "limit": getattr(page, "limit", safe_limit),
+            }
+    except Exception as exc:
+        payload = _error_payload(exc)
+    payload["access_token"] = store.access_token or ""
+    payload["refresh_token"] = store.refresh_token or ""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+
