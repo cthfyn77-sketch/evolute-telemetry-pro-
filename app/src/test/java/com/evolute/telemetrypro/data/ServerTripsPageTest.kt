@@ -59,6 +59,31 @@ class ServerTripsPageTest {
     }
 
     @Test
+    fun parsesSafeTripDetailsWithoutAnyLocationFields() {
+        val json = JSONObject(
+            """
+            {
+              "server_distance_raw": 3,
+              "server_battery_consumption_raw": -3,
+              "points_total": 18,
+              "battery": {"first": 56, "last": 53},
+              "odometer": {"first": 1488, "last": 1491}
+            }
+            """.trimIndent()
+        )
+
+        val details = ServerTripDetails.fromJson(json)
+
+        assertEquals(3.0, details.serverDistanceRaw!!, 0.001)
+        assertEquals(-3.0, details.serverBatteryConsumptionRaw!!, 0.001)
+        assertEquals(18, details.pointsTotal)
+        assertEquals(56.0, details.startSocPercent!!, 0.001)
+        assertEquals(53.0, details.endSocPercent!!, 0.001)
+        assertEquals(1488.0, details.odometerFirstKm!!, 0.001)
+        assertEquals(1491.0, details.odometerLastKm!!, 0.001)
+    }
+
+    @Test
     fun missingOptionalServerFieldsRemainUnknown() {
         val page = ServerTripsPage.fromJson(JSONObject("""{"rows":[{"travel_id":7}]}"""))
 
