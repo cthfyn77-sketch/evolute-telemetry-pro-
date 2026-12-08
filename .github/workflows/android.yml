@@ -54,6 +54,10 @@ jobs:
           python-version: '3.12'
       - name: Check Python source syntax
         run: python -m compileall -q app/src/main/python
+      - name: Run Python telemetry redaction tests
+        env:
+          PYTHONPATH: app/src/main/python
+        run: python -m unittest discover -s app/src/test/python -p 'test_*.py'
       - uses: android-actions/setup-android@v4
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
