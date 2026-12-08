@@ -31,12 +31,18 @@ def _redact_api_value(value):
 
 
 
-def _error_payload(exc):
+def _redact_error_message(exc):
+    """Remove credentials and account/vehicle identifiers from API error text."""
     message = str(exc) or type(exc).__name__
-    message = re.sub(r"/car-service/car/v2/[0-9a-fA-F]{24}", "/car-service/car/v2/{carId}", message)
-    message = re.sub(r"/client-bff-service/telemetry/[^\s]+", "/client-bff-service/telemetry/{vehicle}", message)
+    message = re.sub(r"/client-bff-service/telemetry/[^\s?]+", "/client-bff-service/telemetry/{vehicle}", message)
+    message = re.sub(r"/car-service/travels/(?:search|details)/[^\s?]+", "/car-service/travels/{redacted}", message)
+    message = re.sub(r"(?<=/)[0-9a-fA-F]{24}(?=/|[?&#\s]|$)", "{id}", message)
     message = re.sub(r"(access-token|refresh-token|authorization)\s*[:=]\s*[^,;\s]+", r"\1=[REDACTED]", message, flags=re.IGNORECASE)
-    message = re.sub(r"[\r\n\t]+", " ", message).strip()
+    return re.sub(r"[\r\n\t]+", " ", message).strip()
+
+
+def _error_payload(exc):
+    message = _redact_error_message(exc)
     return {"ok": False, "error": (message or type(exc).__name__)[:180]}
 
 
@@ -116,11 +122,7 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
         if status is None and cause is not None:
             status = getattr(cause, "status_code", None)
 
-        message = str(exc) if not isinstance(exc, ValueError) else str(exc)
-        message = re.sub(r"/car-service/car/v2/[0-9a-fA-F]{24}", "/car-service/car/v2/{carId}", message)
-        message = re.sub(r"/client-bff-service/telemetry/[^\s]+", "/client-bff-service/telemetry/{vehicle}", message)
-        message = re.sub(r"(access-token|refresh-token|authorization)\s*[:=]\s*[^,;\s]+", r"\1=[REDACTED]", message, flags=re.IGNORECASE)
-        message = re.sub(r"[\r\n\t]+", " ", message).strip()
+        message = _redact_error_message(exc)
         if not message:
             message = type(exc).__name__
         if status is not None and f"HTTP {status}" not in message:
