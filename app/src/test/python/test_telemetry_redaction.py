@@ -1,6 +1,6 @@
 import unittest
 
-from evaconnect_android import _redact_api_value
+from telemetry_redaction import redact_api_value as _redact_api_value
 
 
 class TelemetryRedactionTest(unittest.TestCase):
