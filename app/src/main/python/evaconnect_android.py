@@ -12,7 +12,8 @@ _SENSITIVE_KEY = re.compile(
     re.IGNORECASE,
 )
 _GEO_KEY = re.compile(
-    r"(address|location|latitude|longitude|gps|coordinates?|"
+    r"(address|addr|location|latitude|longitude|gps|coordinates?|"
+    r"destination|origin|place|"
     r"(^|[_-])(lat|lon|lng|course|points|track|position)([_-]|$))",
     re.IGNORECASE,
 )
