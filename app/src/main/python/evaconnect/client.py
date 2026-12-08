@@ -118,7 +118,7 @@ class EvoluteClient:
         response = self._http.request(method, path, json=json, params=params)
 
         if response.status_code == 401 and auth and not self._refreshing:
-            log.debug("401 on %s %s; refreshing once", method, path)
+            log.debug("401 on %s %s; refreshing once", method, _safe_log_path(path))
             self.refresh()
             self._apply_access_token()
             response = self._http.request(method, path, json=json, params=params)
