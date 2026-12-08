@@ -704,7 +704,7 @@ private fun TelemetryProApp(
                                             else -> {
                                                 val page = serverTripsPage!!
                                                 Text("Всего записей: ${page.total ?: page.rows.size}", color = Color.White, fontSize = 12.sp)
-                                                page.rows.take(5).forEach { trip ->
+                                                page.rows.forEach { trip ->
                                                     val start = trip.startedAtMs?.let {
                                                         java.time.Instant.ofEpochMilli(it).atZone(zone)
                                                             .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
