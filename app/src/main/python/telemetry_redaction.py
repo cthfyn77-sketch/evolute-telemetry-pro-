@@ -66,23 +66,23 @@ def redact_error_message(message: Any) -> str:
     """Remove credentials and account, vehicle and route identifiers from errors."""
     safe = str(message) or "Unknown error"
     safe = re.sub(
-        r"/client-bff-service/telemetry/[^\\s?]+",
+        r"/client-bff-service/telemetry/[^\s?]+",
         "/client-bff-service/telemetry/{vehicle}",
         safe,
         flags=re.IGNORECASE,
     )
     safe = re.sub(
-        r"/car-service/travels/(?:search|details)/[^\\s?]+",
+        r"/car-service/travels/(?:search|details)/[^\s?]+",
         "/car-service/travels/{redacted}",
         safe,
         flags=re.IGNORECASE,
     )
-    safe = re.sub(r"(?<=/)[0-9a-fA-F]{24}(?=/|[?&#\\s]|$)", "{id}", safe)
+    safe = re.sub(r"(?<=/)[0-9a-fA-F]{24}(?=/|[?&#\s]|$)", "{id}", safe)
     credential = (
         r"(?i)([\"']?(?:access[-_]?token|refresh[-_]?token|user[-_]?token|"
         r"authorization|api[-_]?key|password|secret|imei|vin|phone)[\"']?"
-        r"\\s*[:=]\\s*)(?:(?:Bearer)\\s+)?"
-        r"(\"[^\"]*\"|'[^']*'|[^,;\\s&}]+)"
+        r"\s*[:=]\s*)(?:(?:Bearer)\s+)?"
+        r"(\"[^\"]*\"|'[^']*'|[^,;\s&}]+)"
     )
-    safe = re.sub(credential, r"\\1[REDACTED]", safe)
-    return re.sub(r"[\\r\\n\\t]+", " ", safe).strip()
+    safe = re.sub(credential, r"\1[REDACTED]", safe)
+    return re.sub(r"[\r\n\t]+", " ", safe).strip()
