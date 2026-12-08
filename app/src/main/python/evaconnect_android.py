@@ -6,69 +6,7 @@ from evaconnect.client import EvoluteClient
 import re
 
 
-_SENSITIVE_KEY = re.compile(
-    r"(access.?token|refresh.?token|authorization|password|secret|imei|vin|phone|"
-    r"user.?id|car.?id|vehicle.?id|(^|_)id$)",
-    re.IGNORECASE,
-)
-_GEO_KEY = re.compile(
-    r"(address|addr|location|latitude|longitude|gps|coordinates?|"
-    r"destination|origin|place|"
-    r"(^|[_-])(lat|lon|lng|course|points|track|position)([_-]|$))",
-    re.IGNORECASE,
-)
-
-
-def _is_sensitive_api_key(key):
-    """Recognize sensitive names in snake_case, kebab-case and camelCase payloads."""
-    original = str(key)
-    normalized = re.sub(r"[^a-z0-9]", "", original.lower())
-    if normalized == "id" or any(
-        marker in normalized
-        for marker in (
-            "accesstoken", "refreshtoken", "authorization", "password",
-            "secret", "imei", "vin", "phone", "userid", "carid",
-            "vehicleid", "accountid", "tripid", "travelid",
-        )
-    ):
-        return True
-    if any(
-        marker in normalized
-        for marker in (
-            "address", "addr", "location", "latitude", "longitude",
-            "gps", "coordinate", "destination", "origin", "place",
-        )
-    ):
-        return True
-    if normalized.endswith(("position", "points", "track", "course")):
-        return True
-    return bool(
-        normalized in {"lat", "lon", "lng"}
-        or re.search(r"(?:^|[_-])(lat|lon|lng)$", original, re.IGNORECASE)
-        or (
-            len(original) > 3
-            and original[-3].isupper()
-            and normalized.endswith(("lat", "lon", "lng"))
-        )
-    )
-
-
-def _redact_api_value(value):
-    """Keep telemetry fields, but never persist account/vehicle credentials or IDs."""
-    if isinstance(value, dict):
-        result = {}
-        for key, item in value.items():
-            if _is_sensitive_api_key(key):
-                result[str(key)] = "[REDACTED]"
-            else:
-                result[str(key)] = _redact_api_value(item)
-        return result
-    if isinstance(value, (list, tuple)):
-        return [_redact_api_value(item) for item in value]
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    return str(value)
-
+from telemetry_redaction import redact_api_value as _redact_api_value
 
 
 def _redact_error_message(exc):
