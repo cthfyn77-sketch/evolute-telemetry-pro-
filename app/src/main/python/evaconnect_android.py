@@ -11,6 +11,11 @@ _SENSITIVE_KEY = re.compile(
     r"user.?id|car.?id|vehicle.?id|(^|_)id$)",
     re.IGNORECASE,
 )
+_GEO_KEY = re.compile(
+    r"(address|location|latitude|longitude|gps|coordinates?|"
+    r"(^|[_-])(lat|lon|lng|course|points|track|position)([_-]|$))",
+    re.IGNORECASE,
+)
 
 
 def _redact_api_value(value):
@@ -18,7 +23,7 @@ def _redact_api_value(value):
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():
-            if _SENSITIVE_KEY.search(str(key)):
+            if _SENSITIVE_KEY.search(str(key)) or _GEO_KEY.search(str(key)):
                 result[str(key)] = "[REDACTED]"
             else:
                 result[str(key)] = _redact_api_value(item)
