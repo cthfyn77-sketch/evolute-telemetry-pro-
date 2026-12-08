@@ -162,6 +162,9 @@ def _safe_server_trip(trip):
 def _safe_server_trip_details(trip):
     """Allowlist detail fields. Route coordinates and start/end addresses are never returned."""
     points = getattr(trip, "points", None) or []
+    points_total = getattr(trip, "points_total", None)
+    if points_total is None and points:
+        points_total = len(points)
     return {
         "travel_id": getattr(trip, "id", None),
         "segment_start_time": getattr(trip, "segment_start_time", None),
@@ -170,7 +173,7 @@ def _safe_server_trip_details(trip):
         "server_battery_consumption_raw": getattr(trip, "battery_consumption", None),
         "odometer": _first_last_pair(getattr(trip, "odometer", None)),
         "battery": _first_last_pair(getattr(trip, "battery", None)),
-        "points_total": getattr(trip, "points_total", None) or len(points),
+        "points_total": points_total,
     }
 
 
