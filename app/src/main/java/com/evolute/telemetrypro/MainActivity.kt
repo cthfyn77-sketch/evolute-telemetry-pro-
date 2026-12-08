@@ -732,6 +732,7 @@ private fun TelemetryProApp(
                                                 Text("Всего записей: ${page.total ?: page.rows.size}", color = Color.White, fontSize = 12.sp)
                                                 page.rows.forEach { trip ->
                                                     val tripId = trip.travelId
+                                                    val tripStartSeconds = trip.segmentStartTimeSeconds
                                                     val details = tripId?.let { serverTripDetails[it] }
                                                     Column(
                                                         modifier = Modifier.fillMaxWidth(),
@@ -759,7 +760,7 @@ private fun TelemetryProApp(
                                                         color = Muted,
                                                         fontSize = 10.sp
                                                     )
-                                                    if (tripId != null && trip.segmentStartTimeSeconds != null) {
+                                                    if (tripId != null && tripStartSeconds != null) {
                                                         TextButton(
                                                             onClick = {
                                                                 if (expandedServerTripId == tripId) {
@@ -771,7 +772,7 @@ private fun TelemetryProApp(
                                                                         scope.launch {
                                                                             serverTripDetailsLoadingId = tripId
                                                                             try {
-                                                                                val loaded = onServerTripDetails(tripId, trip.segmentStartTimeSeconds)
+                                                                                val loaded = onServerTripDetails(tripId, tripStartSeconds)
                                                                                 serverTripDetails = serverTripDetails + (tripId to loaded)
                                                                             } catch (e: Exception) {
                                                                                 serverTripDetailsError = e.message ?: "Не удалось загрузить подробности"
