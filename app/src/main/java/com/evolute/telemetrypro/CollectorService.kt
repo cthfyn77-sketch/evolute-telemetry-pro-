@@ -19,7 +19,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.IOException
 
-/** Vehicle connection and polling follow the verified build-152 EVACONNECT flow. */
+/** Vehicle connection and polling follow the verified build-152 EVA Assist flow. */
 class CollectorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
@@ -29,7 +29,7 @@ class CollectorService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        startForeground(NOTIFICATION_ID, notification("Ожидание подключения EVACONNECT"))
+        startForeground(NOTIFICATION_ID, notification("Ожидание подключения EVA Assist"))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -57,7 +57,7 @@ class CollectorService : Service() {
                             tokenStore.save(saved.copy(access = access, refresh = refresh))
                         }
                         if (!result.optBoolean("ok", false)) {
-                            throw IOException(result.optString("error", "EVACONNECT не вернул телеметрию"))
+                            throw IOException(result.optString("error", "EVA Assist не вернул телеметрию"))
                         }
 
                         val rawSensors = result.optString("sensors_json", "{}")
@@ -83,7 +83,7 @@ class CollectorService : Service() {
                         )
                         val charging = ChargingCableStateParser.parse(snapshot.sensors)
                         SnapshotDb.get(this@CollectorService).insert(snapshot, charging)
-                        val successMessage = "Снимок EVACONNECT записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
+                        val successMessage = "Снимок EVA Assist записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
                         CollectionDiagnostics.record(this@CollectorService, successMessage, true)
                         updateNotification(successMessage)
                     } catch (e: CancellationException) {
@@ -91,14 +91,14 @@ class CollectorService : Service() {
                     } catch (e: Exception) {
                         val reason = e.message?.replace(Regex("[\\r\\n\\t]+"), " ")?.take(160) ?: e.javaClass.simpleName
                         CollectionDiagnostics.record(this@CollectorService, reason, false)
-                        updateNotification("EVACONNECT: $reason")
+                        updateNotification("EVA Assist: $reason")
                     }
                     delay(15_000)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                updateNotification("Не удалось запустить EVACONNECT: ${e.message?.take(110) ?: e.javaClass.simpleName}")
+                updateNotification("Не удалось запустить EVA Assist: ${e.message?.take(110) ?: e.javaClass.simpleName}")
             }
         }
         return START_STICKY
