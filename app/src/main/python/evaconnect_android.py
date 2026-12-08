@@ -151,7 +151,6 @@ def _safe_server_trip(trip):
         "segment_end_time": getattr(trip, "segment_end_time", None),
         "start_date": getattr(trip, "start_date", None),
         "end_date": getattr(trip, "end_date", None),
-        "title": getattr(trip, "title", None),
         "server_distance_raw": getattr(trip, "distance", None),
         "server_battery_consumption_raw": getattr(trip, "battery_consumption", None),
         "odometer": _first_last_pair(getattr(trip, "odometer", None)),
