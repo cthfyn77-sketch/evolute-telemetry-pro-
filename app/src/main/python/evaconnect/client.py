@@ -62,7 +62,7 @@ class EvoluteClient:
             base_url=self.base_url,
             headers=default_headers(),
             timeout=timeout,
-            follow_redirects=True,
+            follow_redirects=False,
             transport=transport,
         )
         self._refreshing = False
@@ -111,6 +111,12 @@ class EvoluteClient:
             self._apply_access_token()
             response = self._http.request(method, path, json=json, params=params)
 
+        if 300 <= response.status_code < 400:
+            # Never follow a server redirect while an account token may be attached.
+            raise EvoluteAPIError(
+                f"{method} {path} redirect refused ({response.status_code})",
+                status_code=response.status_code,
+            )
         if response.status_code >= 400:
             raise EvoluteAPIError(
                 f"{method} {path} failed ({response.status_code})",
