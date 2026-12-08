@@ -1,8 +1,16 @@
 import json
 import os
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
+
+# Load the stdlib-only auth module without importing evaconnect.__init__,
+# which eagerly imports the HTTP client and its optional httpx dependency.
+package = types.ModuleType("evaconnect")
+package.__path__ = [str(Path(__file__).resolve().parents[2] / "main" / "python" / "evaconnect")]
+sys.modules["evaconnect"] = package
 
 from evaconnect.auth import ENV_ACCESS, ENV_REFRESH, TokenStore
 from evaconnect.models import AuthTokens
