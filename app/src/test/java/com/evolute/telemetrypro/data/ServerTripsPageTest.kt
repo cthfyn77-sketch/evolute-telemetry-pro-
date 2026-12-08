@@ -48,6 +48,7 @@ class ServerTripsPageTest {
         assertEquals(20, page.limit)
         assertEquals(2, page.rows.size)
         assertEquals(41L, page.rows[0].travelId)
+        assertEquals(1_796_392_475L, page.rows[0].segmentStartTimeSeconds)
         assertEquals(1_796_392_475_000L, page.rows[0].startedAtMs)
         assertEquals(1_796_393_675_000L, page.rows[0].endedAtMs)
         assertEquals(82.0, page.rows[0].startSocPercent!!, 0.001)
