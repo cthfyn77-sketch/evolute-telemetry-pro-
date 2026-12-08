@@ -80,6 +80,7 @@ import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
 import com.evolute.telemetrypro.data.ServerTripsPage
+import com.evolute.telemetrypro.data.ServerTripDetails
 import com.evolute.telemetrypro.data.TripHistoryPeriod
 import com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer
 import com.evolute.telemetrypro.data.RangeEstimator
@@ -163,6 +164,23 @@ class MainActivity : ComponentActivity() {
         return ServerTripsPage.fromJson(result)
     }
 
+    private fun fetchServerTripDetails(travelId: Long, startTimeSeconds: Long): ServerTripDetails {
+        val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
+        ensurePython()
+        val raw = Python.getInstance().getModule("evaconnect_android")
+            .callAttr("fetch_server_trip_details", saved.access, saved.refresh, travelId, startTimeSeconds).toString()
+        val result = JSONObject(raw)
+        val access = result.optString("access_token", saved.access).ifBlank { saved.access }
+        val refresh = result.optString("refresh_token", saved.refresh).ifBlank { saved.refresh }
+        if (access != saved.access || refresh != saved.refresh) {
+            tokenStore.save(saved.copy(access = access, refresh = refresh))
+        }
+        if (!result.optBoolean("ok", false)) {
+            throw IOException(result.optString("error", "Не удалось получить подробности поездки EVA Assist"))
+        }
+        return ServerTripDetails.fromJson(result.optJSONObject("trip") ?: JSONObject())
+    }
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -206,6 +224,9 @@ class MainActivity : ComponentActivity() {
                     TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
                 },
                 onServerTrips = { withContext(Dispatchers.IO) { fetchServerTrips() } },
+                onServerTripDetails = { travelId, startTime ->
+                    withContext(Dispatchers.IO) { fetchServerTripDetails(travelId, startTime) }
+                },
                 onTripBatteryComparison = {
                     val db = SnapshotDb.get(this)
                     val trips = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).trips
@@ -249,6 +270,7 @@ private fun TelemetryProApp(
     onRefresh: suspend () -> RefreshState,
     onTripHistory: suspend () -> TripHistoryAnalyzer.Report,
     onServerTrips: suspend () -> ServerTripsPage,
+    onServerTripDetails: suspend (Long, Long) -> ServerTripDetails,
     onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
     onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
@@ -294,6 +316,10 @@ private fun TelemetryProApp(
     var serverTripsLoading by remember { mutableStateOf(false) }
     var serverTripsError by remember { mutableStateOf<String?>(null) }
     var serverTripsFetchedAtMs by remember { mutableLongStateOf(0L) }
+    var expandedServerTripId by remember { mutableStateOf<Long?>(null) }
+    var serverTripDetails by remember { mutableStateOf<Map<Long, ServerTripDetails>>(emptyMap()) }
+    var serverTripDetailsLoadingId by remember { mutableStateOf<Long?>(null) }
+    var serverTripDetailsError by remember { mutableStateOf<String?>(null) }
     var completedTripsPeriod by rememberSaveable { mutableStateOf(TripHistoryPeriod.Filter.TODAY) }
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
@@ -705,6 +731,12 @@ private fun TelemetryProApp(
                                                 val page = serverTripsPage!!
                                                 Text("Всего записей: ${page.total ?: page.rows.size}", color = Color.White, fontSize = 12.sp)
                                                 page.rows.forEach { trip ->
+                                                    val tripId = trip.travelId
+                                                    val details = tripId?.let { serverTripDetails[it] }
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                    ) {
                                                     val start = trip.startedAtMs?.let {
                                                         java.time.Instant.ofEpochMilli(it).atZone(zone)
                                                             .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
@@ -727,6 +759,63 @@ private fun TelemetryProApp(
                                                         color = Muted,
                                                         fontSize = 10.sp
                                                     )
+                                                    if (tripId != null && trip.segmentStartTimeSeconds != null) {
+                                                        TextButton(
+                                                            onClick = {
+                                                                if (expandedServerTripId == tripId) {
+                                                                    expandedServerTripId = null
+                                                                } else {
+                                                                    expandedServerTripId = tripId
+                                                                    serverTripDetailsError = null
+                                                                    if (!serverTripDetails.containsKey(tripId)) {
+                                                                        scope.launch {
+                                                                            serverTripDetailsLoadingId = tripId
+                                                                            try {
+                                                                                val loaded = onServerTripDetails(tripId, trip.segmentStartTimeSeconds)
+                                                                                serverTripDetails = serverTripDetails + (tripId to loaded)
+                                                                            } catch (e: Exception) {
+                                                                                serverTripDetailsError = e.message ?: "Не удалось загрузить подробности"
+                                                                            } finally {
+                                                                                serverTripDetailsLoadingId = null
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            },
+                                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                                        ) {
+                                                            Text(
+                                                                if (expandedServerTripId == tripId) "Скрыть подробности" else "Подробности поездки",
+                                                                fontSize = 10.sp
+                                                            )
+                                                        }
+                                                        if (expandedServerTripId == tripId) {
+                                                            when {
+                                                                serverTripDetailsLoadingId == tripId ->
+                                                                    Text("Загружаем подробности…", color = Muted, fontSize = 10.sp)
+                                                                serverTripDetailsError != null ->
+                                                                    Text(serverTripDetailsError ?: "", color = Muted, fontSize = 10.sp)
+                                                                details != null -> {
+                                                                    Text(
+                                                                        "Дистанция сервера: ${details.serverDistanceRaw?.toString() ?: "—"} (единица не подтверждена)",
+                                                                        color = Muted,
+                                                                        fontSize = 10.sp
+                                                                    )
+                                                                    Text(
+                                                                        "Расход батареи сервера: ${details.serverBatteryConsumptionRaw?.toString() ?: "—"} (единица не подтверждена)",
+                                                                        color = Muted,
+                                                                        fontSize = 10.sp
+                                                                    )
+                                                                    Text(
+                                                                        "Точек маршрута на сервере: ${details.pointsTotal?.toString() ?: "—"}",
+                                                                        color = Muted,
+                                                                        fontSize = 10.sp
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                                 }
                                                 Text(
                                                     "Дистанция и расход сервера пока не используются в расчётах: единицы полей ещё не подтверждены.",
