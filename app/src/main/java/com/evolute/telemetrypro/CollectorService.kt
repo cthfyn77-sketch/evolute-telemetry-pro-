@@ -10,12 +10,14 @@ import android.os.IBinder
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.evolute.telemetrypro.data.KeystoreTokenStore
+import com.evolute.telemetrypro.data.EvaAssistApiMutex
 import com.evolute.telemetrypro.data.ChargingCableStateParser
 import com.evolute.telemetrypro.data.ReadySignalParser
 import com.evolute.telemetrypro.CollectionDiagnostics
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TelemetrySnapshot
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.IOException
 
@@ -48,13 +50,16 @@ class CollectorService : Service() {
                 val bridge = Python.getInstance().getModule("evaconnect_android")
                 while (isActive) {
                     try {
-                        val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
-                        val raw = bridge.callAttr("fetch_telemetry", saved.access, saved.refresh).toString()
-                        val result = JSONObject(raw)
-                        val access = result.optString("access_token", saved.access).ifBlank { saved.access }
-                        val refresh = result.optString("refresh_token", saved.refresh).ifBlank { saved.refresh }
-                        if (access != saved.access || refresh != saved.refresh) {
-                            tokenStore.save(saved.copy(access = access, refresh = refresh))
+                        val result = EvaAssistApiMutex.mutex.withLock {
+                            val saved = tokenStore.get() ?: throw IOException("Сначала выполните вход по SMS")
+                            val raw = bridge.callAttr("fetch_telemetry", saved.access, saved.refresh).toString()
+                            val response = JSONObject(raw)
+                            val access = response.optString("access_token", saved.access).ifBlank { saved.access }
+                            val refresh = response.optString("refresh_token", saved.refresh).ifBlank { saved.refresh }
+                            if (access != saved.access || refresh != saved.refresh) {
+                                tokenStore.save(saved.copy(access = access, refresh = refresh))
+                            }
+                            response
                         }
                         if (!result.optBoolean("ok", false)) {
                             throw IOException(result.optString("error", "EVA Assist не вернул телеметрию"))
