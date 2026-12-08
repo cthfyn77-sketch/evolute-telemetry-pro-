@@ -40,6 +40,18 @@ log = logging.getLogger("evaconnect.client")
 _MONGO_ID = re.compile(rf"^[0-9a-fA-F]{{{MONGO_ID_LEN}}}$")
 
 
+def _safe_log_path(path: str) -> str:
+    """Hide account/vehicle identifiers from diagnostic log paths."""
+    path = re.sub(r"(/client-bff-service/telemetry/)[^/?]+", r"\1{vehicle}", path)
+    path = re.sub(r"(/car-service/car/v2/)[0-9a-fA-F]{24}", r"\1{carId}", path)
+    path = re.sub(
+        r"(/car-service/travels/(?:search|details)/)[^/?]+(?:/[^/?]+)?",
+        r"\1{redacted}",
+        path,
+    )
+    return path
+
+
 def looks_like_car_id(value: str) -> bool:
     """Mongo ``_id`` is 24 hex chars. IMEI is a different identifier."""
     return bool(_MONGO_ID.fullmatch(value))
@@ -102,7 +114,7 @@ class EvoluteClient:
         else:
             self._http.headers.pop(HEADER_ACCESS_TOKEN, None)
 
-        log.debug("%s %s", method, path)
+        log.debug("%s %s", method, _safe_log_path(path))
         response = self._http.request(method, path, json=json, params=params)
 
         if response.status_code == 401 and auth and not self._refreshing:
