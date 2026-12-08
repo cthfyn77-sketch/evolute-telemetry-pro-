@@ -45,7 +45,7 @@ def request_otp(phone: str, phone_country: str) -> str:
         with EvoluteClient(token_store=TokenStore(path=None)) as client:
             info = client.get_info()
             if getattr(info, "capcha", False):
-                raise ValueError("EVACONNECT требует CAPTCHA; автоматический обход не выполняется")
+                raise ValueError("EVA Assist требует CAPTCHA; автоматический обход не выполняется")
             client.request_otp(phone.strip(), phone_country.strip().upper())
         return json.dumps({"ok": True}, ensure_ascii=False, separators=(",", ":"))
     except Exception as exc:
