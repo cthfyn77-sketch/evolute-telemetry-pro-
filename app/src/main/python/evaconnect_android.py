@@ -159,6 +159,38 @@ def _safe_server_trip(trip):
     }
 
 
+def _safe_server_trip_details(trip):
+    """Allowlist detail fields. Route coordinates and start/end addresses are never returned."""
+    points = getattr(trip, "points", None) or []
+    return {
+        "travel_id": getattr(trip, "id", None),
+        "segment_start_time": getattr(trip, "segment_start_time", None),
+        "segment_end_time": getattr(trip, "segment_end_time", None),
+        "server_distance_raw": getattr(trip, "distance", None),
+        "server_battery_consumption_raw": getattr(trip, "battery_consumption", None),
+        "odometer": _first_last_pair(getattr(trip, "odometer", None)),
+        "battery": _first_last_pair(getattr(trip, "battery", None)),
+        "points_total": getattr(trip, "points_total", None) or len(points),
+    }
+
+
+def fetch_server_trip_details(access_token: str, refresh_token: str, travel_id: int, start_time: int) -> str:
+    """Fetch one EVA Assist trip's safe summary only; never expose addresses or GPS coordinates."""
+    store = TokenStore(path=None)
+    store.access_token = access_token or None
+    store.refresh_token = refresh_token or None
+    try:
+        with EvoluteClient(token_store=store) as client:
+            car_id = client.default_car_id()
+            trip = client.get_trip(car_id, int(travel_id), int(start_time))
+            payload = {"ok": True, "trip": _safe_server_trip_details(trip)}
+    except Exception as exc:
+        payload = _error_payload(exc)
+    payload["access_token"] = store.access_token or ""
+    payload["refresh_token"] = store.refresh_token or ""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
 def fetch_server_trips(access_token: str, refresh_token: str, limit: int = 20, offset: int = 0) -> str:
     """Fetch read-only trip summaries from EVA Assist; omit addresses and route coordinates."""
     store = TokenStore(path=None)
