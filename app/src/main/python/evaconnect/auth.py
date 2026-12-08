@@ -95,12 +95,14 @@ class TokenStore:
         self.save()
 
     def save(self) -> None:
+        # Android supplies an in-memory TokenStore and persists tokens separately
+        # in Android Keystore. Do not duplicate those secrets in process-wide env.
+        if not self.path:
+            return
         if self.access_token:
             os.environ[ENV_ACCESS] = self.access_token
         if self.refresh_token:
             os.environ[ENV_REFRESH] = self.refresh_token
-        if not self.path:
-            return
         payload = {
             "accessToken": self.access_token,
             "refreshToken": self.refresh_token,
