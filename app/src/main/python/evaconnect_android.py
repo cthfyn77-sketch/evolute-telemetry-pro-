@@ -19,12 +19,42 @@ _GEO_KEY = re.compile(
 )
 
 
+def _is_sensitive_api_key(key):
+    """Recognize sensitive names in snake_case, kebab-case and camelCase payloads."""
+    original = str(key)
+    normalized = re.sub(r"[^a-z0-9]", "", original.lower())
+    if normalized == "id" or any(
+        marker in normalized
+        for marker in (
+            "accesstoken", "refreshtoken", "authorization", "password",
+            "secret", "imei", "vin", "phone", "userid", "carid",
+            "vehicleid", "accountid", "tripid", "travelid",
+        )
+    ):
+        return True
+    if any(
+        marker in normalized
+        for marker in (
+            "address", "addr", "location", "latitude", "longitude",
+            "gps", "coordinate", "destination", "origin", "place",
+        )
+    ):
+        return True
+    if normalized.endswith(("position", "points", "track", "course")):
+        return True
+    return bool(
+        normalized in {"lat", "lon", "lng"}
+        or re.search(r"(?:^|[_-])(lat|lon|lng)$", original, re.IGNORECASE)
+        or re.search(r"[A-Z](lat|lon|lng)$", original)
+    )
+
+
 def _redact_api_value(value):
     """Keep telemetry fields, but never persist account/vehicle credentials or IDs."""
     if isinstance(value, dict):
         result = {}
         for key, item in value.items():
-            if _SENSITIVE_KEY.search(str(key)) or _GEO_KEY.search(str(key)):
+            if _is_sensitive_api_key(key):
                 result[str(key)] = "[REDACTED]"
             else:
                 result[str(key)] = _redact_api_value(item)
