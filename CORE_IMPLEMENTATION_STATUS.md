@@ -11,7 +11,8 @@ Status: IN PROGRESS. This branch is a development candidate, not an approved bas
 - The Core trip lifecycle tracker now follows ignition ON + parking OFF to start and parking ON to end; READY, movement thresholds and phone GPS are not lifecycle gates. Its active record is persisted through the SQLite `TripChargingRepository` and loaded on process recreation.
 - Charging sessions now persist cable connection, first/last energy timestamps and cable-disconnect completion in the same SQLite repository; an active connected session is restored after process recreation. Battery-temperature-before/after fields and full presentation integration remain open.
 - Battery, trip, charging, and consumption analyzers are located in JVM Core modules and are called by Android presentation code, but the complete normalized-observation-to-presentation pipeline is not yet unified.
-- Trip and charging lifecycle records now have durable SQLite storage and restart recovery tests. Operation registry, configuration and audit state are still in-memory; full trip/charging presentation integration and richer charging evidence remain open.
+- Trip and charging lifecycle records, versioned operations, configuration snapshots, and append-only hash-chained audit records now persist in SQLite. Active trip/charging state and operation versions are restored on process recreation; restart/integrity tests have been added but still need CI execution.
+- Full UI/presentation integration, richer trip/charging fields (including temperature-before/after), and end-to-end single-Core consumption remain open.
 - Safety Token cryptography, Android Keystore verification, package signature verification, backup/restore, diagnostics aggregation/UI, full requirement traceability, and real-vehicle verification remain open.
 
 ## Release constraints
