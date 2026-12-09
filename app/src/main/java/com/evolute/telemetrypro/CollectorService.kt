@@ -17,14 +17,14 @@ class CollectorService : Service() {
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
  private var pollJob:Job?=null
  override fun onBind(intent:Intent?):IBinder?=null
- override fun onCreate(){super.onCreate();createChannel();startForeground(NOTIFICATION_ID,notification("Ожидание подключения EVACONNECT"))}
+ override fun onCreate(){super.onCreate();createChannel();startForeground(NOTIFICATION_ID,notification("Ожидание подключения EvaAssist"))}
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
   if(intent?.action=="STOP"){pollJob?.cancel();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY}
   if(pollJob?.isActive==true)return START_STICKY
   pollJob=scope.launch {
    val tokenStore=KeystoreTokenStore(this@CollectorService)
    val database=SnapshotDb.get(this@CollectorService)
-   val manager=CollectionManager(EvaconnectTelemetrySource(applicationContext,tokenStore),database,VehicleObservationQualityEvaluator())
+   val manager=CollectionManager(EvaAssistTelemetrySource(applicationContext,tokenStore),database,VehicleObservationQualityEvaluator())
    while(isActive) {
     val result=manager.collectOnce()
     when(result) {
@@ -55,18 +55,18 @@ class CollectorService : Service() {
         )
         val charging=ChargingCableStateParser.parse(snapshot.sensors)
         database.insert(snapshot,charging)
-        val message="Снимок EVACONNECT записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
+        val message="Снимок EvaAssist записан • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
         CollectionDiagnostics.record(this@CollectorService,message,true);updateNotification(message)
        }
       }
      }
      is CoreResult.Failure -> {
       val message=when(result.error.messageCode) {
-       "SOURCE_AUTHENTICATION" -> "Требуется повторная авторизация EVACONNECT"
-       "SOURCE_SERVER" -> "Сервер EVACONNECT временно недоступен"
-       "SOURCE_RATE_LIMITED" -> "EVACONNECT ограничил частоту запросов"
-       "SOURCE_INVALID_DATA" -> "EVACONNECT вернул некорректные данные"
-       else -> "Ошибка связи с EVACONNECT"
+       "SOURCE_AUTHENTICATION" -> "Требуется повторная авторизация EvaAssist"
+       "SOURCE_SERVER" -> "Сервер EvaAssist временно недоступен"
+       "SOURCE_RATE_LIMITED" -> "EvaAssist ограничил частоту запросов"
+       "SOURCE_INVALID_DATA" -> "EvaAssist вернул некорректные данные"
+       else -> "Ошибка связи с EvaAssist"
       }
       CollectionDiagnostics.record(this@CollectorService,message,false);updateNotification(message)
      }
