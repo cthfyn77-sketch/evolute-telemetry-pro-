@@ -166,3 +166,335 @@ def analyze_dashboard_consumption(trips_json: str, current_state: str = "auto") 
         "total_energy_kwh": total_energy,
         "total_distance_km": total_distance,
     }, ensure_ascii=False, separators=(",", ":"))
+
+
+def _normalized_samples(samples_json: str) -> list[dict[str, Any]]:
+    try:
+        raw = json.loads(samples_json)
+        if not isinstance(raw, list):
+            return []
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    rows: dict[int, dict[str, Any]] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        at = _finite_number(item.get("captured_at_ms"))
+        odo = _finite_number(item.get("odometer_km"))
+        soc = _finite_number(item.get("soc_percent"))
+        if at is None or odo is None or soc is None or at <= 0 or odo < 0 or not 0 <= soc <= 100:
+            continue
+        timestamp = int(at)
+        rows[timestamp] = {
+            "captured_at_ms": timestamp, "odometer_km": odo, "soc_percent": soc,
+            "online": item.get("online") is True, "charging": item.get("charging") is True,
+        }
+    return [rows[key] for key in sorted(rows)]
+
+
+def _plausible_odometer_delta(distance_km: float, elapsed_ms: int) -> bool:
+    if not math.isfinite(distance_km) or distance_km <= 0 or elapsed_ms <= 0:
+        return False
+    return distance_km <= elapsed_ms / 3_600_000.0 * 180.0 + 0.1 + 1e-9
+
+
+def _soc_consumption_events(samples: list[dict[str, Any]], *,
+                            minimum_interval_distance_km: float = 0.0,
+                            ignore_elapsed_time: bool = False,
+                            reset_baseline_at_ms: set[int] | None = None) -> dict[str, Any]:
+    """Python implementation of the accepted SOC-event stream used by battery analytics."""
+    reset_points = reset_baseline_at_ms or set()
+    intervals: list[dict[str, Any]] = []
+    baseline = None
+    previous_telemetry = None
+    invalid_since_baseline = False
+    charging_since_baseline = False
+    pending_gap = False
+    last_charge_boundary_at_ms = None
+    excluded = 0
+    epsilon = 0.0001
+    max_gap_ms = 180_000
+    max_interval_distance_km = 300.0
+
+    for sample in samples:
+        at = sample["captured_at_ms"]
+        if at in reset_points:
+            baseline = sample
+            previous_telemetry = sample
+            invalid_since_baseline = False
+            charging_since_baseline = sample["charging"]
+            pending_gap = False
+            continue
+
+        if not sample["online"]:
+            invalid_since_baseline = True
+            pending_gap = True
+            if sample["charging"]:
+                charging_since_baseline = True
+                last_charge_boundary_at_ms = at
+            previous_telemetry = sample
+            continue
+
+        previous_poll = previous_telemetry
+        if previous_poll is not None:
+            elapsed = at - previous_poll["captured_at_ms"]
+            poll_distance = sample["odometer_km"] - previous_poll["odometer_km"]
+            if ((not ignore_elapsed_time and elapsed > max_gap_ms) or
+                poll_distance < -epsilon or
+                (poll_distance > epsilon and
+                 ((not ignore_elapsed_time and not _plausible_odometer_delta(poll_distance, elapsed)) or
+                  poll_distance > max_interval_distance_km))):
+                invalid_since_baseline = True
+                pending_gap = True
+
+            if previous_poll["charging"] or sample["charging"]:
+                charging_since_baseline = True
+                last_charge_boundary_at_ms = at
+
+            if previous_poll["charging"] and not sample["charging"]:
+                baseline = sample
+                charging_since_baseline = False
+                invalid_since_baseline = False
+                pending_gap = True
+                previous_telemetry = sample
+                continue
+
+        if sample["charging"]:
+            charging_since_baseline = True
+            last_charge_boundary_at_ms = at
+
+        previous_event = baseline
+        if previous_event is None:
+            baseline = sample
+            previous_telemetry = sample
+            continue
+
+        if invalid_since_baseline:
+            delta_soc = sample["soc_percent"] - previous_event["soc_percent"]
+            delta_km = sample["odometer_km"] - previous_event["odometer_km"]
+            if delta_soc > epsilon:
+                excluded += 1
+            elif (delta_km > epsilon and delta_km >= minimum_interval_distance_km and
+                  delta_km <= max_interval_distance_km):
+                intervals.append({"distance_km": delta_km, "soc_drop_percent": -delta_soc,
+                                  "captured_at_ms": at, "gap_before": pending_gap})
+            elif delta_km > epsilon:
+                excluded += 1
+            baseline = sample
+            invalid_since_baseline = False
+            charging_since_baseline = sample["charging"]
+            pending_gap = delta_soc > epsilon
+            previous_telemetry = sample
+            continue
+
+        delta_soc = sample["soc_percent"] - previous_event["soc_percent"]
+        if abs(delta_soc) >= 1.0:
+            distance = sample["odometer_km"] - previous_event["odometer_km"]
+            elapsed_from_event = at - previous_event["captured_at_ms"]
+            wait_for_minimum_distance = False
+            if (distance < -epsilon or distance > max_interval_distance_km or
+                (not ignore_elapsed_time and distance > epsilon and
+                 not _plausible_odometer_delta(distance, elapsed_from_event))):
+                excluded += 1
+                pending_gap = True
+            elif delta_soc > 0.0:
+                if distance > epsilon:
+                    excluded += 1
+                    pending_gap = True
+            elif distance <= epsilon:
+                excluded += 1
+            elif charging_since_baseline or sample["charging"]:
+                excluded += 1
+                pending_gap = True
+            elif distance < minimum_interval_distance_km:
+                wait_for_minimum_distance = True
+            else:
+                intervals.append({"distance_km": distance, "soc_drop_percent": -delta_soc,
+                                  "captured_at_ms": at, "gap_before": pending_gap})
+                pending_gap = False
+            if not wait_for_minimum_distance:
+                baseline = sample
+                charging_since_baseline = sample["charging"]
+
+        previous_telemetry = sample
+
+    return {"intervals": intervals, "last_charge_boundary_at_ms": last_charge_boundary_at_ms,
+            "excluded_interval_count": excluded}
+
+
+def analyze_driving_efficiency(samples_json: str) -> str:
+    samples = _normalized_samples(samples_json)
+    history = _soc_consumption_events(samples, minimum_interval_distance_km=1.0,
+                                       ignore_elapsed_time=True)
+    values: list[float] = []
+    distance_total = 0.0
+    soc_used_total = 0.0
+    for interval in history["intervals"]:
+        distance = interval["distance_km"]
+        drop = interval["soc_drop_percent"]
+        distance_total += distance
+        soc_used_total += drop
+        if distance > 0.0001 and drop > 0.0001:
+            values.append(distance / drop)
+            values = values[-3:]
+    km_per_soc = sum(values) / len(values) if values else None
+    return json.dumps({
+        "distance_km": distance_total,
+        "soc_consumed_percent": soc_used_total,
+        "interval_count": len(history["intervals"]),
+        "excluded_interval_count": history["excluded_interval_count"],
+        "km_per_soc_percent": km_per_soc,
+    }, ensure_ascii=False, separators=(",", ":"))
+
+
+def _window_add(values: list[float], distance_km: float, soc_drop_percent: float) -> float:
+    if distance_km > 0.0001 and soc_drop_percent > 0.0001:
+        rate = distance_km / soc_drop_percent
+        if math.isfinite(rate) and rate > 0.0001:
+            values.append(rate)
+            del values[:-3]
+    return sum(values) / len(values) if values else 3.5
+
+
+def _consumption_from_km_per_soc(km_per_soc_percent: float) -> float:
+    return BATTERY_CAPACITY_KWH / km_per_soc_percent
+
+
+def analyze_battery_consumption(samples_json: str, trip_report_json: str,
+                                now_ms: int, zone_name: str = "Europe/Moscow") -> str:
+    """Calculate all SOC-derived battery-consumption series from the shared event stream."""
+    samples = _normalized_samples(samples_json)
+    try:
+        trip_report = json.loads(trip_report_json)
+        if not isinstance(trip_report, dict):
+            trip_report = {}
+    except (TypeError, ValueError, json.JSONDecodeError):
+        trip_report = {}
+    trips = trip_report.get("trips") if isinstance(trip_report.get("trips"), list) else []
+    canonical = trip_report.get("odometer_intervals") if isinstance(trip_report.get("odometer_intervals"), list) else []
+    canonical = [x for x in canonical if isinstance(x, dict)]
+    reset_points = {int(_finite_number(t.get("started_at_ms"))) for t in trips
+                    if isinstance(t, dict) and _finite_number(t.get("started_at_ms")) is not None}
+    history = _soc_consumption_events(samples, minimum_interval_distance_km=1.0,
+                                      ignore_elapsed_time=True, reset_baseline_at_ms=reset_points)
+    last_charge = history["last_charge_boundary_at_ms"]
+
+    from datetime import datetime, timezone
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(zone_name)
+    except Exception:
+        zone = timezone.utc
+    day_start = int(datetime.fromtimestamp(now_ms / 1000, tz=zone).replace(
+        hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+
+    def canonical_distance_at(at_ms: int, since_ms: int | None = None) -> float:
+        total = 0.0
+        for item in canonical:
+            to_at = _finite_number(item.get("to_at_ms"))
+            from_at = _finite_number(item.get("from_at_ms"))
+            distance = _finite_number(item.get("distance_km"))
+            if to_at is not None and from_at is not None and distance is not None:
+                if to_at <= at_ms and (since_ms is None or from_at >= since_ms):
+                    total += distance
+        return total
+
+    all_window: list[float] = []
+    today_window: list[float] = []
+    since_charge_window: list[float] = []
+    trip_window: list[float] = []
+    history_window: list[float] = []
+    current_trip_window: list[float] = []
+    trip_points: list[dict[str, Any]] = []
+    since_charge_points: list[dict[str, Any]] = []
+    history_points: list[dict[str, Any]] = []
+    current_trip_points: list[dict[str, Any]] = []
+    history_trip_start = None
+    history_trip_initialized = False
+    current_trip = next((t for t in trips if isinstance(t, dict) and t.get("completed") is False), None)
+    if current_trip is None:
+        current_trip = next((t for t in trips if isinstance(t, dict)), None)
+    current_trip_start = _finite_number(current_trip.get("started_at_ms")) if current_trip else None
+    if current_trip is not None and current_trip_start is not None:
+        current_trip_points.append({
+            "distance_km": 0.0,
+            "consumption_kwh_per_100km": _consumption_from_km_per_soc(3.5),
+            "captured_at_ms": int(current_trip_start), "gap_before": False, "estimated": True,
+        })
+
+    for interval in history["intervals"]:
+        distance = interval["distance_km"]
+        drop = interval["soc_drop_percent"]
+        at = interval["captured_at_ms"]
+        all_rate = _window_add(all_window, distance, drop)
+        interval_trip = next((t for t in trips if isinstance(t, dict) and
+                              (_finite_number(t.get("started_at_ms")) or 0) <= at <=
+                              (_finite_number(t.get("ended_at_ms")) or 0)), None)
+        interval_trip_start = _finite_number(interval_trip.get("started_at_ms")) if interval_trip else None
+        if not history_trip_initialized or interval_trip_start != history_trip_start:
+            history_window = []
+            history_trip_start = interval_trip_start
+            history_trip_initialized = True
+        history_rate = _window_add(history_window, distance, drop)
+        history_points.append({
+            "distance_km": canonical_distance_at(at),
+            "consumption_kwh_per_100km": _consumption_from_km_per_soc(history_rate),
+            "captured_at_ms": at, "gap_before": interval["gap_before"], "estimated": False,
+        })
+        if day_start <= at <= now_ms:
+            _window_add(today_window, distance, drop)
+
+        if current_trip is not None:
+            start = _finite_number(current_trip.get("started_at_ms")) or 0
+            end = _finite_number(current_trip.get("ended_at_ms")) or 0
+            if start <= at <= end:
+                if interval["gap_before"]:
+                    current_trip_window = []
+                state_rate = _window_add(current_trip_window, distance, drop)
+                current_trip_points.append({
+                    "distance_km": canonical_distance_at(at, int(current_trip_start)) if current_trip_start is not None else 0.0,
+                    "consumption_kwh_per_100km": _consumption_from_km_per_soc(state_rate),
+                    "captured_at_ms": at, "gap_before": interval["gap_before"],
+                    "estimated": not bool(current_trip_window) or len(current_trip_window) < 3,
+                })
+
+        in_last_charge_cycle = last_charge is None or at >= last_charge
+        if in_last_charge_cycle:
+            state_rate = _window_add(trip_window, distance, drop)
+            trip_points.append({
+                "distance_km": canonical_distance_at(at, int(last_charge) if last_charge is not None else None),
+                "consumption_kwh_per_100km": _consumption_from_km_per_soc(state_rate),
+                "captured_at_ms": at, "gap_before": interval["gap_before"], "estimated": False,
+            })
+        if last_charge is not None and at >= last_charge:
+            state_rate = _window_add(since_charge_window, distance, drop)
+            since_charge_points.append({
+                "distance_km": canonical_distance_at(at, int(last_charge)),
+                "consumption_kwh_per_100km": _consumption_from_km_per_soc(state_rate),
+                "captured_at_ms": at, "gap_before": interval["gap_before"], "estimated": False,
+            })
+
+    if current_trip is not None and current_trip_points:
+        trip_distance = _finite_number(current_trip.get("distance_km")) or 0.0
+        last_point_distance = current_trip_points[-1]["distance_km"]
+        if trip_distance > last_point_distance + 0.0001:
+            current_trip_points.append({
+                "distance_km": trip_distance,
+                "consumption_kwh_per_100km": current_trip_points[-1]["consumption_kwh_per_100km"],
+                "captured_at_ms": int(_finite_number(current_trip.get("ended_at_ms")) or now_ms),
+                "gap_before": False, "estimated": True,
+            })
+
+    total_distance = sum((_finite_number(x.get("distance_km")) or 0.0) for x in canonical)
+    return json.dumps({
+        "average_kwh_per_100km": _consumption_from_km_per_soc(sum(all_window) / len(all_window) if all_window else 3.5),
+        "today_kwh_per_100km": _consumption_from_km_per_soc(sum(today_window) / len(today_window) if today_window else 3.5),
+        "since_charge_kwh_per_100km": _consumption_from_km_per_soc(sum(since_charge_window) / len(since_charge_window) if since_charge_window else 3.5) if last_charge is not None else None,
+        "trip_points": trip_points, "since_charge_points": since_charge_points,
+        "history_points": history_points, "current_trip_points": current_trip_points,
+        "total_distance_km": total_distance,
+        "today_distance_km": _finite_number(trip_report.get("distance_today_km")) or 0.0,
+        "since_charge_distance_km": _finite_number(trip_report.get("distance_since_last_charge_km")),
+        "last_charge_boundary_at_ms": last_charge,
+        "excluded_interval_count": history["excluded_interval_count"],
+    }, ensure_ascii=False, separators=(",", ":"))
