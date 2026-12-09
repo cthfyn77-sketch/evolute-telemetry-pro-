@@ -6,4 +6,5 @@ import com.evolute.core.contracts.OperationRecord
 interface OperationRepository {
     fun loadOperations(): List<OperationRecord>
     fun saveOperation(record: OperationRecord)
+    fun loadOperationTransitions(operationId: String): List<com.evolute.core.contracts.OperationTransitionRecord>
 }
