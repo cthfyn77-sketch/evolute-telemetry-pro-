@@ -25,6 +25,7 @@ import com.evolute.core.trips.charging.ChargingSessionTracker
 import com.evolute.core.trips.charging.TripLifecycleTracker
 import com.evolute.telemetrypro.data.KeystoreTokenStore
 import com.evolute.telemetrypro.data.KeystoreSafetyTokenReplayStore
+import com.evolute.telemetrypro.data.PinnedSignerKeyLoader
 import com.evolute.telemetrypro.data.SnapshotBackupManager
 import com.evolute.telemetrypro.data.SnapshotDb
 import java.util.UUID
@@ -46,12 +47,17 @@ class CoreApplicationRuntime(context: Context) {
     val compatibility = CompatibilityChecker()
     /** Fail-closed until the release-controlled server signer public key is provisioned. */
     val safetyTokenVerifier: SafetyTokenVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        SafetyTokenVerifier(null, KeystoreSafetyTokenReplayStore(appContext))
+        SafetyTokenVerifier(
+            PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "safety_token_signer_cert"),
+            KeystoreSafetyTokenReplayStore(appContext)
+        )
     }
     /** Fail-closed until the release-controlled update signer public key is provisioned. */
     val updateCoordinator = UpdateCoordinator(
         compatibility,
-        JcaUpdateSignatureVerifier(null)
+        JcaUpdateSignatureVerifier(
+            PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "update_signer_cert")
+        )
     )
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
