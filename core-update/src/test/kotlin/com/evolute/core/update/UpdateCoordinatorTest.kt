@@ -1,8 +1,87 @@
 package com.evolute.core.update
+
 import com.evolute.core.compatibility.CompatibilityChecker
-import org.junit.Assert.*
+import com.evolute.core.contracts.CompatibilityRequirement
+import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Signature
+
 class UpdateCoordinatorTest {
- @Test fun rejectsUnsignedPackage(){ val c=UpdateCoordinator(CompatibilityChecker()); val r=c.inspect(UpdateCandidate("1.0","digest",false,emptyList()),emptyMap(),emptyMap()); assertEquals(UpdateState.REJECTED,r.state); assertEquals("UPDATE_SIGNATURE_INVALID",r.reasonCode) }
- @Test fun acceptsSignedCompatibleCandidateForReview(){ val c=UpdateCoordinator(CompatibilityChecker()); val r=c.inspect(UpdateCandidate("1.0","digest",true,emptyList()),emptyMap(),emptyMap()); assertEquals(UpdateState.READY_TO_APPLY,r.state) }
+    private val digest = "a".repeat(64)
+
+    private fun keyPair(): KeyPair =
+        KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+
+    private fun candidate(signature: ByteArray = byteArrayOf(1)) = UpdateCandidate(
+        version = "1.0",
+        packageDigest = digest,
+        signature = signature,
+        requirements = listOf(CompatibilityRequirement("core", "1.0"))
+    )
+
+    private fun sign(pair: KeyPair, candidate: UpdateCandidate): ByteArray =
+        Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private)
+            update(JcaUpdateSignatureVerifier.canonicalPayload(candidate))
+            sign()
+        }
+
+    @Test fun rejectsWhenTrustedSignerKeyIsNotProvisioned() {
+        val coordinator = UpdateCoordinator(CompatibilityChecker())
+        val result = coordinator.inspect(candidate(), emptyMap(), emptyMap())
+        assertEquals(UpdateState.REJECTED, result.state)
+        assertEquals("UPDATE_SIGNER_KEY_UNAVAILABLE", result.reasonCode)
+    }
+
+    @Test fun rejectsInvalidSignature() {
+        val pair = keyPair()
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(pair.public)
+        )
+        val result = coordinator.inspect(candidate(), emptyMap(), emptyMap())
+        assertEquals(UpdateState.REJECTED, result.state)
+        assertEquals("UPDATE_SIGNATURE_INVALID", result.reasonCode)
+    }
+
+    @Test fun acceptsOnlyCryptographicallySignedCompatibleCandidate() {
+        val pair = keyPair()
+        val unsigned = candidate()
+        val signed = unsigned.copy(signature = sign(pair, unsigned))
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(pair.public)
+        )
+        val result = coordinator.inspect(signed, emptyMap(), emptyMap())
+        assertEquals(UpdateState.READY_TO_APPLY, result.state)
+        assertEquals(null, result.reasonCode)
+    }
+
+    @Test fun rejectsManifestTamperingEvenWhenPackageDigestIsUnchanged() {
+        val pair = keyPair()
+        val unsigned = candidate()
+        val signed = unsigned.copy(signature = sign(pair, unsigned))
+        val tampered = signed.copy(
+            requirements = listOf(CompatibilityRequirement("core", "0.1"))
+        )
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(pair.public)
+        )
+        val result = coordinator.inspect(tampered, emptyMap(), emptyMap())
+        assertEquals(UpdateState.REJECTED, result.state)
+        assertEquals("UPDATE_SIGNATURE_INVALID", result.reasonCode)
+    }
+
+    @Test fun rejectsMalformedPackageDigest() {
+        val pair = keyPair()
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(pair.public)
+        )
+        val result = coordinator.inspect(candidate().copy(packageDigest = "digest"), emptyMap(), emptyMap())
+        assertEquals("UPDATE_METADATA_INVALID", result.reasonCode)
+    }
 }
