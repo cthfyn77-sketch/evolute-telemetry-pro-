@@ -74,8 +74,9 @@ class ChargingSessionTracker(
             firstEnergyAtUtc = current.firstEnergyAtUtc ?: at,
             lastEnergyAtUtc = at,
             status = "ENERGY_ACTIVE",
-            batteryTemperatureBeforeC = current.batteryTemperatureBeforeC
-                ?: batteryTemperatureBeforeC?.takeIf { it.isFinite() },
+            batteryTemperatureBeforeC = if (current.firstEnergyAtUtc == null) {
+                batteryTemperatureBeforeC?.takeIf { it.isFinite() }
+            } else current.batteryTemperatureBeforeC,
             batteryTemperatureAfterC = batteryTemperatureAtC?.takeIf { it.isFinite() }
                 ?: current.batteryTemperatureAfterC
         )
