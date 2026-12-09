@@ -69,7 +69,7 @@ object ChargingSessionAnalyzer {
                 startedAtMs = startAt,
                 endedAtMs = record.cableDisconnectedAtUtc?.toEpochMilli()
                     ?: sessionSamples.lastOrNull()?.capturedAtMs?.coerceAtLeast(startAt)
-                    ?: startAt,
+                    ?: nowMs.coerceAtLeast(startAt),
                 startSocPercent = sessionSamples.firstOrNull()?.socPercent,
                 endSocPercent = sessionSamples.lastOrNull()?.socPercent,
                 sampleCount = sessionSamples.size,
