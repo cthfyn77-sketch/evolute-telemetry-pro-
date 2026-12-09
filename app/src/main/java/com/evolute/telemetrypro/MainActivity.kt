@@ -245,6 +245,33 @@ class MainActivity : ComponentActivity() {
         return array.toString()
     }
 
+    private fun analyzeChargingSessionsWithPython(
+        samples: List<TripHistorySample>
+    ): ChargingSessionAnalyzer.Report {
+        ensurePython()
+        val result = JSONObject(Python.getInstance().getModule("evaassist_analytics")
+            .callAttr("analyze_charging_sessions", tripSamplesJson(samples)).toString())
+        val array = result.optJSONArray("sessions") ?: JSONArray()
+        val sessions = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val status = runCatching {
+                ChargingSessionAnalyzer.Status.valueOf(item.optString("status"))
+            }.getOrNull() ?: return@mapNotNull null
+            ChargingSessionAnalyzer.Session(
+                startedAtMs = item.optLong("started_at_ms"),
+                endedAtMs = item.optLong("ended_at_ms"),
+                startSocPercent = item.optDouble("start_soc_percent", 0.0),
+                endSocPercent = item.optDouble("end_soc_percent", 0.0),
+                sampleCount = item.optInt("sample_count", 0),
+                status = status
+            )
+        }
+        return ChargingSessionAnalyzer.Report(
+            sessions = sessions,
+            sampleCount = result.optInt("sample_count", samples.size)
+        )
+    }
+
     private fun analyzeDrivingEfficiencyWithPython(
         samples: List<TripHistorySample>
     ): DrivingEfficiencyAnalyzer.Report {
@@ -382,7 +409,7 @@ class MainActivity : ComponentActivity() {
                     TripBatteryComparisonAnalyzer.analyze(trips, db.tripBatterySamples())
                 },
                 onChargingHistory = {
-                    ChargingSessionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyzeChargingSessionsWithPython(SnapshotDb.get(this).tripHistorySamples())
                 },
                 onDrivingEfficiency = {
                     analyzeDrivingEfficiencyWithPython(SnapshotDb.get(this).tripHistorySamples())
