@@ -515,7 +515,7 @@ class SnapshotDb private constructor(context: Context) :
                     tripId = cursor.getString(0),
                     startedAtUtc = Instant.parse(cursor.getString(1)),
                     endedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
-                    startOdometerKm = cursor.getDouble(3),
+                    startOdometerKm = if (cursor.isNull(3)) null else cursor.getDouble(3),
                     endOdometerKm = if (cursor.isNull(4)) null else cursor.getDouble(4),
                     startSocPercent = if (cursor.isNull(5)) null else cursor.getDouble(5),
                     endSocPercent = if (cursor.isNull(6)) null else cursor.getDouble(6),
