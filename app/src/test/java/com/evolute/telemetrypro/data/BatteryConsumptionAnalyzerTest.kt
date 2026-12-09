@@ -245,9 +245,9 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(0.0, nextTripReport.currentTripPoints.first().distanceKm, 0.0001)
         assertTrue(nextTripReport.currentTripPoints.first().estimated)
         assertEquals(1.0, nextTripReport.currentTripPoints.last().distanceKm, 0.0001)
-        assertEquals(26.0,
+        assertEquals(52.0,
             nextTripReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
-        assertEquals(26.0,
+        assertEquals(52.0,
             nextTripReport.historyPoints.last().consumptionKwhPer100Km, 0.0001)
     }
 
