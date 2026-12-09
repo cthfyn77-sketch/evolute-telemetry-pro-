@@ -1,0 +1,27 @@
+package com.evolute.telemetrypro.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BatteryTemperatureParserTest {
+    @Test fun resolvesOnlyExplicitTractionBatteryTemperatureNames() {
+        assertEquals(
+            31.5,
+            BatteryTemperatureParser.parse(mapOf("batteryTemp" to "31.5", "outsideTemp" to "4.0"))!!,
+            0.001
+        )
+        assertEquals(
+            29.0,
+            BatteryTemperatureParser.parseJson(
+                """{"sensors":{"climate":{"outsideTemp":5},"battery":{"tractionBatteryTemp":"29.0"}}}"""
+            )!!,
+            0.001
+        )
+    }
+
+    @Test fun missingOrMalformedBatteryTemperatureRemainsUnknown() {
+        assertNull(BatteryTemperatureParser.parse(mapOf("outsideTemp" to "10")))
+        assertNull(BatteryTemperatureParser.parseJson("""{"batteryTemperature":"unknown"}"""))
+    }
+}
