@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import datetime
 from typing import Any
 
 BATTERY_CAPACITY_KWH = 52.0
@@ -21,6 +22,16 @@ def _finite_number(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) else None
+
+
+def _api_timestamp(value: Any) -> datetime | None:
+    if value is None or str(value).strip() == "":
+        return None
+    raw = str(value).strip().replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
 
 
 def estimate_range(current_soc_percent: float, samples_json: str,
@@ -52,10 +63,19 @@ def estimate_range(current_soc_percent: float, samples_json: str,
         c_time = _finite_number(current.get("captured_at_ms"))
         if None in (p_odo, c_odo, p_soc, c_soc, p_time, c_time):
             continue
-        if c_time <= p_time or c_odo < p_odo:
+        if c_time <= p_time or c_time - p_time > 90_000 or c_odo < p_odo:
             continue
         if abs((c_odo - p_odo) - 1.0) > 1e-4:
             continue
+        previous_api = previous.get("api_updated_at")
+        current_api = current.get("api_updated_at")
+        if previous_api and current_api:
+            if str(previous_api).strip() == str(current_api).strip():
+                continue
+            p_api = _api_timestamp(previous_api)
+            c_api = _api_timestamp(current_api)
+            if p_api is not None and c_api is not None and c_api <= p_api:
+                continue
         if previous.get("online") is not True or current.get("online") is not True:
             continue
         if previous.get("charging") is True or current.get("charging") is True:
