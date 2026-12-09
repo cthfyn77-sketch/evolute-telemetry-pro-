@@ -805,18 +805,21 @@ private fun TelemetryProApp(
                                                         distanceKm = displayed.trip.distanceKm
                                                     )
                                                 }
+                                                val startSocLabel = displayed.trip.startSocPercent?.toInt()?.toString() ?: "—"
+                                                val endSocLabel = displayed.trip.endSocPercent?.toInt()?.toString() ?: "—"
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     TripStatTile(
                                                         "Энергия",
                                                         displayed.trip.energyConsumedKwh?.let { "${"%.1f".format(it)} кВт·ч" } ?: "—",
                                                         Modifier.weight(1f)
                                                     )
-                                                    TripStatTile(
-                                                        "Расход",
-                                                        displayed.averageConsumptionKwhPer100Km?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
-                                                        Modifier.weight(1f)
-                                                    )
+                                                    TripStatTile("SOC", "$startSocLabel→$endSocLabel%", Modifier.weight(1f))
                                                 }
+                                                TripStatTile(
+                                                    "Расход",
+                                                    displayed.averageConsumptionKwhPer100Km?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
+                                                    Modifier.fillMaxWidth()
+                                                )
                                             }
                                         }
                                     }
@@ -872,12 +875,17 @@ private fun TelemetryProApp(
                                                 distanceKm = trip.distanceKm
                                             )
                                         }
+                                        val startSocLabel = trip.startSocPercent?.toInt()?.toString() ?: "—"
+                                        val endSocLabel = trip.endSocPercent?.toInt()?.toString() ?: "—"
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TripStatTile(
                                                 "Энергия",
                                                 trip.energyConsumedKwh?.let { "${"%.1f".format(it)} кВт·ч" } ?: "—",
                                                 Modifier.weight(1f)
                                             )
+                                            TripStatTile("SOC", "$startSocLabel→$endSocLabel%", Modifier.weight(1f))
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TripStatTile(
                                                 "Средний расход",
                                                 tripSummary.averageConsumptionKwhPer100Km?.let {
