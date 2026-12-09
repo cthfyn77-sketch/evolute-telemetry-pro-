@@ -7,10 +7,11 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.evolute.core.contracts.*
 import com.evolute.core.data.ObservationRepository
 import com.evolute.core.trips.charging.TripChargingRepository
+import com.evolute.core.operations.OperationRepository
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 3), ObservationRepository, TripChargingRepository {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 4), ObservationRepository, TripChargingRepository, OperationRepository {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -29,10 +30,12 @@ class SnapshotDb private constructor(context: Context) :
         db.execSQL("CREATE INDEX idx_samples_odo ON samples(odometer)")
         createRawObservationsTable(db)
         createTripChargingTables(db)
+        createOperationTable(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRawObservationsTable(db)
         if (oldVersion < 3) createTripChargingTables(db)
+        if (oldVersion < 4) createOperationTable(db)
     }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
@@ -535,6 +538,84 @@ class SnapshotDb private constructor(context: Context) :
                     lastEnergyAtUtc = if (cursor.isNull(4)) null else Instant.parse(cursor.getString(4)),
                     status = cursor.getString(5)
                 ))
+            }
+        }
+
+
+    private fun createOperationTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS operation_records(
+            operation_id TEXT PRIMARY KEY NOT NULL,
+            operation_type TEXT NOT NULL,
+            definition_version TEXT NOT NULL,
+            initiator_id TEXT NOT NULL,
+            core_instance_id TEXT NOT NULL,
+            input_digest TEXT NOT NULL,
+            correlation_id TEXT,
+            state TEXT NOT NULL,
+            state_version INTEGER NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            updated_at_utc TEXT NOT NULL,
+            started_at_utc TEXT,
+            completed_at_utc TEXT,
+            result_code TEXT,
+            restrictions_json TEXT NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_operation_records_updated ON operation_records(updated_at_utc)")
+    }
+
+    @Synchronized
+    override fun saveOperation(record: OperationRecord) {
+        val restrictions = org.json.JSONArray().apply {
+            record.restrictions.sorted().forEach { put(it) }
+        }
+        val values = ContentValues().apply {
+            put("operation_id", record.operationId)
+            put("operation_type", record.operationType)
+            put("definition_version", record.definitionVersion)
+            put("initiator_id", record.initiatorId)
+            put("core_instance_id", record.coreInstanceId)
+            put("input_digest", record.inputDigest)
+            if (record.correlationId == null) putNull("correlation_id") else put("correlation_id", record.correlationId)
+            put("state", record.state.name)
+            put("state_version", record.stateVersion)
+            put("created_at_utc", record.createdAtUtc.toString())
+            put("updated_at_utc", record.updatedAtUtc.toString())
+            if (record.startedAtUtc == null) putNull("started_at_utc") else put("started_at_utc", record.startedAtUtc.toString())
+            if (record.completedAtUtc == null) putNull("completed_at_utc") else put("completed_at_utc", record.completedAtUtc.toString())
+            if (record.resultCode == null) putNull("result_code") else put("result_code", record.resultCode)
+            put("restrictions_json", restrictions.toString())
+        }
+        writableDatabase.insertWithOnConflict("operation_records", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized
+    override fun loadOperations(): List<OperationRecord> =
+        readableDatabase.rawQuery(
+            "SELECT operation_id,operation_type,definition_version,initiator_id,core_instance_id,input_digest,correlation_id,state,state_version,created_at_utc,updated_at_utc,started_at_utc,completed_at_utc,result_code,restrictions_json FROM operation_records ORDER BY created_at_utc ASC",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val restrictionsJson = org.json.JSONArray(cursor.getString(14))
+                    val restrictions = (0 until restrictionsJson.length()).map { restrictionsJson.getString(it) }.toSet()
+                    add(OperationRecord(
+                        operationId = cursor.getString(0),
+                        operationType = cursor.getString(1),
+                        definitionVersion = cursor.getString(2),
+                        initiatorId = cursor.getString(3),
+                        coreInstanceId = cursor.getString(4),
+                        inputDigest = cursor.getString(5),
+                        correlationId = if (cursor.isNull(6)) null else cursor.getString(6),
+                        state = OperationState.valueOf(cursor.getString(7)),
+                        stateVersion = cursor.getLong(8),
+                        createdAtUtc = Instant.parse(cursor.getString(9)),
+                        updatedAtUtc = Instant.parse(cursor.getString(10)),
+                        startedAtUtc = if (cursor.isNull(11)) null else Instant.parse(cursor.getString(11)),
+                        completedAtUtc = if (cursor.isNull(12)) null else Instant.parse(cursor.getString(12)),
+                        resultCode = if (cursor.isNull(13)) null else cursor.getString(13),
+                        restrictions = restrictions
+                    ))
+                }
             }
         }
 
