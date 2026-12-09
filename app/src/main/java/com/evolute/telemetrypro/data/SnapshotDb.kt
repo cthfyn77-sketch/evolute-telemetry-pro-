@@ -668,7 +668,7 @@ class SnapshotDb private constructor(context: Context) :
         ).joinToString("\u001f")
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest(payload.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private fun readAuditRecord(cursor: android.database.Cursor): AuditRecord {
