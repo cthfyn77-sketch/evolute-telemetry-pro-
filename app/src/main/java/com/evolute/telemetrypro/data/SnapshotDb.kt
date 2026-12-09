@@ -323,7 +323,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Raw locally captured points for conservative odometer-based trip reconstruction. */
     fun tripHistorySamples(limit: Int = 20_000): List<TripHistorySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,odometer,soc,online,charging,stock_range,sensors_json,ready FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
+            "SELECT captured_ms,odometer,soc,online,charging,stock_range,sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
@@ -338,8 +338,7 @@ class SnapshotDb private constructor(context: Context) :
                             stockRangeKm = if (cursor.isNull(5)) null else cursor.getDouble(5),
                             speedKmh = findVehicleSpeed(rawSensors),
                             ignitionOn = findBooleanSensor(rawSensors, "isIgnitionOn"),
-                            parked = findBooleanSensor(rawSensors, "isParkedOn"),
-                            ready = cursor.getInt(7).let { if (it < 0) null else it == 1 }
+                            parked = findBooleanSensor(rawSensors, "isParkedOn")
                         )
                     }
                 )

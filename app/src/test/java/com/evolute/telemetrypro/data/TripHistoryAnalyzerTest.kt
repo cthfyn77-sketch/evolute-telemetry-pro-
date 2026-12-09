@@ -15,9 +15,8 @@ class TripHistoryAnalyzerTest {
         val last = input.maxByOrNull { it.capturedAtMs } ?: return TripHistoryAnalyzer.analyze(input)
         val closed = buildList {
             addAll(input)
-            for (offset in 60_000L..TripHistoryAnalyzer.STATIONARY_END_MS step 60_000L) {
-                add(sample(last.capturedAtMs + offset, last.odometerKm, last.socPercent))
-            }
+            add(sample(last.capturedAtMs + 60_000L, last.odometerKm, last.socPercent,
+                ignitionOn = false, parked = true))
         }
         return TripHistoryAnalyzer.analyze(
             closed,
@@ -32,8 +31,11 @@ class TripHistoryAnalyzerTest {
         soc: Double = 90.0,
         online: Boolean = true,
         charging: Boolean = false,
-        speed: Double? = null
-    ) = TripHistorySample(t, odo, soc, online, charging, speedKmh = speed)
+        speed: Double? = null,
+        ignitionOn: Boolean = !charging,
+        parked: Boolean = charging
+    ) = TripHistorySample(t, odo, soc, online, charging, speedKmh = speed,
+        ignitionOn = ignitionOn, parked = parked)
 
     @Test fun buildsTripFromObservedOdometerIncrements() {
         val report = analyzeCompleted(listOf(

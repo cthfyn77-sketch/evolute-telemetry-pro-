@@ -14,8 +14,7 @@ class TripHistoryStateTest {
         parked: Boolean?,
         online: Boolean = true,
         charging: Boolean = false,
-        soc: Double = 80.0,
-        ready: Boolean? = null
+        soc: Double = 80.0
     ) = TripHistorySample(
         capturedAtMs = minute * 60_000L,
         odometerKm = odo,
@@ -23,46 +22,39 @@ class TripHistoryStateTest {
         online = online,
         charging = charging,
         ignitionOn = ignitionOn,
-        parked = parked,
-        ready = ready
+        parked = parked
     )
 
     @Test
-    fun startsOnlyAfterTwoConsecutiveActiveSnapshots() {
+    fun startsImmediatelyWhenIgnitionIsOnAndVehicleIsNotParked() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 100.0, false, true),
             sample(2, 100.0, false, true),
-            sample(3, 100.0, true, false, ready = true),
-            sample(4, 100.1, true, false, ready = true),
-            sample(5, 100.2, true, false, ready = true),
-            sample(6, 100.3, true, false, ready = true),
-            sample(7, 100.4, true, false, ready = true),
-            sample(8, 100.5, true, false, ready = true)
-        ), nowMs = 8 * 60_000L)
+            sample(3, 100.0, true, false),
+            sample(4, 100.1, true, false)
+        ), nowMs = 4 * 60_000L)
 
         assertEquals(1, report.trips.size)
         val trip = report.trips.single()
         assertFalse(trip.completed)
         assertEquals(3 * 60_000L, trip.startedAtMs)
-        assertEquals(0.5, trip.distanceKm, 0.0001)
+        assertEquals(0.1, trip.distanceKm, 0.0001)
     }
 
     @Test
-    fun endsOnlyAfterTwoConsecutiveParkedOrIgnitionOffSnapshots() {
+    fun endsImmediatelyWhenParkedOrIgnitionTurnsOff() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 100.0, true, false),
             sample(2, 100.1, true, false),
             sample(3, 100.2, true, true),
             sample(4, 100.3, true, false),
-            sample(5, 100.4, true, false),
-            sample(6, 100.5, false, null),
-            sample(7, 100.5, false, null)
-        ), nowMs = 7 * 60_000L)
+            sample(5, 100.4, false, null)
+        ), nowMs = 5 * 60_000L)
 
         assertEquals(1, report.trips.size)
         assertTrue(report.trips.single().completed)
-        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
-        assertEquals(6 * 60_000L, report.trips.single().endedAtMs)
+        assertEquals(0.2, report.trips.single().distanceKm, 0.0001)
+        assertEquals(3 * 60_000L, report.trips.single().endedAtMs)
     }
 
     @Test
@@ -102,26 +94,26 @@ class TripHistoryStateTest {
         assertEquals(1, report.trips.size)
         assertTrue(report.trips.single().completed)
         assertEquals(0.7, report.trips.single().distanceKm, 0.0001)
-        assertEquals(1 * 60_000L, report.trips.single().startedAtMs)
+        assertEquals(2 * 60_000L, report.trips.single().startedAtMs)
     }
 
     @Test
-    fun readySignalAloneCanStartTripAfterHalfKilometreMovement() {
+    fun ignitionAndParkingStateStartsTripWithoutAnyMinimumDistance() {
         val report = TripHistoryAnalyzer.analyze(listOf(
-            sample(1, 50.0, null, null, ready = true),
-            sample(2, 50.1, null, null, ready = true),
-            sample(3, 50.2, null, null, ready = true),
-            sample(4, 50.3, null, null, ready = true),
-            sample(5, 50.4, null, null, ready = true),
-            sample(6, 50.5, null, null, ready = true)
-        ), nowMs = 6 * 60_000L)
+            sample(1, 50.0, null, null),
+            sample(2, 50.1, null, null),
+            sample(3, 50.2, null, null),
+            sample(4, 50.3, null, null),
+            sample(5, 50.4, null, null),
+            sample(6, 50.5, null, null)
+        ), nowMs = 3 * 60_000L)
         assertEquals(1, report.trips.size)
-        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.0, report.trips.single().distanceKm, 0.0001)
         assertEquals(1 * 60_000L, report.trips.single().startedAtMs)
     }
 
     @Test
-    fun currentDrivingStateRequiresTwoFreshMatchingSnapshots() {
+    fun currentDrivingStateUsesLatestFreshIgnitionAndParkingValues() {
         val active = listOf(
             sample(1, 100.0, true, false),
             sample(2, 100.1, true, false)
