@@ -1,34 +1,40 @@
-# Evolute Telemetry Core — implementation status
+# Evolute Telemetry Core 0.4.2 — implementation status
 
-Status: IN PROGRESS. Core migration wave 1 is committed; this branch is still not an approved baseline or field-verified. This branch is a development candidate, not an Approved Baseline and has not been field-verified.
+Status: IN PROGRESS. This branch is a development candidate, not an approved baseline and has not been field-verified.
 
-## EvaAssist gateway
-- The Android application now uses the explicitly named EvaAssist gateway module and telemetry source.
-- The gateway's HTTP client targets `https://app.evassist.ru`; it performs SMS authentication, token refresh and read-only telemetry retrieval.
-- The collector writes the complete redacted RAW response before normalized local samples are made available to the presentation layer.
-- No vehicle-control commands, GPS (phone or vehicle), Termux bridge or EVACONNECT server integration are used.
-- Legacy internal Python package naming is retained only as a vendored protocol-client implementation detail; the active Android gateway is `evaassist_android`.
+## Verified source-level facts
 
-## Analytics architecture
-- Range forecast and dashboard consumption are owned by Kotlin Core analytics. Range uses the latest three valid real 1-km SOC-decrease intervals; until three are available, the OEM remaining-range value is used. Dashboard consumption uses accepted current-trip SOC/odometer intervals or a distance-weighted average across the latest 20 valid completed trips. Nominal battery capacity is 52 kWh.
-- Python remains a transport/authentication implementation detail only; application analytics do not execute in Python.
+- Android package identity remains `com.evolute.telemetrypro`.
+- App version is `0.4.2-core`, versionCode `18`; this is intended to supersede the 0.4.1 baseline without changing that baseline.
+- EvaAssist is the active read-only telemetry gateway. Python is intended to remain transport/authentication only.
+- `CollectorService` delegates polling/retry decisions to Core `CollectionManager`.
+- RAW observations are appended to SQLite before quality evaluation. Invalid observations remain in RAW and are not added to normalized samples.
+- The Android range adapter delegates forecasting to Core `RangeEstimator`. The required window is eight actual valid 1-km SOC-decrease intervals; OEM remaining range remains in use until eight exist. Charging, rollback, stationary SOC drops, offline observations, telemetry gaps, and drops above 20 percentage points per kilometre are excluded.
+- Core `AverageConsumptionCalculator`, `TripLifecycleTracker`, `ChargingSessionTracker`, and `TripChargeLinker` exist as JVM components. Trip start now requires READY, independently confirmed vehicle movement, and at least 500 m. The trip-charge-trip relationship enforces 15-minute and 10-minute windows.
+- The unit-test workflow was expanded to compile the Android app, run Android lint, run app tests, run all Core module tests, and syntax-check Python. It does not invoke APK packaging.
 
-## Existing Core collection and local history
-- CollectorService delegates polling and retry policy to Core Collection Manager.
-- RAW observations are persisted locally in SQLite before quality assessment.
-- Duplicate observation IDs with matching payload digests are skipped; conflicting digests are rejected.
-- Data Quality remains separate from RAW persistence. Invalid SOC/odometer observations remain in RAW and are excluded from normalized samples.
+## Confirmed integration gaps — blocking
 
-## Remaining migration work — not complete
-- Battery-history analysis has now moved into the `core-analytics` JVM module. Battery consumption, trip reconstruction, charging-session reconstruction, driving-efficiency, home mileage, dashboard consumption and trip-consumption presentation algorithms are owned by Core modules. The Android UI no longer calls the Python analytics module; Python remains only as the EvaAssist authentication/transport adapter.
-- Full Presentation Model and Diagnostics integration into the UI is incomplete.
-- Durable Operation Registry, Configuration Repository and Audit Trail are pending.
-- Cryptographic Safety Token issuance/verification and Android Keystore adapter for those tokens are pending.
-- Cryptographic package-signature verification in the abstract update module is pending.
-- Durable Trip/Charging repositories and restart-safe active session state are still pending; charging history is currently reconstructed from persisted cable-state observations.
-- Contract schemas and consumers for all 28 contracts are not complete.
-- Backup/restore, migrations, retention policy, RPO/RTO and numeric NFR remain incomplete.
-- Trip start is based only on ignition ON plus parking OFF; trip stop is based on ignition OFF or parking ON. READY, a 500 m threshold and GPS are not used for trip boundaries. Vehicle signal semantics, freshness and update frequency still require field verification.
-- Android platform matrix and background-execution behavior require device testing.
+- `CoreApplicationRuntime` constructs Core services, but `CollectorService` constructs its own `CollectionManager` and does not use the application runtime's operation registry, configuration, audit, range, or charging instances.
+- The MainActivity presentation path still calls application-package analytics adapters such as trip history, home consumption, home mileage, battery analysis, charging analysis, and driving efficiency. Their end-to-end delegation to Core has not been established. A single Core analytics pipeline is therefore not yet proven.
+- Core trip and charging trackers are in-memory. Durable persistence, process-death recovery, and restart-safe active trip/charging state are incomplete.
+- Core operation registry, configuration repository, and audit trail are currently in-memory implementations.
+- `SafetyGate` exists but is not wired into the runtime operation path. Cryptographic Safety Token issuance/verification and Android Keystore integration are incomplete.
+- `UpdateCoordinator` currently receives a Boolean `signatureValid`; this is not cryptographic package-signature verification. The Android update adapter and end-to-end update verification are incomplete.
+- Diagnostics currently has data models but lacks complete runtime collection, report aggregation, and UI integration.
+- The authoritative 28-contract TЗ/list is not present in the repository. The current contract source is split across five Kotlin files, and the current contract test covers only a small subset. No claim of 28/28 compliance is permitted until the exact authoritative list is available and mapped one-to-one.
+- Backup/restore, migration validation against the installed 0.4.1 database, retention, RPO/RTO, numeric NFR, and the Android platform/background-execution matrix are incomplete.
+- Vehicle signal semantics, freshness, and real update frequency still require field verification.
 
-No vehicle-control commands are implemented or permitted. The branch must not be treated as production-ready until the remaining migrations, Android verification, and in-vehicle field checks pass.
+## Latest CI observation
+
+The first expanded no-APK verification run reached Android compilation and failed because MainActivity referenced the old range-source enum names after the eight-interval Core adapter was introduced. The MainActivity enum references have since been aligned. A fresh green CI run has not yet been observed; do not treat the previous failed run as current verification.
+
+## Safety and release constraints
+
+- No vehicle-control commands.
+- No phone GPS.
+- No Termux/HTTP/MCP bridge for Pro telemetry.
+- Do not modify `main` or the 0.4.1 baseline.
+- Do not build APKs until explicitly requested.
+- Do not mark 0.4.2 production-ready until the integration gaps above are closed, all contract requirements are traced to tests, CI is green, and required field checks pass.
