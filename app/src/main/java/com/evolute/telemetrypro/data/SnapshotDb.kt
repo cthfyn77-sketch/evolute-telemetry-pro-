@@ -13,7 +13,7 @@ import com.evolute.core.configuration.ConfigurationRepository
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 6), ObservationRepository, TripChargingRepository, OperationRepository, AuditTrail, ConfigurationRepository {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, SCHEMA_VERSION), ObservationRepository, TripChargingRepository, OperationRepository, AuditTrail, ConfigurationRepository {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -838,6 +838,7 @@ class SnapshotDb private constructor(context: Context) :
     }
 
     companion object {
+        const val SCHEMA_VERSION = 6
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
