@@ -2,7 +2,7 @@ package com.evolute.telemetrypro.data
 
 import com.evolute.core.contracts.TripRecord
 
-/** A locally captured telemetry point used for conservative odometer-only trip reconstruction. */
+/** A normalized telemetry point used for trip metrics; persisted vehicle-state records own lifecycle boundaries. */
 data class TripHistorySample(
     val capturedAtMs: Long,
     val odometerKm: Double,
