@@ -349,4 +349,46 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun operationRegistryStateAndVersionRecoverAfterDatabaseReopen() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val definition = com.evolute.core.contracts.OperationDefinition(
+                operationType = "ANALYTICS_REFRESH",
+                definitionVersion = "1.0",
+                ownerComponentId = "core-analytics",
+                idempotencyPolicy = com.evolute.core.contracts.IdempotencyPolicy.NATURALLY_IDEMPOTENT,
+                safetyClass = com.evolute.core.contracts.SafetyClass.STANDARD
+            )
+            val registry = com.evolute.core.operations.OperationRegistry(repository = db)
+            val registered = registry.register(definition, "test", "core", "input-digest")
+                as com.evolute.core.contracts.CoreResult.Success
+            val operationId = registered.value.operationId
+            val validating = registry.transition(operationId, 0, com.evolute.core.contracts.OperationState.VALIDATING)
+                as com.evolute.core.contracts.CoreResult.Success
+            assertEquals(1L, validating.value.stateVersion)
+
+            SnapshotDb.resetForTests()
+            val reopened = SnapshotDb.get(context)
+            val recovered = com.evolute.core.operations.OperationRegistry(repository = reopened)
+            val state = recovered.get(operationId)
+            assertNotNull(state)
+            assertEquals(com.evolute.core.contracts.OperationState.VALIDATING, state!!.state)
+            assertEquals(1L, state.stateVersion)
+
+            val authorized = recovered.transition(
+                operationId, 1, com.evolute.core.contracts.OperationState.AUTHORIZED
+            )
+            assertTrue(authorized is com.evolute.core.contracts.CoreResult.Success)
+            assertEquals(2L, recovered.get(operationId)!!.stateVersion)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
