@@ -1,5 +1,7 @@
 package com.evolute.telemetrypro.data
 
+import com.evolute.core.contracts.TripRecord
+
 /** A locally captured telemetry point used for conservative odometer-only trip reconstruction. */
 data class TripHistorySample(
     val capturedAtMs: Long,
@@ -37,7 +39,8 @@ object TripHistoryAnalyzer {
         val efficiencyExcludedIntervalCount: Int = 0,
         val efficiencyKmPerSocPercent: Double? = null,
         val chartPoints: List<TripChartPoint> = emptyList(),
-        val completed: Boolean = true
+        val completed: Boolean = true,
+        val distanceAvailable: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
         /** Average speed is omitted until a trustworthy vehicle speed source is confirmed. */
@@ -57,8 +60,9 @@ object TripHistoryAnalyzer {
         val totalSocUsedPercent: Double,
         val averageSpeedKmh: Double?
     ) {
+        val distanceMeasuredTripCount: Int = tripCount,
         val averageDistanceKm: Double
-            get() = if (tripCount > 0) totalDistanceKm / tripCount else 0.0
+            get() = if (distanceMeasuredTripCount > 0) totalDistanceKm / distanceMeasuredTripCount else 0.0
     }
 
     /** Factual interval values for the combined per-trip consumption/speed chart. */
@@ -85,9 +89,11 @@ object TripHistoryAnalyzer {
         val completedTrips: List<Trip> get() = trips.filter { it.completed }
         val totalDistanceKm: Double get() = trips.sumOf { it.distanceKm }
         val totalSocUsedPercent: Double get() = trips.sumOf { it.socUsedPercent }
-        val averageDistanceKm: Double get() =
-            if (trips.isEmpty()) 0.0 else totalDistanceKm / trips.size
-        val longestTripKm: Double get() = trips.maxOfOrNull { it.distanceKm } ?: 0.0
+        val averageDistanceKm: Double get() {
+            val measured = trips.filter { it.distanceAvailable }
+            return if (measured.isEmpty()) 0.0 else measured.sumOf { it.distanceKm } / measured.size
+        }
+        val longestTripKm: Double get() = trips.filter { it.distanceAvailable }.maxOfOrNull { it.distanceKm } ?: 0.0
         val totalObservedDurationMs: Long get() = trips.sumOf { it.observedDurationMs }
         val averageObservedDurationMs: Long get() =
             if (trips.isEmpty()) 0L else totalObservedDurationMs / trips.size
@@ -107,9 +113,10 @@ object TripHistoryAnalyzer {
     fun analyze(
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),
-        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
+        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow"),
+        persistedTrips: List<TripRecord> = emptyList()
     ): Report {
-        return analyzeByVehicleState(input, nowMs, zoneId)
+        return analyzeByVehicleState(input, nowMs, zoneId, persistedTrips)
     }
 
 
@@ -134,14 +141,15 @@ object TripHistoryAnalyzer {
     private fun analyzeByVehicleState(
         input: List<TripHistorySample>,
         nowMs: Long,
-        zoneId: java.time.ZoneId
+        zoneId: java.time.ZoneId,
+        persistedTrips: List<TripRecord>
     ): Report {
         val samples = input.asSequence()
             .filter { it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 }
             .sortedBy { it.capturedAtMs }
             .distinctBy { it.capturedAtMs }
             .toList()
-        if (samples.isEmpty()) return Report(emptyList(), 0, 0, 0, 0.0, null)
+        if (samples.isEmpty()) return mergePersistedLifecycleTrips(Report.empty(), persistedTrips, nowMs, zoneId)
 
         val trips = mutableListOf<Trip>()
         var start: TripHistorySample? = null
@@ -262,7 +270,7 @@ object TripHistoryAnalyzer {
             finish(samples.lastOrNull { it.online }, completed = false)
         }
 
-        val orderedTrips = trips.asReversed()
+        val orderedTrips = mergePersistedLifecycleTrips(Report(trips.asReversed(), excludedGaps, ignoredJumps, samples.size, 0.0, null), persistedTrips, nowMs, zoneId).trips
         val dayStart = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
         val odometerIntervals = acceptedOdometerIntervals(samples)
@@ -286,10 +294,11 @@ object TripHistoryAnalyzer {
                 DailySummary(
                     date = date,
                     tripCount = dayTrips.size,
-                    totalDistanceKm = dayTrips.sumOf { it.distanceKm },
+                    totalDistanceKm = dayTrips.filter { it.distanceAvailable }.sumOf { it.distanceKm },
                     totalObservedDurationMs = dayTrips.sumOf { it.observedDurationMs },
                     totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent },
-                    averageSpeedKmh = dayTrips.mapNotNull { it.averageSpeedKmh }
+                    averageSpeedKmh = dayTrips.mapNotNull { it.averageSpeedKmh },
+                    distanceMeasuredTripCount = dayTrips.count { it.distanceAvailable }
                         .takeIf { it.isNotEmpty() }?.average()
                 )
             }
@@ -297,6 +306,82 @@ object TripHistoryAnalyzer {
             orderedTrips, excludedGaps, ignoredJumps, samples.size,
             distanceToday, sinceLastCharge, dailySummaries, odometerIntervals
         )
+    }
+
+
+    private fun mergePersistedLifecycleTrips(
+        base: Report,
+        persisted: List<TripRecord>,
+        nowMs: Long,
+        zoneId: java.time.ZoneId
+    ): Report {
+        if (persisted.isEmpty()) return base
+        val merged = base.trips.toMutableList()
+        for (record in persisted.sortedBy { it.startedAtUtc }) {
+            val startedAtMs = record.startedAtUtc.toEpochMilli()
+            val endedAtMs = record.endedAtUtc?.toEpochMilli() ?: nowMs
+            val index = merged.indexOfFirst {
+                kotlin.math.abs(it.startedAtMs - startedAtMs) <= STATE_CONFIRMATION_GAP_MS
+            }
+            if (index >= 0) {
+                val existing = merged[index]
+                val persistedDistance = if (
+                    record.startOdometerKm != null && record.endOdometerKm != null
+                ) (record.endOdometerKm - record.startOdometerKm).coerceAtLeast(0.0) else null
+                merged[index] = existing.copy(
+                    startedAtMs = startedAtMs,
+                    endedAtMs = endedAtMs,
+                    startOdometerKm = record.startOdometerKm ?: existing.startOdometerKm,
+                    endOdometerKm = record.endOdometerKm ?: existing.endOdometerKm,
+                    distanceKm = persistedDistance ?: existing.distanceKm,
+                    startSocPercent = record.startSocPercent ?: existing.startSocPercent,
+                    endSocPercent = record.endSocPercent ?: existing.endSocPercent,
+                    efficiencySocConsumedPercent = if (
+                        existing.efficiencySocConsumedPercent > 0.0 ||
+                        record.startSocPercent == null || record.endSocPercent == null
+                    ) existing.efficiencySocConsumedPercent else
+                        (record.startSocPercent - record.endSocPercent).coerceAtLeast(0.0),
+                    completed = record.endedAtUtc != null,
+                    distanceAvailable = persistedDistance != null || existing.distanceAvailable
+                )
+            } else {
+                val distanceAvailable = record.startOdometerKm != null && record.endOdometerKm != null
+                val distance = if (distanceAvailable) {
+                    (record.endOdometerKm!! - record.startOdometerKm!!).coerceAtLeast(0.0)
+                } else 0.0
+                val socUsed = if (record.startSocPercent != null && record.endSocPercent != null) {
+                    (record.startSocPercent - record.endSocPercent).coerceAtLeast(0.0)
+                } else 0.0
+                merged += Trip(
+                    startedAtMs = startedAtMs,
+                    endedAtMs = endedAtMs,
+                    startOdometerKm = record.startOdometerKm ?: 0.0,
+                    endOdometerKm = record.endOdometerKm ?: record.startOdometerKm ?: 0.0,
+                    distanceKm = distance,
+                    startSocPercent = record.startSocPercent,
+                    endSocPercent = record.endSocPercent,
+                    efficiencySocConsumedPercent = socUsed,
+                    completed = record.endedAtUtc != null,
+                    distanceAvailable = distanceAvailable
+                )
+            }
+        }
+        val ordered = merged.sortedByDescending { it.startedAtMs }
+        val daily = ordered.filter { it.completed }
+            .groupBy { java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zoneId).toLocalDate() }
+            .entries.sortedByDescending { it.key }
+            .map { (date, dayTrips) ->
+                DailySummary(
+                    date = date,
+                    tripCount = dayTrips.size,
+                    totalDistanceKm = dayTrips.filter { it.distanceAvailable }.sumOf { it.distanceKm },
+                    totalObservedDurationMs = dayTrips.sumOf { it.observedDurationMs },
+                    totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent },
+                    averageSpeedKmh = dayTrips.mapNotNull { it.averageSpeedKmh }.takeIf { it.isNotEmpty() }?.average(),
+                    distanceMeasuredTripCount = dayTrips.count { it.distanceAvailable }
+                )
+            }
+        return base.copy(trips = ordered, dailySummaries = daily)
     }
 
     private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
