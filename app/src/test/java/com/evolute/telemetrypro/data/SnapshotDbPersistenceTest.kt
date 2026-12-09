@@ -13,6 +13,7 @@ class SnapshotDbPersistenceTest {
     @Test
     fun offlineSnapshotsRemainInHistoryAsRangeContinuityMarkers() {
         val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         val db = SnapshotDb.get(context)
         try {
@@ -31,7 +32,7 @@ class SnapshotDbPersistenceTest {
             assertEquals(2.0, rangeSamples[1].odometerKm, 0.001)
             assertEquals(3.0, rangeSamples.last().odometerKm, 0.001)
         } finally {
-            db.close()
+            SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
@@ -89,7 +90,7 @@ class SnapshotDbPersistenceTest {
             }
 
             assertEquals(4L, db.count())
-            db.close()
+            SnapshotDb.resetForTests()
 
             // SQLiteOpenHelper reopens the same on-disk database, as it does
             // when the application process is recreated.
@@ -121,7 +122,7 @@ class SnapshotDbPersistenceTest {
             assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES, estimate!!.source)
             assertEquals(97.0, estimate.rangeKm, 0.001)
         } finally {
-            db.close()
+            SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
         }
     }
