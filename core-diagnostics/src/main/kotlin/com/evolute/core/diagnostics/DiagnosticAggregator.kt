@@ -36,7 +36,7 @@ data class DiagnosticReport(
 ) {
     val findings: List<DiagnosticFinding> = findings.toList()
     val isHealthy: Boolean
-        get() = findings.none { it.severity == DiagnosticSeverity.ERROR || it.severity == DiagnosticSeverity.CRITICAL }
+        get() = findings.none { it.severity != DiagnosticSeverity.INFO }
 }
 
 class DiagnosticAggregator {
