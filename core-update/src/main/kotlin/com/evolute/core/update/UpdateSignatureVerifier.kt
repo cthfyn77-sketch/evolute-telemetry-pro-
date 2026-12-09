@@ -15,6 +15,8 @@ fun interface UpdateSignatureVerifier {
 class JcaUpdateSignatureVerifier(
     private val trustedSigner: PublicKey?
 ) : UpdateSignatureVerifier {
+    val signerKeyAvailable: Boolean get() = trustedSigner != null
+
     override fun verify(candidate: UpdateCandidate): UpdateSignatureStatus {
         val key = trustedSigner ?: return UpdateSignatureStatus.UNAVAILABLE
         if (candidate.signature.isEmpty()) return UpdateSignatureStatus.INVALID
