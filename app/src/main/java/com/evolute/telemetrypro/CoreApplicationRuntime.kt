@@ -502,7 +502,6 @@ class CoreApplicationRuntime(
             if (!updateSignatureVerifier.signerKeyAvailable) add("UPDATE_SIGNER_KEY_NOT_PROVISIONED")
             if (!runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)) add("AUDIT_CHAIN_INVALID")
             add("BACKUP_RESTORE_DEVICE_VALIDATION_PENDING")
-            add("DIAGNOSTICS_EXPORT_PENDING")
             add("UNIFIED_PRESENTATION_PIPELINE_PENDING")
         } else setOf("ARCHITECTURE_GRAPH_INVALID")
         val readiness = when {
