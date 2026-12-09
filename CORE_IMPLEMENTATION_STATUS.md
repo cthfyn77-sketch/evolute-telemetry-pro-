@@ -8,9 +8,10 @@ Status: IN PROGRESS. This branch is a development candidate, not an approved bas
 - EvaAssist remains the read-only telemetry gateway. Python is transport/authentication only.
 - RAW observations are appended to SQLite before quality evaluation. Invalid observations remain in RAW and are excluded from normalized analytics.
 - The Core range estimator and Android adapter now use the latest **three valid SOC-change observations**. Each observation pairs odometer distance with SOC percentage-point drop and contributes `distanceKm / socDropPercent`; the arithmetic mean of the three latest km-per-1%-SOC values is multiplied by current SOC. Charging, odometer rollback, stationary SOC drops, offline data, telemetry gaps, and implausible SOC/km are excluded. OEM range is used until three valid observations exist. This is the current agreed range rule.
-- The production trip-history analyzer uses ignition ON + parking OFF as the active-trip state. A separate legacy Core tracker still needs reconciliation and durable state wiring.
+- The Core trip lifecycle tracker now follows ignition ON + parking OFF to start and parking ON to end; READY, movement thresholds and phone GPS are not lifecycle gates. Its active record is persisted through the SQLite `TripChargingRepository` and loaded on process recreation.
+- Charging sessions now persist cable connection, first/last energy timestamps and cable-disconnect completion in the same SQLite repository; an active connected session is restored after process recreation. Battery-temperature-before/after fields and full presentation integration remain open.
 - Battery, trip, charging, and consumption analyzers are located in JVM Core modules and are called by Android presentation code, but the complete normalized-observation-to-presentation pipeline is not yet unified.
-- Operation registry, configuration, audit, trip, and charging state are not yet fully durable across process death.
+- Trip and charging lifecycle records now have durable SQLite storage and restart recovery tests. Operation registry, configuration and audit state are still in-memory; full trip/charging presentation integration and richer charging evidence remain open.
 - Safety Token cryptography, Android Keystore verification, package signature verification, backup/restore, diagnostics aggregation/UI, full requirement traceability, and real-vehicle verification remain open.
 
 ## Release constraints
