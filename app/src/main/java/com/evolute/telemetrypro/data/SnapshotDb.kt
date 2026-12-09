@@ -730,10 +730,53 @@ class SnapshotDb private constructor(context: Context) :
                 }
                 db.insertOrThrow("operation_transitions", null, transition)
             }
+            if (current == null || record.stateVersion > current.first) {
+                appendOperationAuditInTransaction(db, record)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    /**
+     * Operation state and its audit evidence share one SQLite transaction.
+     * If the existing chain is corrupt or the audit insert fails, the operation
+     * write is rolled back as well (fail closed).
+     */
+    private fun appendOperationAuditInTransaction(db: SQLiteDatabase, record: OperationRecord) {
+        if (!verifyAuditIntegrity()) {
+            throw IllegalStateException("AUDIT_CHAIN_INVALID")
+        }
+        val previous = db.rawQuery(
+            "SELECT record_digest FROM audit_records ORDER BY sequence_id DESC LIMIT 1", null
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "" }
+        val audit = AuditRecord(
+            auditId = java.util.UUID.randomUUID().toString(),
+            operationId = record.operationId,
+            action = if (record.stateVersion == 0L) "OPERATION_REGISTERED" else "OPERATION_STATE_CHANGED",
+            actorId = record.initiatorId,
+            occurredAtUtc = record.updatedAtUtc,
+            outcome = record.state.name,
+            details = mapOf(
+                "operation_type" to record.operationType,
+                "state_version" to record.stateVersion.toString(),
+                "core_instance_id" to record.coreInstanceId
+            )
+        )
+        val digest = auditRecordDigest(previous, audit)
+        val values = ContentValues().apply {
+            put("audit_id", audit.auditId)
+            put("operation_id", audit.operationId)
+            put("action", audit.action)
+            put("actor_id", audit.actorId)
+            put("occurred_at_utc", audit.occurredAtUtc.toString())
+            put("outcome", audit.outcome)
+            put("details_json", canonicalAuditDetails(audit.details))
+            put("previous_digest", previous)
+            put("record_digest", digest)
+        }
+        db.insertOrThrow("audit_records", null, values)
     }
 
     @Synchronized
