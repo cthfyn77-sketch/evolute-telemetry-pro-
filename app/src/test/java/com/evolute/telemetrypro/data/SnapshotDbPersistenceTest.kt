@@ -474,6 +474,7 @@ class SnapshotDbPersistenceTest {
         SnapshotDb.resetForTests()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         val file = context.getDatabasePath("evolute_telemetry_pro.sqlite")
+        file.parentFile?.mkdirs()
         val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
         legacy.execSQL("""CREATE TABLE trip_records(
             trip_id TEXT PRIMARY KEY NOT NULL,
