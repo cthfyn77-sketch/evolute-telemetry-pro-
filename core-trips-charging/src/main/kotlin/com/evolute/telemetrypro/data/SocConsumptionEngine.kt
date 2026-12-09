@@ -8,7 +8,7 @@ import kotlin.math.abs
  * as one complete interval: a SOC rise invalidates it; a flat or falling SOC
  * keeps the odometer distance and net SOC drop.
  */
-internal object SocConsumptionEngine {
+object SocConsumptionEngine {
     data class Sample(
         val capturedAtMs: Long,
         val odometerKm: Double,

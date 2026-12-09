@@ -161,17 +161,14 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
     }
 
-    /**
-     * All range forecasting runs in the pure-Python analytics engine. Kotlin only
-     * adapts persisted RAW observations to the engine contract and renders its result.
-     */
+    /** Range forecasting is delegated to the Core RangeEstimator; this class only adapts persisted samples. */
     private fun estimateRangeInCore(currentSoc: Double, samples: List<RangeEstimator.Sample>, oemRangeKm: Double?): RangeEstimator.Estimate? {
         val estimator = RangeEstimator()
         samples.forEach(estimator::add)
         return estimator.estimate(currentSoc, oemRangeKm)
     }
 
-    /** Dashboard consumption is calculated by Python from the Core trip model. */
+    /** Dashboard consumption is calculated by the Core HomeConsumptionAnalyzer. */
     private fun analyzeDashboardConsumptionInCore(trips: List<TripHistoryAnalyzer.Trip>, currentDrivingState: Boolean?): HomeConsumptionAnalyzer.Result =
         HomeConsumptionAnalyzer.analyze(trips, currentDrivingState)
 

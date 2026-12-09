@@ -3,7 +3,7 @@ package com.evolute.telemetrypro.data
 import java.util.ArrayDeque
 
 /** Rolling efficiency window; callers may seed it or use only measured observations. */
-internal class SocEfficiencyWindow(
+class SocEfficiencyWindow(
     private val seedWithDefault: Boolean = true
 ) {
     private val values = ArrayDeque<Double>(WINDOW_SIZE)
