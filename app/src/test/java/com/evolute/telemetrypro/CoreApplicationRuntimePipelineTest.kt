@@ -106,6 +106,12 @@ class CoreApplicationRuntimePipelineTest {
         assertNull(trip.startOdometerKm)
         assertNull(trip.endOdometerKm)
         assertEquals(0L, runtime.snapshotDb.count())
+        val journal = runtime.tripHistoryReport()
+        assertEquals(1, journal.trips.size)
+        assertTrue(journal.trips.single().completed)
+        assertFalse(journal.trips.single().distanceAvailable)
+        assertEquals(0.0, journal.trips.single().distanceKm, 0.001)
+        assertEquals(Instant.parse("2026-12-09T10:00:00Z").toEpochMilli(), journal.trips.single().startedAtMs)
     }
 
     @Test fun normalizedSnapshotsArePersistedOnceAcrossDuplicateRawObservations() {
