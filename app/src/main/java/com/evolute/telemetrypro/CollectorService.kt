@@ -22,9 +22,9 @@ class CollectorService : Service() {
   if(intent?.action=="STOP"){pollJob?.cancel();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY}
   if(pollJob?.isActive==true)return START_STICKY
   pollJob=scope.launch {
-   val tokenStore=KeystoreTokenStore(this@CollectorService)
-   val database=SnapshotDb.get(this@CollectorService)
-   val manager=CollectionManager(EvaAssistTelemetrySource(applicationContext,tokenStore),database,VehicleObservationQualityEvaluator())
+   val runtime=(application as EvoluteTelemetryApplication).coreRuntime
+   val database=runtime.snapshotDb
+   val manager=runtime.collectionManager
    while(isActive) {
     val result=manager.collectOnce()
     when(result) {
