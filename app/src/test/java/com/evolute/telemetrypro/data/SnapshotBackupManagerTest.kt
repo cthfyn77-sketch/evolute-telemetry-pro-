@@ -33,6 +33,7 @@ class SnapshotBackupManagerTest {
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         File(context.cacheDir, "evolute-backup-test.zip").delete()
         File(context.cacheDir, "evolute-backup-broken.zip").delete()
+        File(context.cacheDir, "evolute-backup-audit-invalid.zip").delete()
     }
 
     private fun trip(id: String) = TripRecord(
@@ -83,4 +84,28 @@ class SnapshotBackupManagerTest {
         assertFalse(result.success)
         assertEquals(listOf("preserve-me"), SnapshotDb.get(context).loadTrips().map { it.tripId })
     }
+
+    @Test fun backupRefusesDatabaseWithBrokenAuditChain() {
+        val audit = AuditRecord(
+            auditId = "tamper-audit",
+            operationId = "tamper-operation",
+            action = "TEST",
+            actorId = "test",
+            occurredAtUtc = Instant.parse("2026-12-09T16:00:00Z"),
+            outcome = "SUCCESS"
+        )
+        assertTrue(database.append(audit) is CoreResult.Success)
+        database.writableDatabase.execSQL("DROP TRIGGER IF EXISTS trg_audit_no_update")
+        database.writableDatabase.execSQL(
+            "UPDATE audit_records SET record_digest='00' WHERE audit_id='tamper-audit'"
+        )
+
+        val backup = File(context.cacheDir, "evolute-backup-audit-invalid.zip")
+        val result = SnapshotBackupManager(context).createBackup(backup)
+
+        assertFalse(result.success)
+        assertEquals("BACKUP_AUDIT_CHAIN_INVALID", result.reasonCode)
+        assertFalse(backup.exists())
+    }
+
 }
