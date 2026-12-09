@@ -199,7 +199,8 @@ class CoreApplicationRuntime(
         samples,
         nowMs,
         java.time.ZoneId.of("Europe/Moscow"),
-        snapshotDb.loadTrips()
+        snapshotDb.loadTrips(),
+        snapshotDb.loadChargingSessions()
     )
 
     fun currentDrivingState(
