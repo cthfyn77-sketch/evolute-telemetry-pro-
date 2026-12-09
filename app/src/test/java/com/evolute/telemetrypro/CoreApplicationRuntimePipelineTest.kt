@@ -206,6 +206,13 @@ class CoreApplicationRuntimePipelineTest {
         val restoredOperation = restored.operations.get(operation.operationId)
         assertEquals(com.evolute.core.contracts.OperationState.VALIDATING, restoredOperation!!.state)
         assertEquals(1L, restoredOperation.stateVersion)
+        assertEquals(
+            listOf(
+                com.evolute.core.contracts.OperationState.REGISTERED,
+                com.evolute.core.contracts.OperationState.VALIDATING
+            ),
+            restored.snapshotDb.loadOperationTransitions(operation.operationId).map { it.state }
+        )
         assertEquals(listOf(audit), restored.auditTrail.recordsForOperation(operation.operationId))
         assertTrue(restored.snapshotDb.verifyAuditIntegrity())
         assertEquals(1L, restored.configuration.current("core-test")!!.version)
