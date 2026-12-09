@@ -13,7 +13,9 @@ Status: IN PROGRESS. This branch is a development candidate, not an approved bas
 - Battery, trip, charging, and consumption analyzers are located in JVM Core modules and are called by Android presentation code, but the complete normalized-observation-to-presentation pipeline is not yet unified.
 - Trip and charging lifecycle records, versioned operations, configuration snapshots, and append-only hash-chained audit records now persist in SQLite. Active trip/charging state and operation versions are restored on process recreation; restart/integrity tests have been added but still need CI execution.
 - Full UI/presentation integration, richer trip/charging fields (including temperature-before/after), and end-to-end single-Core consumption remain open.
-- Safety Token cryptography, Android Keystore verification, package signature verification, backup/restore, diagnostics aggregation/UI, full requirement traceability, and real-vehicle verification remain open.
+- Safety Token verification now uses SHA256withECDSA over canonical, context-bound claims, with expiry/future-issue checks and single-use replay protection stored in AES-GCM encrypted preferences under an Android Keystore key. Core runtime is deliberately fail-closed until the trusted server issuer public key is provisioned; device/Keystore tests remain open.
+- Update verification now uses SHA256withECDSA over a canonical manifest binding version, package digest and compatibility requirements. The old caller-supplied Boolean trust flag has been removed. Runtime is fail-closed until the trusted release signer key and exact package-byte digest adapter are provisioned.
+- Backup/restore, diagnostics aggregation/UI, full requirement traceability, and real-vehicle verification remain open.
 
 ## Release constraints
 
