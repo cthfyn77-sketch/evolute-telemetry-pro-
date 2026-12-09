@@ -17,7 +17,7 @@ class EvaAssistTelemetrySource(context:Context,private val tokenStore:KeystoreTo
  override fun read():RawObservation {
   val saved=tokenStore.get() ?: throw CollectionSourceException(PollingFailureCategory.AUTHENTICATION,"AUTH_REQUIRED")
   if(!Python.isStarted()) Python.start(AndroidPlatform(appContext))
-  val raw=Python.getInstance().getModule("evaconnect_android").callAttr("fetch_telemetry",saved.access,saved.refresh).toString()
+  val raw=Python.getInstance().getModule("evaassist_android").callAttr("fetch_telemetry",saved.access,saved.refresh).toString()
   val result=JSONObject(raw)
   val access=result.optString("access_token",saved.access).ifBlank{saved.access}
   val refresh=result.optString("refresh_token",saved.refresh).ifBlank{saved.refresh}
