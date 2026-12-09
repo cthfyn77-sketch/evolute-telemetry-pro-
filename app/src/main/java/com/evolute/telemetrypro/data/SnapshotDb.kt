@@ -4,10 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.evolute.core.contracts.*
+import com.evolute.core.data.ObservationRepository
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 2), ObservationRepository {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,8 +26,88 @@ class SnapshotDb private constructor(context: Context) :
         )""")
         db.execSQL("CREATE INDEX idx_samples_time ON samples(captured_ms)")
         db.execSQL("CREATE INDEX idx_samples_odo ON samples(odometer)")
+        createRawObservationsTable(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createRawObservationsTable(db)
+    }
+
+    private fun createRawObservationsTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS raw_observations(
+            observation_id TEXT PRIMARY KEY NOT NULL,
+            source_id TEXT NOT NULL,
+            schema_version TEXT NOT NULL,
+            measured_at_utc TEXT,
+            captured_at_utc TEXT NOT NULL,
+            stored_at_utc TEXT NOT NULL,
+            values_json TEXT NOT NULL,
+            payload_digest TEXT NOT NULL,
+            payload_json TEXT NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_observations_source_time ON raw_observations(source_id, captured_at_utc)")
+    }
+
+    override fun append(observation: RawObservation): CoreResult<RawObservation> = synchronized(this) {
+        val db = writableDatabase
+        val existingDigest = db.rawQuery(
+            "SELECT payload_digest FROM raw_observations WHERE observation_id=?",
+            arrayOf(observation.observationId)
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        if (existingDigest != null) {
+            return@synchronized if (existingDigest == observation.payloadDigest) {
+                CoreResult.Success(observation)
+            } else {
+                CoreResult.Rejected(CoreError(CoreErrorCode.INTEGRITY_ERROR, "RAW_ID_DIGEST_CONFLICT"))
+            }
+        }
+        if (observation.observationId.isBlank() || observation.sourceId.isBlank() ||
+            observation.payloadDigest.isBlank()
+        ) return@synchronized CoreResult.Rejected(
+            CoreError(CoreErrorCode.VALIDATION_ERROR, "RAW_OBSERVATION_INVALID")
+        )
+        val values = ContentValues().apply {
+            put("observation_id", observation.observationId)
+            put("source_id", observation.sourceId)
+            put("schema_version", observation.schemaVersion)
+            if (observation.measuredAtUtc == null) putNull("measured_at_utc")
+            else put("measured_at_utc", observation.measuredAtUtc.toString())
+            put("captured_at_utc", observation.capturedAtUtc.toString())
+            put("stored_at_utc", observation.storedAtUtc.toString())
+            put("values_json", org.json.JSONObject(observation.values).toString())
+            put("payload_digest", observation.payloadDigest)
+            put("payload_json", observation.payloadJson)
+        }
+        db.insertOrThrow("raw_observations", null, values)
+        CoreResult.Success(observation.copy(values = observation.values.toMap()))
+    }
+
+    override fun find(observationId: String): RawObservation? =
+        readableDatabase.rawQuery(
+            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE observation_id=?",
+            arrayOf(observationId)
+        ).use { cursor -> if (cursor.moveToFirst()) readRawObservation(cursor) else null }
+
+    override fun latest(sourceId: String): RawObservation? =
+        readableDatabase.rawQuery(
+            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=? ORDER BY captured_at_utc DESC,rowid DESC LIMIT 1",
+            arrayOf(sourceId)
+        ).use { cursor -> if (cursor.moveToFirst()) readRawObservation(cursor) else null }
+
+    private fun readRawObservation(cursor: android.database.Cursor): RawObservation {
+        val valuesObject = org.json.JSONObject(cursor.getString(6))
+        val values = valuesObject.keys().asSequence().associateWith { valuesObject.optString(it) }
+        return RawObservation(
+            observationId = cursor.getString(0),
+            sourceId = cursor.getString(1),
+            schemaVersion = cursor.getString(2),
+            measuredAtUtc = if (cursor.isNull(3)) null else Instant.parse(cursor.getString(3)),
+            capturedAtUtc = Instant.parse(cursor.getString(4)),
+            storedAtUtc = Instant.parse(cursor.getString(5)),
+            values = values,
+            payloadDigest = cursor.getString(7),
+            payloadJson = cursor.getString(8)
+        )
+    }
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean? = null) {
         // A missing/invalid sensor value is unknown, not evidence that the cable was
