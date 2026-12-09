@@ -9,12 +9,16 @@ import com.evolute.core.compatibility.CompatibilityChecker
 import com.evolute.core.configuration.ConfigurationRepository
 import com.evolute.core.contracts.*
 import com.evolute.core.observability.AuditTrail
+import com.evolute.core.security.SafetyTokenVerifier
+import com.evolute.core.update.JcaUpdateSignatureVerifier
+import com.evolute.core.update.UpdateCoordinator
 import com.evolute.core.operations.OperationRegistry
 import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
 import com.evolute.core.trips.charging.ChargingSessionTracker
 import com.evolute.core.trips.charging.TripLifecycleTracker
 import com.evolute.telemetrypro.data.KeystoreTokenStore
+import com.evolute.telemetrypro.data.KeystoreSafetyTokenReplayStore
 import com.evolute.telemetrypro.data.SnapshotDb
 import java.util.UUID
 
@@ -33,6 +37,15 @@ class CoreApplicationRuntime(context: Context) {
     }
     val configuration: ConfigurationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val compatibility = CompatibilityChecker()
+    /** Fail-closed until the release-controlled server signer public key is provisioned. */
+    val safetyTokenVerifier: SafetyTokenVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SafetyTokenVerifier(null, KeystoreSafetyTokenReplayStore(appContext))
+    }
+    /** Fail-closed until the release-controlled update signer public key is provisioned. */
+    val updateCoordinator = UpdateCoordinator(
+        compatibility,
+        JcaUpdateSignatureVerifier(null)
+    )
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val freshness = FreshnessEvaluator()
     val rangeEstimator = RangeEstimator()
@@ -92,8 +105,8 @@ class CoreApplicationRuntime(context: Context) {
         val target = if (architecture.acyclic) CoreLifecycleState.DEGRADED else CoreLifecycleState.BLOCKED
         val restrictions = if (architecture.acyclic) {
             setOf(
-                "SAFETY_TOKEN_CRYPTOGRAPHY_PENDING",
-                "UPDATE_SIGNATURE_ADAPTER_PENDING",
+                "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED",
+                "UPDATE_SIGNER_KEY_NOT_PROVISIONED",
                 "BACKUP_RESTORE_PENDING",
                 "DIAGNOSTICS_AGGREGATION_PENDING",
                 "UNIFIED_PRESENTATION_PIPELINE_PENDING"
