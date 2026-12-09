@@ -55,7 +55,7 @@ class UpdateCoordinatorTest {
             CompatibilityChecker(),
             JcaUpdateSignatureVerifier(pair.public)
         )
-        val result = coordinator.inspect(signed, emptyMap(), emptyMap())
+        val result = coordinator.inspect(signed, mapOf("core" to "1.0"), emptyMap())
         assertEquals(UpdateState.READY_TO_APPLY, result.state)
         assertEquals(null, result.reasonCode)
     }
@@ -71,7 +71,7 @@ class UpdateCoordinatorTest {
             CompatibilityChecker(),
             JcaUpdateSignatureVerifier(pair.public)
         )
-        val result = coordinator.inspect(tampered, emptyMap(), emptyMap())
+        val result = coordinator.inspect(tampered, mapOf("core" to "1.0"), emptyMap())
         assertEquals(UpdateState.REJECTED, result.state)
         assertEquals("UPDATE_SIGNATURE_INVALID", result.reasonCode)
     }
