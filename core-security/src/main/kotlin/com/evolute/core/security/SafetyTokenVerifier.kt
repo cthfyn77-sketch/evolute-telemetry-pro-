@@ -94,6 +94,7 @@ class SafetyTokenVerifier(
         fun canonicalPayload(claims: SafetyTokenClaims): ByteArray {
             val bytes = ByteArrayOutputStream()
             DataOutputStream(bytes).use { out ->
+                out.writeString("EVOLUTE_TELEMETRY_PRO_SAFETY_TOKEN_V1")
                 out.writeString(claims.tokenId)
                 out.writeString(claims.operationId)
                 out.writeString(claims.operationType)
