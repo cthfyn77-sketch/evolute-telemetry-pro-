@@ -805,6 +805,18 @@ private fun TelemetryProApp(
                                                         distanceKm = displayed.trip.distanceKm
                                                     )
                                                 }
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    TripStatTile(
+                                                        "Энергия",
+                                                        displayed.trip.energyConsumedKwh?.let { "${"%.1f".format(it)} кВт·ч" } ?: "—",
+                                                        Modifier.weight(1f)
+                                                    )
+                                                    TripStatTile(
+                                                        "Расход",
+                                                        displayed.averageConsumptionKwhPer100Km?.let { "${"%.1f".format(it)} кВт·ч/100 км" } ?: "—",
+                                                        Modifier.weight(1f)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -861,6 +873,11 @@ private fun TelemetryProApp(
                                             )
                                         }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            TripStatTile(
+                                                "Энергия",
+                                                trip.energyConsumedKwh?.let { "${"%.1f".format(it)} кВт·ч" } ?: "—",
+                                                Modifier.weight(1f)
+                                            )
                                             TripStatTile(
                                                 "Средний расход",
                                                 tripSummary.averageConsumptionKwhPer100Km?.let {
