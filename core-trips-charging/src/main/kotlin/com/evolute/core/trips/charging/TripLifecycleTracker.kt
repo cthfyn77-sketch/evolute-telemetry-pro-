@@ -4,29 +4,39 @@ import com.evolute.core.contracts.TripRecord
 import java.time.Instant
 import java.util.UUID
 
+/**
+ * Starts a trip only after READY and independently confirmed vehicle movement of at least 500 m.
+ * The adapter must derive movement from vehicle odometer/vehicle signals; phone GPS is not accepted.
+ */
 data class TripStartEvidence(
-    val ignitionOn: Boolean?,
-    val parked: Boolean?,
+    val ready: Boolean?,
+    val movementConfirmed: Boolean,
+    val distanceFromAnchorKm: Double,
     val odometerKm: Double,
     val socPercent: Double?
 )
 
+/** A stop is accepted only from an explicit, confirmed vehicle-side termination event. */
 data class TripStopEvidence(
-    val ignitionOn: Boolean?,
-    val parked: Boolean?,
+    val terminationConfirmed: Boolean,
     val odometerKm: Double,
     val socPercent: Double?
 )
 
-/** Trip boundaries are driven only by ignition and parking state; GPS and READY are not used. */
 class TripLifecycleTracker {
     private var active: TripRecord? = null
 
     @Synchronized
     fun observeStart(evidence: TripStartEvidence, at: Instant): TripRecord? {
-        if (active != null || evidence.ignitionOn != true || evidence.parked != false ||
-            !evidence.odometerKm.isFinite() || evidence.odometerKm < 0.0
+        if (active != null ||
+            evidence.ready != true ||
+            !evidence.movementConfirmed ||
+            !evidence.distanceFromAnchorKm.isFinite() ||
+            evidence.distanceFromAnchorKm < 0.5 ||
+            !evidence.odometerKm.isFinite() ||
+            evidence.odometerKm < 0.0
         ) return null
+
         return TripRecord(
             UUID.randomUUID().toString(), at, null, evidence.odometerKm,
             null, evidence.socPercent, null, "ACTIVE"
@@ -36,9 +46,11 @@ class TripLifecycleTracker {
     @Synchronized
     fun observeStop(evidence: TripStopEvidence, at: Instant): TripRecord? {
         val current = active ?: return null
-        if (!(evidence.ignitionOn == false || evidence.parked == true) ||
-            !evidence.odometerKm.isFinite() || evidence.odometerKm < current.startOdometerKm
+        if (!evidence.terminationConfirmed ||
+            !evidence.odometerKm.isFinite() ||
+            evidence.odometerKm < current.startOdometerKm
         ) return null
+
         return current.copy(
             endedAtUtc = at,
             endOdometerKm = evidence.odometerKm,
