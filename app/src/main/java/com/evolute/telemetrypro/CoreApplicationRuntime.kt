@@ -228,8 +228,10 @@ class CoreApplicationRuntime(
     ) = com.evolute.telemetrypro.data.HomeConsumptionAnalyzer.analyze(trips, currentDriving)
 
     fun chargingHistoryReport(
-        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples()
-    ) = com.evolute.telemetrypro.data.ChargingSessionAnalyzer.analyze(samples)
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
+        persistedSessions: List<ChargingSessionRecord> = snapshotDb.loadChargingSessions(),
+        nowMs: Long = System.currentTimeMillis()
+    ) = com.evolute.telemetrypro.data.ChargingSessionAnalyzer.analyze(samples, persistedSessions, nowMs)
 
     fun drivingEfficiencyReport(
         samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples()
