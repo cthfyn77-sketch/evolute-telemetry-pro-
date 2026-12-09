@@ -98,6 +98,16 @@ class TripHistoryStateTest {
     }
 
     @Test
+    fun oneActiveSnapshotCreatesAnOpenTripWithoutOdometerMovement() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1, 50.0, true, false)
+        ), nowMs = 60_000L)
+        assertEquals(1, report.trips.size)
+        assertFalse(report.trips.single().completed)
+        assertEquals(0.0, report.trips.single().distanceKm, 0.0001)
+    }
+
+    @Test
     fun missingIgnitionAndParkingDoesNotStartTrip() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 50.0, null, null),

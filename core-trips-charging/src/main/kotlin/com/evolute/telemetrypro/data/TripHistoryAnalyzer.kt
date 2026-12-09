@@ -141,7 +141,7 @@ object TripHistoryAnalyzer {
             .sortedBy { it.capturedAtMs }
             .distinctBy { it.capturedAtMs }
             .toList()
-        if (samples.size < 2) return Report(emptyList(), 0, 0, samples.size, 0.0, null)
+        if (samples.isEmpty()) return Report(emptyList(), 0, 0, 0, 0.0, null)
 
         val trips = mutableListOf<Trip>()
         var start: TripHistorySample? = null
