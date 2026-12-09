@@ -1,6 +1,5 @@
 package com.evolute.telemetrypro.data
 
-import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.evolute.core.contracts.TripRecord
 import org.junit.After
@@ -9,6 +8,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.time.Instant
@@ -20,7 +20,7 @@ class SnapshotBackupManagerTest {
     private lateinit var database: SnapshotDb
 
     @Before fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
+        context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         database = SnapshotDb.get(context)
