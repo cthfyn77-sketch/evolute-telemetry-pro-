@@ -44,26 +44,35 @@ class RangeEstimator {
     fun estimate(remainingSocPercent: Double, oemRangeKm: Double?): Estimate? {
         if (!remainingSocPercent.isFinite() || remainingSocPercent !in 0.0..100.0) return null
         val intervals = buildList {
-            for (index in 1 until samples.size) {
-                val previous = samples[index - 1]
-                val next = samples[index]
+            var anchor: Sample? = samples.firstOrNull()
+            for (next in samples.drop(1)) {
+                val previous = anchor ?: run { anchor = next; continue }
+                val elapsed = next.capturedAtMillis - previous.capturedAtMillis
                 val distance = next.odometerKm - previous.odometerKm
                 val drop = previous.socPercent - next.socPercent
-                val charging = previous.charging || next.charging
-                val rollback = distance < 0.0
-                val stationary = distance == 0.0 && drop > 0.0
-                val offline = !previous.online || !next.online
-                val elapsed = next.capturedAtMillis - previous.capturedAtMillis
-                val telemetryGap = elapsed > 90_000L
-                val valid = distance > 0.0 && drop > 0.0 && drop / distance <= 20.0 &&
-                    !charging && !rollback && !stationary && !offline && !telemetryGap && elapsed > 0L
+                val invalidSegment = !previous.online || !next.online ||
+                    previous.charging || next.charging || elapsed <= 0L || elapsed > 90_000L ||
+                    distance < 0.0
+                if (invalidSegment || drop < 0.0) {
+                    anchor = next
+                    continue
+                }
+                if (drop == 0.0) continue
+                val stationary = distance <= 0.0
+                val plausible = !stationary && drop / distance <= 20.0
                 add(
                     RangeInterval(
                         distance, drop,
-                        if (valid) DataQualityStatus.VALID else DataQualityStatus.SUSPECT,
-                        charging, rollback, telemetryGap, stationary
+                        if (plausible) DataQualityStatus.VALID else DataQualityStatus.SUSPECT,
+                        containsCharging = false,
+                        odometerRollback = false,
+                        telemetryGap = false,
+                        stationarySocDrop = stationary
                     )
                 )
+                // Every SOC change closes one measured event. Stable-SOC samples before
+                // the change remain part of its odometer distance.
+                anchor = next
             }
         }
         val result = core.estimate(

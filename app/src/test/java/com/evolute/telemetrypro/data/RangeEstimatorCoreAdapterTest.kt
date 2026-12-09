@@ -30,7 +30,7 @@ class RangeEstimatorCoreAdapterTest {
         val estimator = estimatorWith(listOf(1.0 to 1.0, 2.0 to 1.0, 3.0 to 1.0, 4.0 to 2.0))
         val result = estimator.estimate(75.0, 250.0)!!
         assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES, result.source)
-        assertEquals(112.5, result.rangeKm, 0.0001)
+        assertEquals(175.0, result.rangeKm, 0.0001)
         assertEquals(9.0, result.distanceWindowKm, 0.0001)
     }
 
@@ -44,3 +44,4 @@ class RangeEstimatorCoreAdapterTest {
         assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE, estimator.estimate(77.0, 250.0)!!.source)
     }
 }
+
