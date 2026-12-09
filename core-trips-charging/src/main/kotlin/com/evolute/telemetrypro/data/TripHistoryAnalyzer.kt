@@ -334,31 +334,42 @@ object TripHistoryAnalyzer {
             val lifecycleEndMs = record.endedAtUtc?.toEpochMilli() ?: nowMs
             val index = merged.indices
                 .filter { candidateIndex ->
-                    val candidateStart = merged[candidateIndex].startedAtMs
+                    val candidate = merged[candidateIndex]
+                    val candidateStart = candidate.startedAtMs
                     kotlin.math.abs(candidateStart - startedAtMs) <= STATE_CONFIRMATION_GAP_MS ||
-                        candidateStart in (startedAtMs - STATE_CONFIRMATION_GAP_MS)..(lifecycleEndMs + STATE_CONFIRMATION_GAP_MS)
+                        candidateStart in (startedAtMs - STATE_CONFIRMATION_GAP_MS)..(lifecycleEndMs + STATE_CONFIRMATION_GAP_MS) ||
+                        startedAtMs in candidate.startedAtMs..candidate.endedAtMs
                 }
                 .minByOrNull { candidateIndex ->
                     kotlin.math.abs(merged[candidateIndex].startedAtMs - startedAtMs)
                 } ?: -1
             if (index >= 0) {
                 val existing = merged[index]
+                val lifecycleStart = kotlin.math.abs(existing.startedAtMs - startedAtMs) <= STATE_CONFIRMATION_GAP_MS ||
+                    startedAtMs < existing.startedAtMs
+                val laterLifecycleSegment = startedAtMs > existing.startedAtMs + STATE_CONFIRMATION_GAP_MS
+                val useRecordEnd = laterLifecycleSegment || endedAtMs >= existing.endedAtMs
+                val mergedStartOdometer = if (lifecycleStart) recordStartOdometer ?: existing.startOdometerKm else existing.startOdometerKm
+                val mergedEndOdometer = if (useRecordEnd) recordEndOdometer ?: existing.endOdometerKm else existing.endOdometerKm
                 val persistedDistance = if (
-                    recordStartOdometer != null && recordEndOdometer != null
-                ) (recordEndOdometer - recordStartOdometer).coerceAtLeast(0.0) else null
+                    mergedStartOdometer != null && mergedEndOdometer != null
+                ) (mergedEndOdometer - mergedStartOdometer).coerceAtLeast(0.0) else null
+                val mergedStartSoc = if (lifecycleStart) recordStartSoc ?: existing.startSocPercent else existing.startSocPercent
+                val mergedEndSoc = if (useRecordEnd) recordEndSoc ?: existing.endSocPercent else existing.endSocPercent
+                val measuredSocDrop = if (mergedStartSoc != null && mergedEndSoc != null) {
+                    (mergedStartSoc - mergedEndSoc).coerceAtLeast(0.0)
+                } else existing.efficiencySocConsumedPercent
                 merged[index] = existing.copy(
-                    startedAtMs = startedAtMs,
-                    endedAtMs = endedAtMs,
-                    startOdometerKm = recordStartOdometer ?: existing.startOdometerKm,
-                    endOdometerKm = recordEndOdometer ?: existing.endOdometerKm,
+                    startedAtMs = if (lifecycleStart) startedAtMs else existing.startedAtMs,
+                    endedAtMs = if (useRecordEnd) maxOf(existing.endedAtMs, endedAtMs) else existing.endedAtMs,
+                    startOdometerKm = mergedStartOdometer,
+                    endOdometerKm = mergedEndOdometer,
                     distanceKm = persistedDistance ?: existing.distanceKm,
-                    startSocPercent = recordStartSoc ?: existing.startSocPercent,
-                    endSocPercent = recordEndSoc ?: existing.endSocPercent,
-                    efficiencySocConsumedPercent = if (
-                        existing.efficiencySocConsumedPercent > 0.0 ||
-                        recordStartSoc == null || recordEndSoc == null
-                    ) existing.efficiencySocConsumedPercent else
-                        (recordStartSoc - recordEndSoc).coerceAtLeast(0.0),
+                    startSocPercent = mergedStartSoc,
+                    endSocPercent = mergedEndSoc,
+                    efficiencySocConsumedPercent = if (existing.efficiencySocConsumedPercent > 0.0) {
+                        existing.efficiencySocConsumedPercent
+                    } else measuredSocDrop,
                     completed = record.endedAtUtc != null,
                     distanceAvailable = persistedDistance != null || existing.distanceAvailable
                 )
