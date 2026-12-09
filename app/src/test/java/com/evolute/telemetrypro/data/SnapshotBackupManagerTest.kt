@@ -2,6 +2,7 @@ package com.evolute.telemetrypro.data
 
 import android.content.Context
 import com.evolute.core.contracts.TripRecord
+import com.evolute.core.contracts.ChargingSessionRecord
 import com.evolute.core.contracts.AuditRecord
 import com.evolute.core.contracts.CoreResult
 import org.junit.After
@@ -49,6 +50,18 @@ class SnapshotBackupManagerTest {
 
     @Test fun backupAndRestoreRoundTripRestoresVerifiedDatabase() {
         database.saveTrip(trip("trip-before"))
+        database.saveChargingSession(
+            ChargingSessionRecord(
+                "charge-before",
+                Instant.parse("2026-12-09T14:00:00Z"),
+                Instant.parse("2026-12-09T15:00:00Z"),
+                Instant.parse("2026-12-09T14:10:00Z"),
+                Instant.parse("2026-12-09T14:50:00Z"),
+                "COMPLETED",
+                28.5,
+                32.0
+            )
+        )
         val audit = AuditRecord(
             auditId = "backup-audit",
             operationId = "backup-operation",
@@ -72,6 +85,9 @@ class SnapshotBackupManagerTest {
         assertTrue(restored.reasonCode, restored.success)
         val trips = SnapshotDb.get(context).loadTrips()
         assertEquals(listOf("trip-before"), trips.map { it.tripId })
+        val restoredCharge = SnapshotDb.get(context).loadChargingSessions().single()
+        assertEquals(28.5, restoredCharge.batteryTemperatureBeforeC!!, 0.001)
+        assertEquals(32.0, restoredCharge.batteryTemperatureAfterC!!, 0.001)
         assertEquals(listOf(audit), SnapshotDb.get(context).recordsForOperation("backup-operation"))
         assertTrue(SnapshotDb.get(context).verifyAuditIntegrity())
     }
