@@ -18,7 +18,9 @@ data class ServerTripSummary(
             val segmentStartSeconds = json.longOrNull("segment_start_time")
             val segmentEndSeconds = json.longOrNull("segment_end_time")
             return ServerTripSummary(
-                travelId = json.longOrNull("travel_id"),
+                // detail_ref is transient and exists only to request server details;
+                // legacy travel_id remains accepted by the parser for fixtures.
+                travelId = json.longOrNull("detail_ref") ?: json.longOrNull("travel_id"),
                 segmentStartTimeSeconds = segmentStartSeconds,
                 startedAtMs = json.longOrNull("start_date")
                     ?: segmentStartSeconds?.times(1_000L),
