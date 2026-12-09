@@ -41,6 +41,7 @@ class SnapshotBackupManager(
             outputFile.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("BACKUP_DIRECTORY_CREATE_FAILED") }
             if (outputFile.exists()) throw IOException("BACKUP_DESTINATION_EXISTS")
             val helper = SnapshotDb.get(appContext)
+            if (!helper.verifyAuditIntegrity()) throw IOException("BACKUP_AUDIT_CHAIN_INVALID")
             helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { while (it.moveToNext()) Unit }
             helper.closeForMaintenance()
             if (!databaseFile.isFile) throw IOException("BACKUP_DATABASE_MISSING")
@@ -152,6 +153,9 @@ class SnapshotBackupManager(
             }
             try {
                 validateDatabase(databaseFile, schema)
+                if (!SnapshotDb.get(appContext).verifyAuditIntegrity()) {
+                    throw IOException("RESTORE_AUDIT_CHAIN_INVALID")
+                }
                 rollback.delete()
                 BackupOperationResult(true, "RESTORE_COMPLETED", schema, actualDigest)
             } catch (error: Exception) {
@@ -160,6 +164,7 @@ class SnapshotBackupManager(
                 throw IOException("RESTORE_POST_SWAP_VALIDATION_FAILED", error)
             }
         } catch (error: Exception) {
+            runCatching { SnapshotDb.get(appContext).closeForMaintenance() }
             replacement.delete()
             if (!databaseFile.exists() && rollback.exists()) rollback.renameTo(databaseFile)
             BackupOperationResult(false, error.message?.take(100) ?: "RESTORE_FAILED")
