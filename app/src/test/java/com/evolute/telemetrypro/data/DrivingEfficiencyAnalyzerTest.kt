@@ -7,7 +7,7 @@ class DrivingEfficiencyAnalyzerTest {
     private fun sample(time: Long, odo: Double, soc: Double, online: Boolean = true,
         charging: Boolean = false) = TripHistorySample(time * 3L, odo, soc, online, charging, null)
 
-    @Test fun startsWithDefaultAndGraduallyReplacesItWithThreeSocEvents() {
+    @Test fun usesLatestThreeValidSocChangesWithoutSyntheticBaseline() {
         val report = DrivingEfficiencyAnalyzer.analyze(listOf(
             sample(1_000, 100.0, 80.0), sample(31_000, 102.0, 79.0),
             sample(61_000, 104.0, 78.0), sample(91_000, 108.0, 76.0)
@@ -97,4 +97,15 @@ class DrivingEfficiencyAnalyzerTest {
         assertEquals(1, report.intervalCount)
         assertEquals(2.0, report.kmPerSocPercent!!, 0.0001)
     }
+
+    @Test fun acceptsFractionalOdometerDistanceBetweenSocChanges() {
+        val report = DrivingEfficiencyAnalyzer.analyze(listOf(
+            sample(1_000, 100.0, 80.0),
+            sample(31_000, 100.4, 79.0)
+        ))
+        assertEquals(0.4, report.distanceKm, 0.0001)
+        assertEquals(1, report.intervalCount)
+        assertEquals(0.4, report.kmPerSocPercent!!, 0.0001)
+    }
+
 }
