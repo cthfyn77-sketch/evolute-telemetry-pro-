@@ -94,6 +94,9 @@ import com.evolute.telemetrypro.data.HomeMileageAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.lifecycleScope
+import java.io.File
+import java.io.FileOutputStream
 
 private val Graphite = Color(0xFF101820)
 private val Panel = Color(0xFF1B2933)
@@ -117,6 +120,75 @@ private data class RefreshState(
 
 class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
+    private var backupStatus by mutableStateOf("Резервная копия ещё не создавалась")
+
+    private val backupExportLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            backupStatus = "Создаём резервную копию…"
+            backupStatus = runCatching {
+                withContext(Dispatchers.IO) {
+                    val file = File(cacheDir, "evolute_telemetry_backup_export.zip")
+                    file.delete()
+                    val result = (application as EvoluteTelemetryApplication).coreRuntime.backupManager.createBackup(file)
+                    if (!result.success) throw IOException(result.reasonCode)
+                    try {
+                        val output = contentResolver.openOutputStream(uri, "w")
+                            ?: throw IOException("Не удалось открыть файл назначения")
+                        file.inputStream().use { input -> output.use { input.copyTo(it) } }
+                        "Резервная копия создана • SHA-256 \${result.sha256}"
+                    } finally {
+                        file.delete()
+                    }
+                }
+            }.getOrElse { "Ошибка резервного копирования: \${it.message ?: "неизвестная ошибка"}" }
+        }
+    }
+
+    private val backupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            backupStatus = "Проверяем резервную копию…"
+            stopService(Intent(this@MainActivity, CollectorService::class.java))
+            val message = runCatching {
+                withContext(Dispatchers.IO) {
+                    val file = File(cacheDir, "evolute_telemetry_backup_import.zip")
+                    file.delete()
+                    try {
+                        val input = contentResolver.openInputStream(uri)
+                            ?: throw IOException("Не удалось открыть выбранную копию")
+                        input.use { source ->
+                            FileOutputStream(file).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val count = source.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    if (total > 512L * 1024L * 1024L) throw IOException("Файл резервной копии слишком большой")
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                        val result = (application as EvoluteTelemetryApplication).coreRuntime.backupManager.restoreBackup(file)
+                        if (result.success) {
+                            "Восстановление завершено • перезапустите приложение для обновления всех компонентов"
+                        } else {
+                            "Восстановление отклонено: \${result.reasonCode}"
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                }
+            }.getOrElse { "Ошибка восстановления: \${it.message ?: "неизвестная ошибка"}" }
+            backupStatus = message
+            if (runCatching { tokenStore.get() != null }.getOrDefault(false)) {
+                runCatching { ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, CollectorService::class.java)) }
+            }
+        }
+    }
 
     private fun ensurePython() {
         if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
@@ -241,7 +313,10 @@ class MainActivity : ComponentActivity() {
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onBatteryConsumption = { analyzeBatteryConsumptionInCore(SnapshotDb.get(this).tripHistorySamples()) }
+                onBatteryConsumption = { analyzeBatteryConsumptionInCore(SnapshotDb.get(this).tripHistorySamples()) },
+                backupStatus = backupStatus,
+                onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
+                onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
             )
         }
     }
@@ -270,7 +345,10 @@ private fun TelemetryProApp(
     onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
-    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report
+    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report,
+    backupStatus: String,
+    onCreateBackup: () -> Unit,
+    onRestoreBackup: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
@@ -861,6 +939,16 @@ private fun TelemetryProApp(
                             coreDiagnostic,
                             diagnosticDetails.ifBlank { "Состояние ядра, ограничений и актуальности телеметрии" }
                         )
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onCreateBackup, modifier = Modifier.weight(1f)) {
+                                Text("Создать копию")
+                            }
+                            OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
+                                Text("Восстановить")
+                            }
+                        }
+                        Text(backupStatus, color = Muted, fontSize = 11.sp)
                     }
                 }
                 }
