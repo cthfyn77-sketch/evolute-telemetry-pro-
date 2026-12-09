@@ -178,6 +178,15 @@ class CoreApplicationRuntimePipelineTest {
             operation.operationId, 0, com.evolute.core.contracts.OperationState.VALIDATING
         ) as CoreResult.Success
         assertEquals(1L, transitioned.value.stateVersion)
+        val versionGap = runCatching {
+            runtime.snapshotDb.saveOperation(
+                transitioned.value.copy(
+                    state = com.evolute.core.contracts.OperationState.SUCCEEDED,
+                    stateVersion = 3
+                )
+            )
+        }.exceptionOrNull()
+        assertTrue(versionGap is IllegalStateException)
 
         val audit = com.evolute.core.contracts.AuditRecord(
             auditId = "audit-reopen",
@@ -206,6 +215,12 @@ class CoreApplicationRuntimePipelineTest {
         val restoredOperation = restored.operations.get(operation.operationId)
         assertEquals(com.evolute.core.contracts.OperationState.VALIDATING, restoredOperation!!.state)
         assertEquals(1L, restoredOperation.stateVersion)
+        val appendOnlyHistory = runCatching {
+            restored.snapshotDb.writableDatabase.execSQL(
+                "UPDATE operation_transitions SET state='FAILED' WHERE operation_id='\${operation.operationId}' AND state_version=1"
+            )
+        }.isFailure
+        assertTrue(appendOnlyHistory)
         assertEquals(
             listOf(
                 com.evolute.core.contracts.OperationState.REGISTERED,
