@@ -9,6 +9,8 @@ import java.security.Signature
 import java.time.Duration
 import java.time.Instant
 
+data class SafetyTokenEnvelope(val claims: SafetyTokenClaims, val signatureBytes: ByteArray)
+
 fun interface SafetyTokenReplayStore {
     /** Atomically records a token ID. Returns false when it has already been consumed. */
     fun consumeOnce(tokenId: String, expiresAtUtc: Instant): Boolean
