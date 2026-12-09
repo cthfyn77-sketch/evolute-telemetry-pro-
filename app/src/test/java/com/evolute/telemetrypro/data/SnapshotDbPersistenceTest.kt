@@ -486,6 +486,19 @@ class SnapshotDbPersistenceTest {
             status TEXT NOT NULL
         )""")
         legacy.execSQL("CREATE INDEX idx_trip_records_started ON trip_records(started_at_utc)")
+        legacy.execSQL("""CREATE TABLE samples(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            captured_at TEXT NOT NULL,
+            captured_ms INTEGER NOT NULL,
+            api_updated_at TEXT,
+            soc REAL NOT NULL,
+            odometer REAL NOT NULL,
+            stock_range REAL,
+            online INTEGER NOT NULL,
+            ready INTEGER NOT NULL,
+            charging INTEGER NOT NULL,
+            sensors_json TEXT NOT NULL
+        )""")
         legacy.execSQL("""INSERT INTO trip_records VALUES(
             'legacy-trip','2026-12-09T10:00:00Z',NULL,123.4,NULL,80.0,NULL,'ACTIVE'
         )""")
