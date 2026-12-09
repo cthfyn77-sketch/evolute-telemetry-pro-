@@ -348,6 +348,48 @@ class CoreApplicationRuntime(
         return "Core: ${report.coreLifecycleState} • ${report.findings.size} замечаний\n$findings"
     }
 
+    /**
+     * Export a structured, privacy-minimized diagnostic report. No access tokens,
+     * phone numbers, raw sensor payloads or vehicle identifiers are included.
+     */
+    fun diagnosticExportJson(): String {
+        val report = diagnosticReport()
+        val collection = CollectionDiagnostics.snapshot(appContext)
+        return JSONObject().apply {
+            put("format_version", 1)
+            put("generated_at_utc", report.generatedAtUtc.toString())
+            put("app_version", report.appVersion)
+            put("database_schema_version", report.databaseSchemaVersion)
+            put("core_lifecycle_state", report.coreLifecycleState)
+            put("lifecycle_version", report.lifecycleVersion)
+            put("active_restrictions", org.json.JSONArray().apply {
+                report.activeRestrictions.sorted().forEach(::put)
+            })
+            put("findings", org.json.JSONArray().apply {
+                report.findings.forEach { finding ->
+                    put(JSONObject().apply {
+                        put("component_id", finding.componentId)
+                        put("severity", finding.severity.name)
+                        put("reason_code", finding.reasonCode)
+                        put("detected_at_utc", finding.detectedAtUtc.toString())
+                        put("affected_capabilities", org.json.JSONArray().apply {
+                            finding.affectedCapabilities.sorted().forEach(::put)
+                        })
+                        put("corrective_action_required", finding.correctiveActionRequired)
+                    })
+                }
+            })
+            put("collection", JSONObject().apply {
+                put("last_outcome", collection.lastOutcome)
+                put("last_success_at_utc", collection.lastSuccessAtMs?.let {
+                    java.time.Instant.ofEpochMilli(it).toString()
+                })
+                put("failure_count", collection.failureCount)
+                put("last_failure_code", collection.lastFailureCode)
+            })
+        }.toString(2)
+    }
+
     /** Read-only runtime health snapshot; unknown telemetry freshness is reported as unknown. */
     fun diagnosticReport(): DiagnosticReport {
         val state = lifecycle.snapshot()
