@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - work/0.4.2-evaassist-single-core
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
