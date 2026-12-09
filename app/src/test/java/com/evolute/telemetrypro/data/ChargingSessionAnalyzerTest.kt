@@ -100,14 +100,13 @@ class ChargingSessionAnalyzerTest {
 
         assertEquals(1, report.sessions.size)
         val session = report.sessions.single()
-        assertEquals(Status.COMPLETED, session.status)
+        assertEquals(ChargingSessionAnalyzer.Status.COMPLETED, session.status)
         assertNull(session.startSocPercent)
         assertNull(session.endSocPercent)
         assertEquals(connectedAt.plusSeconds(120).toEpochMilli(), session.firstEnergyAtMs)
         assertEquals(connectedAt.plusSeconds(540).toEpochMilli(), session.lastEnergyAtMs)
         assertEquals(29.5, session.batteryTemperatureBeforeC!!, 0.001)
         assertEquals(33.0, session.batteryTemperatureAfterC!!, 0.001)
-        assertNotNull(session)
     }
 
 }
