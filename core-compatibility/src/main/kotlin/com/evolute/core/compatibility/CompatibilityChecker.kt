@@ -9,7 +9,8 @@ class CompatibilityChecker(private val clock:()->Instant=Instant::now) {
    val actual=actualVersions[requirement.componentId]
    if(actual==null) violations += "MISSING_COMPONENT:${requirement.componentId}"
    else if(compareVersions(actual,requirement.minimumVersion)<0) violations += "VERSION_TOO_OLD:${requirement.componentId}"
-   else if(requirement.maximumExclusiveVersion!=null && compareVersions(actual,requirement.maximumExclusiveVersion)>=0) violations += "VERSION_TOO_NEW:${requirement.componentId}"
+   val maximum=requirement.maximumExclusiveVersion
+   if(actual!=null && maximum!=null && compareVersions(actual,maximum)>=0) violations += "VERSION_TOO_NEW:${requirement.componentId}"
    requirement.requiredContractVersions.forEach { (id,required) ->
     val contract=actualContractVersions[id]
     if(contract==null || compareVersions(contract,required)<0) violations += "CONTRACT_INCOMPATIBLE:$id"
