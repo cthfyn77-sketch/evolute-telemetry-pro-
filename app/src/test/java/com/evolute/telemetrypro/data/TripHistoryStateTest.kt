@@ -94,22 +94,31 @@ class TripHistoryStateTest {
         assertEquals(1, report.trips.size)
         assertTrue(report.trips.single().completed)
         assertEquals(0.7, report.trips.single().distanceKm, 0.0001)
-        assertEquals(2 * 60_000L, report.trips.single().startedAtMs)
+        assertEquals(1 * 60_000L, report.trips.single().startedAtMs)
     }
 
     @Test
-    fun ignitionAndParkingStateStartsTripWithoutAnyMinimumDistance() {
+    fun missingIgnitionAndParkingDoesNotStartTrip() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 50.0, null, null),
             sample(2, 50.1, null, null),
-            sample(3, 50.2, null, null),
-            sample(4, 50.3, null, null),
-            sample(5, 50.4, null, null),
-            sample(6, 50.5, null, null)
+            sample(3, 50.2, null, null)
+        ), nowMs = 3 * 60_000L)
+        assertTrue(report.trips.isEmpty())
+    }
+
+    @Test
+    fun ignitionAndParkingStateStartsAndEndsTripWithoutAnyMinimumDistance() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1, 50.0, false, true),
+            sample(2, 50.0, true, false),
+            sample(3, 50.0, false, true)
         ), nowMs = 3 * 60_000L)
         assertEquals(1, report.trips.size)
-        assertEquals(0.0, report.trips.single().distanceKm, 0.0001)
-        assertEquals(1 * 60_000L, report.trips.single().startedAtMs)
+        val trip = report.trips.single()
+        assertEquals(0.0, trip.distanceKm, 0.0001)
+        assertEquals(2 * 60_000L, trip.startedAtMs)
+        assertEquals(3 * 60_000L, trip.endedAtMs)
     }
 
     @Test
