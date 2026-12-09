@@ -50,6 +50,27 @@ class OperationRegistry(
         CoreResult.Success(record)
     }
 
+    /**
+     * A process restart makes in-flight external work indeterminate. Never resume or
+     * replay it automatically: persist UNKNOWN so a caller must reconcile first.
+     */
+    fun recoverInterruptedOperations(): List<OperationRecord> = synchronized(lock) {
+        records.values
+            .filter { it.state in setOf(OperationState.PENDING, OperationState.RUNNING, OperationState.RECONCILING) }
+            .sortedBy { it.createdAtUtc }
+            .map { current ->
+                val recovered = current.copy(
+                    state = OperationState.UNKNOWN,
+                    stateVersion = current.stateVersion + 1L,
+                    updatedAtUtc = clock(),
+                    resultCode = "PROCESS_RESTART_REQUIRES_RECONCILIATION"
+                )
+                repository?.saveOperation(recovered)
+                records[recovered.operationId] = recovered
+                recovered
+            }
+    }
+
     fun get(operationId: String): OperationRecord? = synchronized(lock) {
         records[operationId]
     }
@@ -99,7 +120,7 @@ class OperationRegistry(
             OperationState.PENDING to setOf(OperationState.RUNNING, OperationState.CANCELLED, OperationState.UNKNOWN),
             OperationState.RUNNING to setOf(OperationState.SUCCEEDED, OperationState.FAILED, OperationState.UNKNOWN),
             OperationState.UNKNOWN to setOf(OperationState.RECONCILING),
-            OperationState.RECONCILING to setOf(OperationState.SUCCEEDED, OperationState.FAILED, OperationState.PENDING),
+            OperationState.RECONCILING to setOf(OperationState.SUCCEEDED, OperationState.FAILED, OperationState.PENDING, OperationState.UNKNOWN),
             OperationState.SUCCEEDED to emptySet(),
             OperationState.REJECTED to emptySet(),
             OperationState.FAILED to emptySet(),
