@@ -538,3 +538,149 @@ def analyze_charging_sessions(samples_json: str) -> str:
     sessions.reverse()
     return json.dumps({"sessions": sessions, "sample_count": len(samples)},
                       ensure_ascii=False, separators=(",", ":"))
+
+
+_BATTERY_SENSOR_TERMS = (
+    "voltage", "volt", "temperature", "temp", "coolant", "cabin", "interior",
+    "salon", "ambient", "outside", "outdoor", "climate", "hvac", "setpoint",
+    "settemp", "targettemp", "desiredtemp", "airtemp", "soh", "stateofhealth",
+    "batteryhealth", "current", "amp", "soc", "stateofcharge", "chargelevel",
+)
+
+
+def _is_soc_path(path: str) -> bool:
+    normalized = "".join(ch for ch in path.lower() if ch.isalnum())
+    return "soc" in normalized or "stateofcharge" in normalized or "chargelevel" in normalized
+
+
+def _extract_battery_sensor_values(raw_json: str) -> dict[str, float]:
+    if not raw_json:
+        return {}
+    try:
+        root = json.loads(raw_json)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {}
+    result: dict[str, float] = {}
+
+    def walk(value: Any, path: str, depth: int) -> None:
+        if depth > 6 or len(result) >= 300:
+            return
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, f"{path}.{key}" if path else str(key), depth + 1)
+        elif isinstance(value, list):
+            for index, item in enumerate(value[:12]):
+                walk(item, f"{path}[{index}]", depth + 1)
+        elif value is None or isinstance(value, bool):
+            return
+        else:
+            normalized = "".join(ch for ch in path.lower() if ch.isalnum())
+            if any(term in normalized for term in _BATTERY_SENSOR_TERMS):
+                try:
+                    number = float(str(value).removesuffix("%"))
+                except (TypeError, ValueError):
+                    return
+                if math.isfinite(number):
+                    result[path] = number
+    walk(root, "", 0)
+    return result
+
+
+def _metric_group(path: str) -> str:
+    normalized = "".join(ch for ch in path.lower() if ch.isalnum())
+    if ("12vbattery" in normalized or "auxiliarybattery" in normalized or
+        "auxiliaryvoltage" in normalized or "lowvoltagebattery" in normalized):
+        return "AUXILIARY_BATTERY"
+    if (_is_soc_path(path) or "tractionbattery" in normalized or "packvoltage" in normalized or
+        "packcurrent" in normalized or "packtemp" in normalized or "batteryvoltage" in normalized or
+        "batterycurrent" in normalized or "batterytemp" in normalized or
+        "batteryhealth" in normalized or "stateofhealth" in normalized or "soh" in normalized):
+        return "TRACTION_BATTERY"
+    if any(term in normalized for term in (
+        "cabin", "interior", "salon", "ambient", "outside", "outdoor", "climate",
+        "hvac", "coolant", "setpoint", "targettemp", "desiredtemp"
+    )):
+        return "CLIMATE"
+    return "OTHER"
+
+
+def _metric_priority(path: str) -> int:
+    normalized = "".join(ch for ch in path.lower() if ch.isalnum())
+    if _is_soc_path(path):
+        return 0
+    if "tractionbatterytemp" in normalized or "batterytemp" in normalized or "packtemp" in normalized:
+        return 1
+    if "soh" in normalized or "stateofhealth" in normalized or "batteryhealth" in normalized:
+        return 2
+    if "12vbatteryvoltage" in normalized or "auxiliaryvoltage" in normalized:
+        return 5
+    if "batteryvoltage" in normalized or "packvoltage" in normalized or "voltage" in normalized:
+        return 3
+    if "current" in normalized or "amp" in normalized:
+        return 4
+    return 10
+
+
+def analyze_battery_history(history_json: str) -> str:
+    """Extract, normalize and quality-filter battery/climate sensor series."""
+    try:
+        history = json.loads(history_json)
+        if not isinstance(history, list):
+            history = []
+    except (TypeError, ValueError, json.JSONDecodeError):
+        history = []
+    series: dict[str, list[dict[str, Any]]] = {}
+    soc_path = "SOC"
+    for row in history:
+        if not isinstance(row, dict):
+            continue
+        captured = str(row.get("captured_at") or "").strip().replace("Z", "+00:00")
+        try:
+            at = datetime.fromisoformat(captured)
+            at_ms = int(at.timestamp() * 1000)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        values = _extract_battery_sensor_values(str(row.get("sensors_json") or ""))
+        if soc_path == "SOC":
+            found_soc = next((key for key in values if _is_soc_path(key)), None)
+            if found_soc is not None:
+                soc_path = found_soc
+        for path, value in values.items():
+            series.setdefault(path, []).append({
+                "at_ms": at_ms, "value": value,
+                "odometer": _finite_number(row.get("odometer")),
+            })
+        if not any(_is_soc_path(key) for key in values):
+            soc = _finite_number(row.get("soc"))
+            odo = _finite_number(row.get("odometer"))
+            if soc is not None and 0.0 <= soc <= 100.0:
+                series.setdefault(soc_path, []).append({"at_ms": at_ms, "value": soc, "odometer": odo})
+
+    alerts: list[str] = []
+    metrics: list[dict[str, Any]] = []
+    for path, raw_points in series.items():
+        ordered = sorted(raw_points, key=lambda point: point["at_ms"])
+        if not ordered:
+            continue
+        rejected: set[int] = set()
+        for index in range(1, len(ordered) - 1):
+            before, spike, after = ordered[index - 1:index + 2]
+            if (spike["at_ms"] - before["at_ms"] > 180_000 or
+                after["at_ms"] - spike["at_ms"] > 180_000):
+                continue
+            baseline = before["value"]
+            deviates = abs(spike["value"] - baseline) >= max(abs(baseline) * 0.20, 1.0)
+            returns = abs(after["value"] - baseline) <= max(abs(baseline) * 0.05, 0.5)
+            if deviates and returns:
+                rejected.add(index)
+                alerts.append(f"{path}: одиночный скачок {spike['value']:.2f} — исключён из графика как вероятная ошибка телеметрии")
+        trusted = [point for index, point in enumerate(ordered) if index not in rejected] or ordered
+        values = [point["value"] for point in trusted]
+        metrics.append({
+            "path": path, "latest": values[-1], "min": min(values), "max": max(values),
+            "samples": len(trusted), "change": values[-1] - values[0],
+            "group": _metric_group(path), "points": trusted,
+        })
+    metrics.sort(key=lambda metric: (_metric_priority(metric["path"]), metric["path"].lower()))
+    return json.dumps({"metrics": metrics, "alerts": alerts[:8]},
+                      ensure_ascii=False, separators=(",", ":"))
