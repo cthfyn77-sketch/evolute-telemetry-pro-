@@ -25,7 +25,7 @@ data class DiagnosticInput(
     val generatedAtUtc: Instant
 )
 
-data class DiagnosticReport(
+class DiagnosticReport(
     val appVersion: String,
     val databaseSchemaVersion: Int,
     val coreLifecycleState: String,
