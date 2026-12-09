@@ -108,4 +108,15 @@ class DrivingEfficiencyAnalyzerTest {
         assertEquals(0.4, report.kmPerSocPercent!!, 0.0001)
     }
 
+
+    @Test fun neverInventsSyntheticEfficiencyWhenNoSocChangesExist() {
+        val report = DrivingEfficiencyAnalyzer.analyze(listOf(
+            sample(1_000, 100.0, 80.0),
+            sample(31_000, 100.0, 80.0)
+        ))
+        assertEquals(0, report.intervalCount)
+        assertEquals(null, report.kmPerSocPercent)
+        assertEquals(null, report.socPer100Km)
+    }
+
 }
