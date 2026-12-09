@@ -8,6 +8,40 @@ class ChargingSessionTracker(
     private val repository: TripChargingRepository? = null
 ) {
     private var active: ChargingSessionRecord? = repository?.loadActiveChargingSession()
+    private var previousCableInserted: Boolean? = null
+    private var previousSocPercent: Double? = null
+
+    /**
+     * Consume consecutive online vehicle observations. Cable insertion owns session
+     * boundaries; a measurable SOC rise while connected is the only evidence used
+     * to mark energy transfer. Unknown/offline observations break adjacency but do
+     * not end a persisted cable session.
+     */
+    @Synchronized
+    fun observeTelemetry(cableInserted: Boolean?, socPercent: Double?, at: Instant): ChargingSessionRecord? {
+        if (cableInserted == null) {
+            previousCableInserted = null
+            previousSocPercent = null
+            return active
+        }
+
+        val validSoc = socPercent?.takeIf { it.isFinite() && it in 0.0..100.0 }
+        if (cableInserted) {
+            if (active == null) cableConnected(at)
+            val previousSoc = previousSocPercent
+            if (previousCableInserted == true && previousSoc != null && validSoc != null &&
+                validSoc - previousSoc >= MIN_SOC_INCREASE_PERCENT
+            ) {
+                energyStarted(at)
+            }
+        } else {
+            cableDisconnected(at)
+        }
+
+        previousCableInserted = cableInserted
+        previousSocPercent = if (cableInserted) validSoc else null
+        return active
+    }
 
     @Synchronized
     fun cableConnected(at: Instant): ChargingSessionRecord {
@@ -61,4 +95,8 @@ class ChargingSessionTracker(
 
     @Synchronized
     fun current(): ChargingSessionRecord? = active
+
+    private companion object {
+        const val MIN_SOC_INCREASE_PERCENT = 0.05
+    }
 }
