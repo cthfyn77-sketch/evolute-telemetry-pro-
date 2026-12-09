@@ -57,6 +57,7 @@ class DiagnosticFindingTest {
         assertTrue(report.findings.any { it.reasonCode == "UPDATE_SIGNER_KEY_NOT_PROVISIONED" })
         assertTrue(report.findings.any { it.reasonCode == "TELEMETRY_STALE" })
         assertTrue(report.findings.any { it.reasonCode == "CORE_DEGRADED" })
+        assertFalse(report.isHealthy)
     }
 
     @Test fun unavailableComponentRequiresCorrectiveAction() {
