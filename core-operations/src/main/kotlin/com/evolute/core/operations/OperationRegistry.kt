@@ -1,0 +1,102 @@
+package com.evolute.core.operations
+
+import com.evolute.core.contracts.*
+import java.time.Instant
+import java.util.UUID
+
+class OperationRegistry(
+    private val clock: () -> Instant = Instant::now
+) {
+    private val lock = Any()
+    private val records = linkedMapOf<String, OperationRecord>()
+
+    fun register(
+        definition: OperationDefinition,
+        initiatorId: String,
+        coreInstanceId: String,
+        inputDigest: String,
+        correlationId: String? = null
+    ): CoreResult<OperationRecord> = synchronized(lock) {
+        if (definition.operationType.isBlank() ||
+            definition.definitionVersion.isBlank() ||
+            definition.ownerComponentId.isBlank() ||
+            initiatorId.isBlank() || coreInstanceId.isBlank() || inputDigest.isBlank()
+        ) {
+            return@synchronized CoreResult.Rejected(
+                CoreError(CoreErrorCode.VALIDATION_ERROR, "OPERATION_REGISTRATION_INVALID")
+            )
+        }
+        val now = clock()
+        val record = OperationRecord(
+            operationId = UUID.randomUUID().toString(),
+            operationType = definition.operationType,
+            definitionVersion = definition.definitionVersion,
+            initiatorId = initiatorId,
+            coreInstanceId = coreInstanceId,
+            inputDigest = inputDigest,
+            correlationId = correlationId,
+            state = OperationState.REGISTERED,
+            stateVersion = 0,
+            createdAtUtc = now,
+            updatedAtUtc = now
+        )
+        records[record.operationId] = record
+        CoreResult.Success(record)
+    }
+
+    fun get(operationId: String): OperationRecord? = synchronized(lock) {
+        records[operationId]
+    }
+
+    fun transition(
+        operationId: String,
+        expectedVersion: Long,
+        target: OperationState,
+        resultCode: String? = null
+    ): CoreResult<OperationRecord> = synchronized(lock) {
+        val current = records[operationId] ?: return@synchronized CoreResult.Rejected(
+            CoreError(CoreErrorCode.VALIDATION_ERROR, "OPERATION_NOT_FOUND")
+        )
+        if (current.stateVersion != expectedVersion) {
+            return@synchronized CoreResult.Rejected(
+                CoreError(CoreErrorCode.CONFLICT, "OPERATION_VERSION_CONFLICT")
+            )
+        }
+        if (target !in allowedTransitions.getValue(current.state)) {
+            return@synchronized CoreResult.Rejected(
+                CoreError(CoreErrorCode.CONFLICT, "OPERATION_TRANSITION_NOT_ALLOWED")
+            )
+        }
+        val now = clock()
+        val next = current.copy(
+            state = target,
+            stateVersion = current.stateVersion + 1,
+            updatedAtUtc = now,
+            startedAtUtc = if (target == OperationState.RUNNING) now else current.startedAtUtc,
+            completedAtUtc = if (target in terminalStates) now else current.completedAtUtc,
+            resultCode = resultCode
+        )
+        records[operationId] = next
+        CoreResult.Success(next)
+    }
+
+    private companion object {
+        val terminalStates = setOf(
+            OperationState.SUCCEEDED, OperationState.REJECTED,
+            OperationState.FAILED, OperationState.CANCELLED
+        )
+        val allowedTransitions = mapOf(
+            OperationState.REGISTERED to setOf(OperationState.VALIDATING, OperationState.REJECTED),
+            OperationState.VALIDATING to setOf(OperationState.AUTHORIZED, OperationState.PENDING, OperationState.REJECTED, OperationState.FAILED),
+            OperationState.AUTHORIZED to setOf(OperationState.PENDING, OperationState.REJECTED, OperationState.CANCELLED),
+            OperationState.PENDING to setOf(OperationState.RUNNING, OperationState.CANCELLED, OperationState.UNKNOWN),
+            OperationState.RUNNING to setOf(OperationState.SUCCEEDED, OperationState.FAILED, OperationState.UNKNOWN),
+            OperationState.UNKNOWN to setOf(OperationState.RECONCILING),
+            OperationState.RECONCILING to setOf(OperationState.SUCCEEDED, OperationState.FAILED, OperationState.PENDING),
+            OperationState.SUCCEEDED to emptySet(),
+            OperationState.REJECTED to emptySet(),
+            OperationState.FAILED to emptySet(),
+            OperationState.CANCELLED to emptySet()
+        )
+    }
+}
