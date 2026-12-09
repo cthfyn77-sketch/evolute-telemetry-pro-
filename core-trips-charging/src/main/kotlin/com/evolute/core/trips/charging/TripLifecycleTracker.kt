@@ -5,20 +5,19 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Starts a trip only after READY and independently confirmed vehicle movement of at least 500 m.
- * The adapter must derive movement from vehicle odometer/vehicle signals; phone GPS is not accepted.
+ * Vehicle-side trip lifecycle. READY, movement distance thresholds and phone GPS are
+ * deliberately not lifecycle gates: ignition ON + parking OFF starts a trip; parking ON ends it.
  */
 data class TripStartEvidence(
-    val ready: Boolean?,
-    val movementConfirmed: Boolean,
-    val distanceFromAnchorKm: Double,
+    val ignitionOn: Boolean?,
+    val parked: Boolean?,
     val odometerKm: Double,
     val socPercent: Double?
 )
 
-/** A stop is accepted only from an explicit, confirmed vehicle-side termination event. */
+/** Parking ON is the explicit vehicle-side trip-end signal. */
 data class TripStopEvidence(
-    val terminationConfirmed: Boolean,
+    val parked: Boolean?,
     val odometerKm: Double,
     val socPercent: Double?
 )
@@ -29,10 +28,8 @@ class TripLifecycleTracker {
     @Synchronized
     fun observeStart(evidence: TripStartEvidence, at: Instant): TripRecord? {
         if (active != null ||
-            evidence.ready != true ||
-            !evidence.movementConfirmed ||
-            !evidence.distanceFromAnchorKm.isFinite() ||
-            evidence.distanceFromAnchorKm < 0.5 ||
+            evidence.ignitionOn != true ||
+            evidence.parked != false ||
             !evidence.odometerKm.isFinite() ||
             evidence.odometerKm < 0.0
         ) return null
@@ -46,7 +43,7 @@ class TripLifecycleTracker {
     @Synchronized
     fun observeStop(evidence: TripStopEvidence, at: Instant): TripRecord? {
         val current = active ?: return null
-        if (!evidence.terminationConfirmed ||
+        if (evidence.parked != true ||
             !evidence.odometerKm.isFinite() ||
             evidence.odometerKm < current.startOdometerKm
         ) return null
