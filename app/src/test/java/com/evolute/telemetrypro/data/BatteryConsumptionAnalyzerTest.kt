@@ -215,7 +215,8 @@ class BatteryConsumptionAnalyzerTest {
             TripHistorySample(firstTripStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
             TripHistorySample(firstTripStart + 60_000L, 102.0, 79.0, true, ignitionOn = true, parked = false),
             TripHistorySample(firstTripStart + 3 * 60_000L, 104.0, 79.0, true, ignitionOn = true, parked = false),
-            TripHistorySample(firstTripStart + 18 * 60_000L, 104.0, 79.0, true, ignitionOn = true, parked = false)
+            TripHistorySample(firstTripStart + 18 * 60_000L, 104.0, 79.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(firstTripStart + 18 * 60_000L + 1L, 104.0, 79.0, true, ignitionOn = false, parked = true)
         )
 
         val completedReport = BatteryConsumptionAnalyzer.analyze(
@@ -243,7 +244,7 @@ class BatteryConsumptionAnalyzerTest {
         assertEquals(2, nextTripReport.currentTripPoints.size)
         assertEquals(0.0, nextTripReport.currentTripPoints.first().distanceKm, 0.0001)
         assertTrue(nextTripReport.currentTripPoints.first().estimated)
-        assertEquals(2.0, nextTripReport.currentTripPoints.last().distanceKm, 0.0001)
+        assertEquals(1.0, nextTripReport.currentTripPoints.last().distanceKm, 0.0001)
         assertEquals(26.0,
             nextTripReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
         assertEquals(26.0,
