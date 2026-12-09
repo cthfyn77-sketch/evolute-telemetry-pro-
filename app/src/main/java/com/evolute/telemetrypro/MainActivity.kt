@@ -297,7 +297,8 @@ class MainActivity : ComponentActivity() {
                 },
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
-                onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+                onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
+                onExportDiagnostics = { coreRuntime.diagnosticExportJson() }
             )
         }
     }
