@@ -4,48 +4,43 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RangeEstimatorCoreAdapterTest {
-    private fun estimate(count: Int, chargingAt: Int? = null, drop: Double = 0.5): RangeEstimator.Estimate? {
+    private fun estimatorWith(changes: List<Pair<Double, Double>>): RangeEstimator {
         val estimator = RangeEstimator()
-        for (index in 0..count) {
-            estimator.add(
-                RangeEstimator.Sample(
-                    100.0 + index, 80.0 - index * drop, index * 15_000L,
-                    charging = index == chargingAt, online = true
-                )
-            )
+        var odo = 100.0
+        var soc = 80.0
+        var time = 0L
+        estimator.add(RangeEstimator.Sample(odo, soc, time))
+        changes.forEach { (distance, drop) ->
+            odo += distance
+            soc -= drop
+            time += 15_000L
+            estimator.add(RangeEstimator.Sample(odo, soc, time))
         }
-        return estimator.estimate(80.0 - count * drop, 250.0)
+        return estimator
     }
 
     @Test
-    fun usesOemUntilEightActualOneKmSocChanges() {
-        assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE, estimate(7)!!.source)
+    fun usesOemUntilThreeValidSocChanges() {
+        val estimator = estimatorWith(listOf(2.0 to 1.0, 3.0 to 1.0))
+        assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE, estimator.estimate(78.0, 250.0)!!.source)
     }
 
     @Test
-    fun usesLastEightValidSocChangesAfterThreshold() {
-        val result = estimate(8)!!
-        assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8_SOC_CHANGES, result.source)
-        assertEquals(152.0, result.rangeKm, 0.0001)
-        assertEquals(8.0, result.distanceWindowKm, 0.0001)
+    fun usesThreeLatestSocChangesAndAveragesKmPerPercent() {
+        val estimator = estimatorWith(listOf(1.0 to 1.0, 2.0 to 1.0, 3.0 to 1.0, 4.0 to 2.0))
+        val result = estimator.estimate(75.0, 250.0)!!
+        assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES, result.source)
+        assertEquals(112.5, result.rangeKm, 0.0001)
+        assertEquals(9.0, result.distanceWindowKm, 0.0001)
     }
 
     @Test
     fun chargingChangeIsExcluded() {
-        assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE, estimate(8, chargingAt = 4)!!.source)
-    }
-
-    @Test
-    fun socJumpIntervalIsExcludedWithoutDiscardingFollowingEightValidChanges() {
         val estimator = RangeEstimator()
-        estimator.add(RangeEstimator.Sample(100.0, 100.0, 0))
-        estimator.add(RangeEstimator.Sample(101.0, 79.0, 15_000))
-        for (index in 2..9) {
-            estimator.add(RangeEstimator.Sample(100.0 + index, 79.0 - (index - 1) * 0.5, index * 15_000L))
-        }
-        val result = estimator.estimate(75.0, 250.0)!!
-        assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8_SOC_CHANGES, result.source)
-        assertEquals(150.0, result.rangeKm, 0.0001)
-        assertEquals(8.0, result.distanceWindowKm, 0.0001)
+        estimator.add(RangeEstimator.Sample(100.0, 80.0, 0))
+        estimator.add(RangeEstimator.Sample(101.0, 79.0, 15_000, charging = true))
+        estimator.add(RangeEstimator.Sample(103.0, 78.0, 30_000))
+        estimator.add(RangeEstimator.Sample(106.0, 77.0, 45_000))
+        assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE, estimator.estimate(77.0, 250.0)!!.source)
     }
 }

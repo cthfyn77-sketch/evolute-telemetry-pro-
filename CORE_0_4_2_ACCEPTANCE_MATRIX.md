@@ -1,60 +1,25 @@
-# 0.4.2 acceptance matrix — source audit
+# Evolute Telemetry Pro 0.4.2 — requirement traceability
 
-This matrix is an implementation audit, not a declaration of release readiness. Statuses are based on source inspection and the named automated tests. “Implemented” means the behavior exists in Core; it does not imply the Android runtime is wired to it.
+This is a living implementation traceability matrix. It records confirmed user-agreed requirements and distinguishes source implementation from automated and field verification. It does not invent the missing authoritative 28-contract list.
 
-| Area / acceptance item | Current evidence | Status | Required closure |
-|---|---|---|---|
-| Stable Android application ID | `com.evolute.telemetrypro` in app Gradle config | Implemented | Verify installed 0.4.1 package identity during final compatibility check |
-| Monotonic version code | 0.4.2 uses versionCode 18 | Source verified | Verify 0.4.1 installed version code and final upgrade path |
-| Permanent signing identity | Existing Android workflow verifies certificate fingerprint | Pending fresh run | Confirm same signing certificate as installed 0.4.1; do not build APK yet |
-| EvaAssist read-only transport | Android gateway and Python transport adapter | Source present | End-to-end auth/refresh/telemetry tests and field verification |
-| RAW-before-quality ordering | Core CollectionManager appends before quality assessment | Implemented in Core | Prove same instance/data path reaches normalized samples and UI |
-| Duplicate RAW observations | ObservationRepository and SQLite duplicate/digest checks | Implemented | Add integration test for duplicate and digest conflict through Android adapter |
-| Adaptive polling | Core AdaptivePollingPolicy and CollectionManager | Implemented in Core | Verify actual CollectorService timing, cancellation, and auth pause |
-| Data-quality isolation | Invalid observations are retained in RAW and excluded from samples | Implemented in Core | Add end-to-end persistence/query test |
-| Range estimator policy | Core estimator now requires eight valid actual 1-km SOC-decrease intervals; Android adapter delegates forecast to Core | Implemented + unit tests updated | Fresh CI run; verify the UI displays the Core result |
-| Range exclusions | Charging, rollback, stationary SOC drop, offline/gap and >20% SOC/km excluded | Implemented in adapter/Core | Expand boundary tests and prove persisted samples preserve evidence flags |
-| Energy conversion | Core uses nominal 52 kWh capacity | Implemented | Add end-to-end consistency tests for dashboard, battery and trip views |
-| Weighted average consumption | Core AverageConsumptionCalculator uses last 20 valid completed trips | Core component exists | Replace/verify app-level calculation path; cross-screen consistency tests |
-| Trip start | Core tracker requires READY + confirmed vehicle movement + >=500 m | Implemented in Core | Wire verified vehicle evidence adapter; no phone GPS |
-| Trip stop | Core tracker requires explicit confirmed termination and nondecreasing odometer | Implemented in Core | Define and wire the authoritative vehicle-side termination event |
-| Charging lifecycle | Core tracker models cable-connected / energy-active / cable-disconnected states | Implemented in Core | Durable Android repository and restart recovery |
-| Trip-Charge-Trip link | Core linker enforces 15-minute start and 10-minute resume windows | Implemented in Core | Integration tests with persisted trip/charge records |
-| Battery history analysis | `BatteryHistoryAnalyzer` is in `core-analytics`; app tests cover it | Core-owned | Verify all battery screens consume the same Core report; retain Android-only rendering |
-| Charging analysis/timeline | `ChargingSessionAnalyzer` and `ChargingTimelineAnalyzer` are in `core-trips-charging` | Core-owned algorithms | Verify their inputs come from persisted normalized observations and are consistent with cable-session tracker |
-| Driving efficiency | `DrivingEfficiencyAnalyzer` is in `core-trips-charging` and is used by `TripHistoryAnalyzer` | Core-owned algorithm | Verify current-trip and completed-trip inputs and no alternate calculations |
-| Home mileage | `HomeMileageAnalyzer` is in `core-trips-charging`; its algorithm handles Moscow day boundary, charging and gaps | Core-owned algorithm | Verify production UI input includes correct cable and online state; end-to-end tests |
-| Trip history/consumption | `TripHistoryAnalyzer`, `TripConsumptionAnalyzer` and `TripBatteryComparisonAnalyzer` live in Core modules and are called by MainActivity | Core-owned analytics; lifecycle mismatch | Reconcile active trip policy: current history analyzer uses ignition ON + not parked, while agreed tracker requires READY + confirmed movement + 500 m; wire one authoritative lifecycle and durable state |
-| Single Core composition root | CollectorService has been changed to use application-scoped CoreApplicationRuntime and its single CollectionManager | Partially integrated; fresh CI pending | Verify the latest commit compiles; wire durable trip/charge state and shared persisted observation feed to all analytics |
-| Operation registry durability | OperationRegistry is in-memory | Incomplete | Durable repository, idempotency/reconciliation and restart tests |
-| Configuration durability | ConfigurationRepository is in-memory | Incomplete | Durable versioned storage, schema migration and recovery tests |
-| Audit durability | AuditTrail is in-memory | Incomplete | Durable append-only audit store and fail-closed tests |
-| Safety Gate / tokens | SafetyGate exists; no complete runtime/token adapter | Incomplete | Wire every protected operation; cryptographic token issuance/verification and Keystore tests |
-| Update package verification | UpdateCoordinator trusts a Boolean signatureValid | Incomplete | Real cryptographic package signature verifier and tamper tests |
-| Diagnostics | DiagnosticFinding model exists; runtime aggregation/UI incomplete | Incomplete | Runtime health probes, evidence-linked report, recovery and UI integration |
-| Contract coverage (28 items) | Repository has five contract source files; no authoritative 28-item TЗ list found; ContractModelTest is narrow | Blocked by missing source of truth | Import exact 28 requirements, map each to schema/producer/consumer/version/negative test |
-| Backup/restore | No complete implementation verified | Incomplete | Backup format, integrity, restore drills and interrupted-restore tests |
-| Database migrations | SnapshotDb is versioned; only migration visible in current source is v1→v2 RAW table creation | Partial | Test upgrade from real 0.4.1 database fixture and data preservation |
-| Retention / storage bounds | No complete policy verified | Incomplete | Define limits, pruning behavior, RAW retention and audit retention tests |
-| RPO / RTO / numeric NFR | No authoritative numeric targets verified | Blocked | Recover exact targets from TЗ and measure them |
-| Android lifecycle/background | Foreground service exists; full device matrix not tested | Incomplete | API 26–35 process death, FGS timeout, reboot and network transition tests |
-| Vehicle signal semantics | READY/odometer/cable semantics not field-verified | Incomplete | Validate actual EvaAssist fields, freshness and update frequency in vehicle |
-| Full CI | No-APK workflow expanded; first run failed on stale enum references, which were fixed afterward | Pending | Obtain fresh green run for all app/Core/Python checks |
-| APK packaging | Explicitly excluded from current verification workflow | Intentionally deferred | Build only after explicit user request |
+| ID | Requirement | Implementation evidence | Automated evidence | Field evidence | Status |
+|---|---|---|---|---|---|
+| CORE-01 | One Core pipeline from telemetry collection through normalized observations to analytics and presentation | `CoreApplicationRuntime`, `CollectionManager`, `SnapshotDb`, Core analyzers, `MainActivity` | Existing module tests; end-to-end single-path tests still required | Not run | PARTIAL |
+| RANGE-01 | Range from odometer distance / SOC percentage-point changes; smooth the latest 3 valid SOC changes | `core-analytics/RangeEstimator.kt`, Android `data/RangeEstimator.kt` | Core and Android adapter tests added/updated in this change | Requires car data | IMPLEMENTED — CI PENDING |
+| TRIP-01 | Active trip is ignition ON + parking OFF; READY, phone GPS and 500 m threshold are not trip-boundary requirements | `TripHistoryAnalyzer.currentDrivingState` and `analyzeByVehicleState` | Existing trip-history tests; lifecycle tracker reconciliation pending | Requires car data | PARTIAL |
+| STATE-01 | Trip and charging sessions survive process death and recover after restart | Snapshot DB currently persists telemetry samples only | Persistence/restart tests required | Not run | NOT IMPLEMENTED |
+| OPS-01 | Operation registry survives process death, with versioned transitions and reconciliation | `OperationRegistry` currently in-memory | Restart and conflict tests required | Not run | NOT IMPLEMENTED |
+| AUDIT-01 | Audit is durable and append-only; protected operations fail closed if audit is unavailable | `AuditTrail` currently in-memory | Integrity/tamper/failure tests required | Not run | NOT IMPLEMENTED |
+| SECURITY-01 | Safety Token claims are cryptographically authenticated and verified using Android Keystore | `SafetyGate` model exists; cryptographic adapter incomplete | Key lifecycle, expiry, replay and tamper tests required | Not run | NOT IMPLEMENTED |
+| UPDATE-01 | Update package signature is verified cryptographically before compatibility/apply | `UpdateCoordinator` currently receives Boolean signature flag | Tamper and wrong-signer tests required | Not run | NOT IMPLEMENTED |
+| DIAG-01 | Runtime health, component readiness, restrictions and evidence aggregate into a diagnostic report/UI | Diagnostic finding model exists | Aggregation and UI tests required | Not run | NOT IMPLEMENTED |
+| BACKUP-01 | Backup and restore preserve DB integrity and recover safely after interrupted restore | No complete implementation verified | Round-trip, corruption, interruption tests required | Not run | NOT IMPLEMENTED |
+| TRACE-01 | Every authoritative ToR item maps to contract, producer, consumer, version and negative test | This matrix maps currently confirmed requirements; authoritative 28-item ToR still missing | Coverage validator required | Not applicable | BLOCKED BY SOURCE |
+| FIELD-01 | Verify actual EvaAssist signal semantics, freshness, background operation and restart recovery on vehicle | No field report yet | Bench/CI cannot replace vehicle checks | Not run | NOT IMPLEMENTED |
 
-## Contract audit rule
+## Release gates
 
-Do not invent the names or acceptance criteria of the 28 contracts. The authoritative 28-item TЗ is not present in the repository branch or the retrieved project context. Until it is supplied/recovered, contract coverage remains BLOCKED and must not be reported as complete.
-
-## Runtime integration rule
-
-A Core class and its JVM unit tests do not prove application integration. Each migrated algorithm must have:
-1. a Core-owned implementation and contract;
-2. a single production call path from the normalized observation repository;
-3. no parallel legacy Kotlin/Python calculation path;
-4. tests for valid, invalid, missing, stale, duplicate, gap, charging, rollback and restart cases as applicable;
-5. the same resulting value exposed to every relevant screen.
-
-## Release gate
-
-No merge, no change to main or 0.4.1, and no APK build until all blocking items are closed and the full no-APK CI is green.
+1. No APK build unless separately requested.
+2. Do not modify main or the approved 0.4.1 baseline.
+3. No vehicle-control operations and no phone GPS.
+4. Every row must have implementation, automated test and (where applicable) field evidence before 0.4.2 is declared complete.

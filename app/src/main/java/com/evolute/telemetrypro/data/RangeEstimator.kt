@@ -4,7 +4,6 @@ import com.evolute.core.analytics.RangeEstimator as CoreRangeEstimator
 import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RangeInterval
 import java.time.Instant
-import kotlin.math.abs
 
 /** Android/database adapter. All range policy and forecasting remain in Kotlin Core. */
 class RangeEstimator {
@@ -17,11 +16,11 @@ class RangeEstimator {
         val apiUpdatedAt: String? = null
     )
     data class Estimate(val rangeKm: Double, val socPer100Km: Double?, val distanceWindowKm: Double, val source: Source)
-    enum class Source { OEM_REMAINS_MILEAGE, CORE_RANGE_ESTIMATOR_8_SOC_CHANGES }
+    enum class Source { OEM_REMAINS_MILEAGE, CORE_RANGE_ESTIMATOR_3_SOC_CHANGES }
 
     private val samples = ArrayList<Sample>()
     private val maxSamples = 20_000
-    private val core = CoreRangeEstimator(requiredIntervals = 8, maxSocDropPerKmPercent = 20.0)
+    private val core = CoreRangeEstimator(requiredSocChanges = 3, maxSocDropPerKmPercent = 20.0)
 
     @Synchronized
     fun add(sample: Sample) {
@@ -56,7 +55,7 @@ class RangeEstimator {
                 val offline = !previous.online || !next.online
                 val elapsed = next.capturedAtMillis - previous.capturedAtMillis
                 val telemetryGap = elapsed > 90_000L
-                val valid = abs(distance - 1.0) < 0.0001 && drop > 0.0 && drop <= 20.0 &&
+                val valid = distance > 0.0 && drop > 0.0 && drop / distance <= 20.0 &&
                     !charging && !rollback && !stationary && !offline && !telemetryGap && elapsed > 0L
                 add(
                     RangeInterval(
@@ -75,9 +74,17 @@ class RangeEstimator {
         if (result.source == "OEM_REMAINS_MILEAGE") {
             return Estimate(range, null, 0.0, Source.OEM_REMAINS_MILEAGE)
         }
-        val valid = intervals.filter { it.quality == DataQualityStatus.VALID }.takeLast(8)
-        val mean = valid.sumOf { it.socDropPercent } / valid.size
-        return Estimate(range, mean * 100.0, valid.sumOf { it.distanceKm }, Source.CORE_RANGE_ESTIMATOR_8_SOC_CHANGES)
+        val valid = intervals.filter {
+            it.quality == DataQualityStatus.VALID &&
+                it.distanceKm > 0.0 && it.socDropPercent > 0.0
+        }.takeLast(3)
+        val kmPerSocPercent = valid.map { it.distanceKm / it.socDropPercent }.average()
+        return Estimate(
+            range,
+            if (kmPerSocPercent > 0.0) 100.0 / kmPerSocPercent else null,
+            valid.sumOf { it.distanceKm },
+            Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES
+        )
     }
 
     @Synchronized

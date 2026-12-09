@@ -1,26 +1,30 @@
 package com.evolute.core.analytics
+
 import com.evolute.core.contracts.*
 import java.time.Instant
 
-/** Uses only eight latest valid, measured one-kilometre SOC-decrease intervals. */
+/**
+ * Estimates range from the three latest valid measured SOC changes.
+ * Each observation is an odometer delta paired with the SOC delta over the same period.
+ */
 class RangeEstimator(
-    private val requiredIntervals: Int = 8,
+    private val requiredSocChanges: Int = 3,
     private val maxSocDropPerKmPercent: Double = 20.0,
     private val clock: () -> Instant = Instant::now
 ) {
     fun estimate(currentSocPercent: Double, intervals: List<RangeInterval>, oemRangeKm: Double?): RangeEstimate {
         val valid = intervals.filter {
-            it.distanceKm == 1.0 &&
-                it.socDropPercent > 0.0 &&
-                it.socDropPercent <= maxSocDropPerKmPercent &&
+            it.distanceKm.isFinite() && it.distanceKm > 0.0 &&
+                it.socDropPercent.isFinite() && it.socDropPercent > 0.0 &&
+                it.socDropPercent / it.distanceKm <= maxSocDropPerKmPercent &&
                 it.quality == DataQualityStatus.VALID &&
                 !it.containsCharging &&
                 !it.odometerRollback &&
                 !it.telemetryGap &&
                 !it.stationarySocDrop
-        }.takeLast(requiredIntervals)
+        }.takeLast(requiredSocChanges)
 
-        if (valid.size < requiredIntervals) {
+        if (valid.size < requiredSocChanges) {
             return RangeEstimate(
                 oemRangeKm,
                 "OEM_REMAINS_MILEAGE",
@@ -30,13 +34,16 @@ class RangeEstimator(
             )
         }
 
-        val mean = valid.sumOf { it.socDropPercent } / valid.size
-        if (mean <= 0.0 || currentSocPercent !in 0.0..100.0) {
+        if (!currentSocPercent.isFinite() || currentSocPercent !in 0.0..100.0) {
+            return RangeEstimate(null, "CORE_RANGE_ESTIMATOR", valid.size, clock(), DataQualityStatus.INVALID)
+        }
+        val kmPerSocPercent = valid.map { it.distanceKm / it.socDropPercent }.average()
+        if (!kmPerSocPercent.isFinite() || kmPerSocPercent <= 0.0) {
             return RangeEstimate(null, "CORE_RANGE_ESTIMATOR", valid.size, clock(), DataQualityStatus.INVALID)
         }
         return RangeEstimate(
-            currentSocPercent / mean,
-            "CORE_RANGE_ESTIMATOR_8_SOC_CHANGES",
+            currentSocPercent * kmPerSocPercent,
+            "CORE_RANGE_ESTIMATOR_3_SOC_CHANGES",
             valid.size,
             clock(),
             DataQualityStatus.VALID
