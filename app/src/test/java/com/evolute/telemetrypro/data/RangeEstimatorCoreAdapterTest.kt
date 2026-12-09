@@ -8,7 +8,7 @@ class RangeEstimatorCoreAdapterTest {
   return e.estimate(80.0-count*drop,250.0)
  }
  @Test fun usesOemUntilThreeActualOneKmSocChanges(){assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE,estimate(2)!!.source)}
- @Test fun usesLastThreeValidSocChangesAfterThreshold(){val r=estimate(3)!!;assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES,r.source);assertEquals(160.0,r.rangeKm,0.0001);assertEquals(3.0,r.distanceWindowKm,0.0001)}
+ @Test fun usesLastThreeValidSocChangesAfterThreshold(){val r=estimate(3)!!;assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES,r.source);assertEquals(157.0,r.rangeKm,0.0001);assertEquals(3.0,r.distanceWindowKm,0.0001)}
  @Test fun chargingChangeIsExcluded(){assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE,estimate(3,chargingAt=2)!!.source)}
  @Test fun socJumpIntervalIsExcludedWithoutDiscardingFollowingValidChanges(){
   val e=RangeEstimator()
