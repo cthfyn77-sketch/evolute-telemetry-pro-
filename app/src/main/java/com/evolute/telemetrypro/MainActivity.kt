@@ -926,7 +926,28 @@ private fun TelemetryProApp(
                                     ChargingSessionAnalyzer.Status.COMPLETED -> "Кабель отключён"
                                     ChargingSessionAnalyzer.Status.INTERRUPTED -> "Разрыв телеметрии"
                                 }
-                                MetricCard("Подключение ${report.sessions.size - index}", "${"%.1f".format(item.startSocPercent)}% → ${"%.1f".format(item.endSocPercent)}%", "$start–$end • изменение SOC ${if (item.socChangePercent >= 0) "+" else ""}${"%.1f".format(item.socChangePercent)} п.п. • $stateText")
+                                val socText = if (item.startSocPercent != null && item.endSocPercent != null) {
+                                    "${"%.1f".format(item.startSocPercent)}% → ${"%.1f".format(item.endSocPercent)}%"
+                                } else "SOC —"
+                                val socChangeText = item.socChangePercent?.let {
+                                    "изменение SOC ${if (it >= 0) "+" else ""}${"%.1f".format(it)} п.п."
+                                } ?: "изменение SOC —"
+                                val energyStart = item.firstEnergyAtMs?.let {
+                                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+                                }
+                                val energyEnd = item.lastEnergyAtMs?.let {
+                                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+                                }
+                                val energyText = if (energyStart != null && energyEnd != null) {
+                                    "передача энергии $energyStart–$energyEnd"
+                                } else "передача энергии не подтверждена"
+                                val beforeTemp = item.batteryTemperatureBeforeC?.let { "${"%.1f".format(it)}°C" } ?: "—"
+                                val afterTemp = item.batteryTemperatureAfterC?.let { "${"%.1f".format(it)}°C" } ?: "—"
+                                MetricCard(
+                                    "Подключение ${report.sessions.size - index}",
+                                    socText,
+                                    "$start–$end • $socChangeText • $energyText • АКБ до $beforeTemp, после $afterTemp • $stateText"
+                                )
                             }
                         }
                     }
