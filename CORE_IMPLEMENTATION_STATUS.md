@@ -7,16 +7,18 @@ Status: IN PROGRESS. This branch is a development candidate, not an approved bas
 - Android package identity remains `com.evolute.telemetrypro`.
 - App version is `0.4.2-core`, versionCode `18`; this is intended to supersede the 0.4.1 baseline without changing that baseline.
 - EvaAssist is the active read-only telemetry gateway. Python is intended to remain transport/authentication only.
-- `CollectorService` delegates polling/retry decisions to Core `CollectionManager`.
+- `CollectorService` has been updated to obtain the application-scoped `CoreApplicationRuntime.collectionManager` and `snapshotDb`, rather than constructing its own parallel collection manager. Fresh CI confirmation is pending.
 - RAW observations are appended to SQLite before quality evaluation. Invalid observations remain in RAW and are not added to normalized samples.
 - The Android range adapter delegates forecasting to Core `RangeEstimator`. The required window is eight actual valid 1-km SOC-decrease intervals; OEM remaining range remains in use until eight exist. Charging, rollback, stationary SOC drops, offline observations, telemetry gaps, and drops above 20 percentage points per kilometre are excluded.
+- Battery history, battery consumption, charging-session/timeline, driving-efficiency, home-consumption, home-mileage, trip-history, trip-consumption and trip-battery comparison algorithms are located in the JVM Core modules (`core-analytics` and `core-trips-charging`). MainActivity calls these classes for presentation; Android UI remains responsible for rendering.
 - Core `AverageConsumptionCalculator`, `TripLifecycleTracker`, `ChargingSessionTracker`, and `TripChargeLinker` exist as JVM components. Trip start now requires READY, independently confirmed vehicle movement, and at least 500 m. The trip-charge-trip relationship enforces 15-minute and 10-minute windows.
 - The unit-test workflow was expanded to compile the Android app, run Android lint, run app tests, run all Core module tests, and syntax-check Python. It does not invoke APK packaging.
 
 ## Confirmed integration gaps — blocking
 
 - `CoreApplicationRuntime` constructs Core services, but `CollectorService` constructs its own `CollectionManager` and does not use the application runtime's operation registry, configuration, audit, range, or charging instances.
-- The MainActivity presentation path still calls application-package analytics adapters such as trip history, home consumption, home mileage, battery analysis, charging analysis, and driving efficiency. Their end-to-end delegation to Core has not been established. A single Core analytics pipeline is therefore not yet proven.
+- Analytics domain classes are indeed in Core JVM modules, although several retain the legacy package namespace `com.evolute.telemetrypro.data`. This is a package-boundary cleanliness issue, not proof that the algorithms remain in the Android app. MainActivity calls the Core classes.
+- The active trip lifecycle remains inconsistent: `TripHistoryAnalyzer` currently starts/stops trips from ignition ON + not parked, while the separate `TripLifecycleTracker` now requires READY + confirmed vehicle movement + 500 m. The latter is not yet wired into the production trip-history path; one authoritative lifecycle policy is still required.
 - Core trip and charging trackers are in-memory. Durable persistence, process-death recovery, and restart-safe active trip/charging state are incomplete.
 - Core operation registry, configuration repository, and audit trail are currently in-memory implementations.
 - `SafetyGate` exists but is not wired into the runtime operation path. Cryptographic Safety Token issuance/verification and Android Keystore integration are incomplete.
