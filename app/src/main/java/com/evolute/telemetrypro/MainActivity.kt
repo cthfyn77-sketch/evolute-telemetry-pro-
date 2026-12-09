@@ -574,7 +574,7 @@ private fun TelemetryProApp(
                             }
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8KM -> "Расчёт по последним 8 фактическим интервалам по 1 км"
+                            RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8_SOC_CHANGES -> "Расчёт по последним 8 фактическим интервалам по 1 км"
                             RangeEstimator.Source.OEM_REMAINS_MILEAGE -> "Штатный запас хода до накопления 8 валидных интервалов"
                             null -> "Ожидание данных запаса хода"
                         }
