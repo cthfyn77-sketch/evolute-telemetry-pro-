@@ -45,7 +45,7 @@ class TripHistoryAnalyzerTest {
         ))
         assertEquals(1, report.trips.size)
         assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
-        assertEquals(0.0, report.trips.single().socUsedPercent, 0.0001)
+        assertEquals(2.0, report.trips.single().socUsedPercent, 0.0001)
         assertEquals(60_001L, report.trips.single().observedDurationMs)
     }
 
