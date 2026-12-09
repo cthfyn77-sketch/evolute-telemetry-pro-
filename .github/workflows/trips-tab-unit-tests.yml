@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/339-36-trips-tab-chart-period-filters
+      - work/0.4.2-evaassist-single-core
   workflow_dispatch:
 
 permissions:
