@@ -80,9 +80,24 @@ class CoreApplicationRuntime(context: Context) {
     /** Read-only runtime health snapshot; unknown telemetry freshness is reported as unknown. */
     fun diagnosticReport(): DiagnosticReport {
         val state = lifecycle.snapshot()
+        val nowMs = System.currentTimeMillis()
+        val collection = CollectionDiagnostics.snapshot(appContext)
+        val telemetryHealth = when {
+            collection.lastOutcome == "FAILURE" -> TelemetryHealth.FAILED
+            collection.lastSuccessAtMs == null && collection.failureCount > 0L -> TelemetryHealth.FAILED
+            collection.lastSuccessAtMs == null -> TelemetryHealth.UNKNOWN
+            TelemetryFreshness.isStale(collection.lastSuccessAtMs, nowMs) -> TelemetryHealth.STALE
+            else -> TelemetryHealth.HEALTHY
+        }
+        val collectionComponent = when (telemetryHealth) {
+            TelemetryHealth.HEALTHY -> DiagnosticComponentStatus("core-collection", ComponentHealth.READY)
+            TelemetryHealth.STALE -> DiagnosticComponentStatus("core-collection", ComponentHealth.DEGRADED, "TELEMETRY_STALE")
+            TelemetryHealth.FAILED -> DiagnosticComponentStatus("core-collection", ComponentHealth.UNAVAILABLE, "COLLECTION_FAILED")
+            TelemetryHealth.UNKNOWN -> DiagnosticComponentStatus("core-collection", ComponentHealth.UNKNOWN, "TELEMETRY_HEALTH_UNKNOWN")
+        }
         return diagnosticAggregator.aggregate(
             DiagnosticInput(
-                appVersion = "0.4.2-core",
+                appVersion = BuildConfig.VERSION_NAME,
                 databaseSchemaVersion = SnapshotDb.SCHEMA_VERSION,
                 coreLifecycleState = state.state.name,
                 lifecycleVersion = state.lifecycleVersion,
@@ -98,12 +113,15 @@ class CoreApplicationRuntime(context: Context) {
                         ComponentHealth.DEGRADED,
                         "UPDATE_SIGNER_KEY_NOT_PROVISIONED"
                     ),
-                    DiagnosticComponentStatus("core-persistence", ComponentHealth.READY)
+                    DiagnosticComponentStatus("core-persistence", ComponentHealth.READY),
+                    collectionComponent
                 ),
-                telemetryHealth = TelemetryHealth.UNKNOWN,
-                lastSuccessfulCollectionAtUtc = null,
-                lastCollectionFailureCode = null,
-                generatedAtUtc = java.time.Instant.now()
+                telemetryHealth = telemetryHealth,
+                lastSuccessfulCollectionAtUtc = collection.lastSuccessAtMs?.let {
+                    java.time.Instant.ofEpochMilli(it)
+                },
+                lastCollectionFailureCode = if (telemetryHealth == TelemetryHealth.FAILED) "COLLECTION_FAILED" else null,
+                generatedAtUtc = java.time.Instant.ofEpochMilli(nowMs)
             )
         )
     }
