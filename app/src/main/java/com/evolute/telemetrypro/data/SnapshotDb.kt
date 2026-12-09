@@ -42,6 +42,7 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 4) createOperationTable(db)
         if (oldVersion < 5) createAuditTable(db)
         if (oldVersion < 6) createConfigurationTable(db)
+        if (oldVersion < 7) migrateNullableTripOdometer(db)
     }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
@@ -424,12 +425,35 @@ class SnapshotDb private constructor(context: Context) :
         }
 
 
+
+    private fun migrateNullableTripOdometer(db: SQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS idx_trip_records_started")
+        db.execSQL("ALTER TABLE trip_records RENAME TO trip_records_legacy")
+        db.execSQL("""CREATE TABLE trip_records(
+            trip_id TEXT PRIMARY KEY NOT NULL,
+            started_at_utc TEXT NOT NULL,
+            ended_at_utc TEXT,
+            start_odometer_km REAL,
+            end_odometer_km REAL,
+            start_soc_percent REAL,
+            end_soc_percent REAL,
+            status TEXT NOT NULL
+        )""")
+        db.execSQL("""INSERT INTO trip_records(
+            trip_id,started_at_utc,ended_at_utc,start_odometer_km,end_odometer_km,
+            start_soc_percent,end_soc_percent,status
+        ) SELECT trip_id,started_at_utc,ended_at_utc,start_odometer_km,end_odometer_km,
+            start_soc_percent,end_soc_percent,status FROM trip_records_legacy""")
+        db.execSQL("DROP TABLE trip_records_legacy")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_trip_records_started ON trip_records(started_at_utc)")
+    }
+
     private fun createTripChargingTables(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS trip_records(
             trip_id TEXT PRIMARY KEY NOT NULL,
             started_at_utc TEXT NOT NULL,
             ended_at_utc TEXT,
-            start_odometer_km REAL NOT NULL,
+            start_odometer_km REAL,
             end_odometer_km REAL,
             start_soc_percent REAL,
             end_soc_percent REAL,
@@ -457,7 +481,7 @@ class SnapshotDb private constructor(context: Context) :
                 tripId = cursor.getString(0),
                 startedAtUtc = Instant.parse(cursor.getString(1)),
                 endedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
-                startOdometerKm = cursor.getDouble(3),
+                startOdometerKm = if (cursor.isNull(3)) null else cursor.getDouble(3),
                 endOdometerKm = if (cursor.isNull(4)) null else cursor.getDouble(4),
                 startSocPercent = if (cursor.isNull(5)) null else cursor.getDouble(5),
                 endSocPercent = if (cursor.isNull(6)) null else cursor.getDouble(6),
@@ -471,7 +495,7 @@ class SnapshotDb private constructor(context: Context) :
             put("trip_id", record.tripId)
             put("started_at_utc", record.startedAtUtc.toString())
             if (record.endedAtUtc == null) putNull("ended_at_utc") else put("ended_at_utc", record.endedAtUtc.toString())
-            put("start_odometer_km", record.startOdometerKm)
+            if (record.startOdometerKm == null) putNull("start_odometer_km") else put("start_odometer_km", record.startOdometerKm)
             if (record.endOdometerKm == null) putNull("end_odometer_km") else put("end_odometer_km", record.endOdometerKm)
             if (record.startSocPercent == null) putNull("start_soc_percent") else put("start_soc_percent", record.startSocPercent)
             if (record.endSocPercent == null) putNull("end_soc_percent") else put("end_soc_percent", record.endSocPercent)
@@ -840,7 +864,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 6
+        const val SCHEMA_VERSION = 7
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
