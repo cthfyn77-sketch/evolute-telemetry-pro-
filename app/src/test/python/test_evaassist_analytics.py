@@ -32,6 +32,32 @@ class EvaAssistAnalyticsTests(unittest.TestCase):
         self.assertEqual(result["source"], "OEM_REMAINS_MILEAGE")
         self.assertEqual(result["valid_intervals"], 4)
 
+    def test_range_rejects_stale_api_timestamps_and_long_gaps(self):
+        stale = self.samples()
+        for item in stale:
+            item["api_updated_at"] = "2026-12-09T10:00:00Z"
+        result = json.loads(estimate_range(70.0, json.dumps(stale), 222.0))
+        self.assertEqual(result["valid_intervals"], 0)
+        self.assertEqual(result["range_km"], 222.0)
+
+        long_gap = self.samples()
+        long_gap[4]["captured_at_ms"] += 180_000
+        result = json.loads(estimate_range(70.0, json.dumps(long_gap), 222.0))
+        self.assertEqual(result["source"], "OEM_REMAINS_MILEAGE")
+        self.assertLess(result["valid_intervals"], 8)
+
+    def test_average_uses_only_last_twenty_completed_trips(self):
+        trips = [
+            {"completed": True, "ended_at_ms": i, "efficiency_distance_km": 1,
+             "efficiency_soc_drop_percent": 1, "efficiency_interval_count": 1}
+            for i in range(25)
+        ]
+        result = json.loads(analyze_dashboard_consumption(json.dumps(trips), "false"))
+        self.assertEqual(result["measured_trip_count"], 20)
+        self.assertAlmostEqual(result["total_distance_km"], 20.0)
+        self.assertAlmostEqual(result["total_energy_kwh"], 10.4)
+        self.assertAlmostEqual(result["value_kwh_per_100km"], 52.0)
+
     def test_current_trip_does_not_fall_back_to_historical_average(self):
         trips = [
             {"completed": True, "ended_at_ms": 10, "efficiency_distance_km": 10,
