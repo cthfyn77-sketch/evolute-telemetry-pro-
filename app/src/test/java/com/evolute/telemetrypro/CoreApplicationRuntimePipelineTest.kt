@@ -365,4 +365,18 @@ class CoreApplicationRuntimePipelineTest {
         assertFalse(dashboard.charging)
     }
 
+
+    @Test fun diagnosticExportIsStructuredAndExcludesRawVehiclePayload() {
+        val runtime = CoreApplicationRuntime(context)
+        val export = org.json.JSONObject(runtime.diagnosticExportJson())
+
+        assertEquals(1, export.getInt("format_version"))
+        assertEquals(SnapshotDb.SCHEMA_VERSION, export.getInt("database_schema_version"))
+        assertTrue(export.has("active_restrictions"))
+        assertTrue(export.has("findings"))
+        assertTrue(export.has("collection"))
+        assertFalse(export.toString().contains("sensors"))
+        assertFalse(export.toString().contains("payloadJson"))
+    }
+
 }
