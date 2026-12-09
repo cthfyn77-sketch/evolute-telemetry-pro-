@@ -381,11 +381,14 @@ class CoreApplicationRuntime(
             })
             put("collection", JSONObject().apply {
                 put("last_outcome", collection.lastOutcome)
+                put("last_event_at_utc", collection.lastEventAtMs?.let {
+                    java.time.Instant.ofEpochMilli(it).toString()
+                })
                 put("last_success_at_utc", collection.lastSuccessAtMs?.let {
                     java.time.Instant.ofEpochMilli(it).toString()
                 })
+                put("success_count", collection.successCount)
                 put("failure_count", collection.failureCount)
-                put("last_failure_code", collection.lastFailureCode)
             })
         }.toString(2)
     }
