@@ -59,7 +59,10 @@ class SnapshotDb private constructor(context: Context) :
                 FROM operation_records
             """)
         }
-        if (oldVersion < 10) addChargingTemperatureEvidence(db)
+        if (oldVersion < 10) {
+            createTripChargingTables(db)
+            addChargingTemperatureEvidence(db)
+        }
     }
 
 
@@ -498,8 +501,20 @@ class SnapshotDb private constructor(context: Context) :
     }
 
     private fun addChargingTemperatureEvidence(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE charging_sessions ADD COLUMN battery_temperature_before_c REAL")
-        db.execSQL("ALTER TABLE charging_sessions ADD COLUMN battery_temperature_after_c REAL")
+        fun hasColumn(column: String): Boolean =
+            db.rawQuery("PRAGMA table_info(charging_sessions)", null).use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIndex >= 0 && cursor.getString(nameIndex) == column) return@use true
+                }
+                false
+            }
+        if (!hasColumn("battery_temperature_before_c")) {
+            db.execSQL("ALTER TABLE charging_sessions ADD COLUMN battery_temperature_before_c REAL")
+        }
+        if (!hasColumn("battery_temperature_after_c")) {
+            db.execSQL("ALTER TABLE charging_sessions ADD COLUMN battery_temperature_after_c REAL")
+        }
     }
 
     @Synchronized
