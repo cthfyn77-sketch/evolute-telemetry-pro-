@@ -47,3 +47,13 @@ data class OperationRecord(
     val resultCode: String? = null,
     val restrictions: Set<String> = emptySet()
 )
+
+/** Immutable durable history entry for one accepted operation state transition. */
+data class OperationTransitionRecord(
+    val operationId: String,
+    val stateVersion: Long,
+    val state: OperationState,
+    val changedAtUtc: Instant,
+    val resultCode: String? = null,
+    val restrictions: Set<String> = emptySet()
+)
