@@ -188,6 +188,7 @@ object TripHistoryAnalyzer {
 
         fun addDistance(from: TripHistorySample, to: TripHistorySample) {
             val elapsed = to.capturedAtMs - from.capturedAtMs
+            if (elapsed > MAX_SAMPLE_GAP_MS) excludedGaps++
             val delta = to.odometerKm - from.odometerKm
             if (delta > 0.0 && isPlausibleDistance(delta, elapsed)) {
                 distance += delta
