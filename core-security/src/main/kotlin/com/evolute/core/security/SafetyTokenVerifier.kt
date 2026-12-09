@@ -33,6 +33,8 @@ class SafetyTokenVerifier(
     private val clock: () -> Instant = Instant::now,
     private val allowedClockSkew: Duration = Duration.ofSeconds(30)
 ) {
+    val signerKeyAvailable: Boolean get() = trustedSigner != null
+
     fun verify(
         claims: SafetyTokenClaims,
         signatureBytes: ByteArray,
