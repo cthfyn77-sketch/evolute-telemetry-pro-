@@ -153,7 +153,7 @@ class BatteryConsumptionAnalyzerTest {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 TripHistorySample(dayStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
-                TripHistorySample(dayStart + 60_000L, 101.0, 80.0, true)
+                TripHistorySample(dayStart + 60_000L, 101.0, 80.0, true, ignitionOn = true, parked = false)
             ),
             nowMs = dayStart + 2 * 60_000L,
             zoneId = zone
@@ -197,7 +197,7 @@ class BatteryConsumptionAnalyzerTest {
     @Test fun consumptionMeasurementDoesNotDependOnElapsedTime() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
-                TripHistorySample(dayStart, 100.0, 80.0, true),
+                TripHistorySample(dayStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
                 TripHistorySample(dayStart + 24L * 60L * 60L * 1000L, 102.0, 79.0, true, ignitionOn = true, parked = false)
             ),
             nowMs = dayStart + 24L * 60L * 60L * 1000L,
