@@ -47,8 +47,8 @@ class HomeConsumptionAnalyzerTest {
 
         assertEquals("Средний", result.label)
         // 17% SOC * 52 kWh / 100 km * 100.
-        assertNull(result.valueKwhPer100Km)
-        assertEquals(0, result.measuredTripCount)
+        assertEquals(8.84, result.valueKwhPer100Km!!, 0.0001)
+        assertEquals(2, result.measuredTripCount)
     }
 
     @Test
@@ -97,8 +97,8 @@ class HomeConsumptionAnalyzerTest {
         )
 
         assertEquals("Текущий", result.label)
-        assertEquals(8.84, result.valueKwhPer100Km!!, 0.0001)
-        assertEquals(2, result.measuredTripCount)
+        assertNull(result.valueKwhPer100Km)
+        assertEquals(0, result.measuredTripCount)
     }
 
     @Test

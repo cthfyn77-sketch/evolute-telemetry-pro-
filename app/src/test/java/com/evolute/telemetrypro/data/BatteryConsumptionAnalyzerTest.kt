@@ -12,7 +12,8 @@ class BatteryConsumptionAnalyzerTest {
 
     private fun sample(minute: Long, odo: Double, soc: Double, online: Boolean = true,
         charging: Boolean = false) =
-        TripHistorySample(dayStart + minute * 120_000L, odo, soc, online, charging, null)
+        TripHistorySample(dayStart + minute * 120_000L, odo, soc, online, charging, null,
+            ignitionOn = !charging, parked = charging)
 
     @Test fun usesThreeObservationSmoothingAnd52KwhCapacity() {
         val report = BatteryConsumptionAnalyzer.analyze(
@@ -122,11 +123,11 @@ class BatteryConsumptionAnalyzerTest {
 
     @Test fun batteryTabTripSeriesContainsOnlyOpenTripAndMarksInitialBaselineAsEstimated() {
         val samples = listOf(
-            TripHistorySample(dayStart, 100.0, 80.0, true),
-            TripHistorySample(dayStart + 60_000L, 100.5, 80.0, true),
-            TripHistorySample(dayStart + 120_000L, 101.0, 79.0, true),
-            TripHistorySample(dayStart + 180_000L, 102.0, 78.0, true),
-            TripHistorySample(dayStart + 240_000L, 103.0, 77.0, true)
+            TripHistorySample(dayStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(dayStart + 60_000L, 100.5, 80.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(dayStart + 120_000L, 101.0, 79.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(dayStart + 180_000L, 102.0, 78.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(dayStart + 240_000L, 103.0, 77.0, true, ignitionOn = true, parked = false)
         )
 
         val report = BatteryConsumptionAnalyzer.analyze(
@@ -151,7 +152,7 @@ class BatteryConsumptionAnalyzerTest {
     @Test fun liveTripShowsDashedInitialEstimateBeforeFirstSocMeasurement() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
-                TripHistorySample(dayStart, 100.0, 80.0, true),
+                TripHistorySample(dayStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
                 TripHistorySample(dayStart + 60_000L, 101.0, 80.0, true)
             ),
             nowMs = dayStart + 2 * 60_000L,
@@ -197,7 +198,7 @@ class BatteryConsumptionAnalyzerTest {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 TripHistorySample(dayStart, 100.0, 80.0, true),
-                TripHistorySample(dayStart + 24L * 60L * 60L * 1000L, 102.0, 79.0, true)
+                TripHistorySample(dayStart + 24L * 60L * 60L * 1000L, 102.0, 79.0, true, ignitionOn = true, parked = false)
             ),
             nowMs = dayStart + 24L * 60L * 60L * 1000L,
             zoneId = zone
@@ -211,10 +212,10 @@ class BatteryConsumptionAnalyzerTest {
     @Test fun completedTripGraphStaysVisibleUntilTheNextTripStartsAndUsesFreshBaseline() {
         val firstTripStart = dayStart
         val firstTripSamples = listOf(
-            TripHistorySample(firstTripStart, 100.0, 80.0, true),
-            TripHistorySample(firstTripStart + 60_000L, 102.0, 79.0, true),
-            TripHistorySample(firstTripStart + 3 * 60_000L, 104.0, 79.0, true),
-            TripHistorySample(firstTripStart + 18 * 60_000L, 104.0, 79.0, true)
+            TripHistorySample(firstTripStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(firstTripStart + 60_000L, 102.0, 79.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(firstTripStart + 3 * 60_000L, 104.0, 79.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(firstTripStart + 18 * 60_000L, 104.0, 79.0, true, ignitionOn = true, parked = false)
         )
 
         val completedReport = BatteryConsumptionAnalyzer.analyze(
@@ -230,8 +231,8 @@ class BatteryConsumptionAnalyzerTest {
             completedReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
 
         val nextTripSamples = firstTripSamples + listOf(
-            TripHistorySample(firstTripStart + 19 * 60_000L, 105.0, 79.0, true),
-            TripHistorySample(firstTripStart + 20 * 60_000L, 106.0, 78.0, true)
+            TripHistorySample(firstTripStart + 19 * 60_000L, 105.0, 79.0, true, ignitionOn = true, parked = false),
+            TripHistorySample(firstTripStart + 20 * 60_000L, 106.0, 78.0, true, ignitionOn = true, parked = false)
         )
         val nextTripReport = BatteryConsumptionAnalyzer.analyze(
             nextTripSamples,

@@ -4,10 +4,11 @@ package com.evolute.telemetrypro.data
  * Reconstructs cable-connection sessions from locally captured telemetry.
  * The API field isChargingGunInserted confirms cable insertion, not charging
  * power/current; therefore the UI must describe these as connection sessions.
+ *
+ * A telemetry gap or offline snapshot is not evidence that the cable was removed.
+ * A session ends only when an online snapshot explicitly reports cable removal.
  */
 object ChargingSessionAnalyzer {
-    const val MAX_SAMPLE_GAP_MS = 90_000L
-
     enum class Status { CONNECTED, COMPLETED, INTERRUPTED }
 
     data class Session(
@@ -66,15 +67,8 @@ object ChargingSessionAnalyzer {
         }
 
         for (sample in samples) {
-            val previous = last
-            if (previous != null && sample.capturedAtMs - previous.capturedAtMs > MAX_SAMPLE_GAP_MS) {
-                finish(Status.INTERRUPTED)
-            }
-
-            if (!sample.online) {
-                finish(Status.INTERRUPTED)
-                continue
-            }
+            // Offline observations and long polling gaps cannot prove cable removal.
+            if (!sample.online) continue
 
             if (sample.charging) {
                 if (first == null) first = sample
