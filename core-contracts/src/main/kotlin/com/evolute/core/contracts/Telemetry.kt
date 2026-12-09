@@ -9,6 +9,15 @@ data class RangeInterval(val distanceKm:Double,val socDropPercent:Double,val qua
 data class RangeEstimate(val rangeKm:Double?,val source:String,val validIntervalCount:Int,val calculatedAtUtc:Instant,val quality:DataQualityStatus)
 data class MetricPresentation(val metricId:String,val value:Double?,val unit:String,val measuredAtUtc:Instant?,val capturedAtUtc:Instant,val ageSeconds:Long?,val quality:DataQualityStatus,val freshness:FreshnessStatus,val status:PresentationStatus,val unavailableReason:String?=null,val definitionVersion:String)
 data class TripRecord(val tripId:String,val startedAtUtc:Instant,val endedAtUtc:Instant?,val startOdometerKm:Double?,val endOdometerKm:Double?,val startSocPercent:Double?,val endSocPercent:Double?,val status:String)
-data class ChargingSessionRecord(val sessionId:String,val cableConnectedAtUtc:Instant,val cableDisconnectedAtUtc:Instant?,val firstEnergyAtUtc:Instant?,val lastEnergyAtUtc:Instant?,val status:String)
+data class ChargingSessionRecord(
+    val sessionId: String,
+    val cableConnectedAtUtc: Instant,
+    val cableDisconnectedAtUtc: Instant?,
+    val firstEnergyAtUtc: Instant?,
+    val lastEnergyAtUtc: Instant?,
+    val status: String,
+    val batteryTemperatureBeforeC: Double? = null,
+    val batteryTemperatureAfterC: Double? = null
+)
 data class CoreEvent(val eventId:String,val eventType:String,val occurredAtUtc:Instant,val componentId:String,val componentVersion:String,val correlationId:String?,val payload:Map<String,String>)
 data class AuditRecord(val auditId:String,val operationId:String,val action:String,val actorId:String,val occurredAtUtc:Instant,val outcome:String,val details:Map<String,String> = emptyMap())
