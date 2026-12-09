@@ -8,6 +8,12 @@ import com.evolute.core.collection.CollectionManager
 import com.evolute.core.compatibility.CompatibilityChecker
 import com.evolute.core.configuration.ConfigurationRepository
 import com.evolute.core.contracts.*
+import com.evolute.core.diagnostics.ComponentHealth
+import com.evolute.core.diagnostics.DiagnosticAggregator
+import com.evolute.core.diagnostics.DiagnosticComponentStatus
+import com.evolute.core.diagnostics.DiagnosticInput
+import com.evolute.core.diagnostics.DiagnosticReport
+import com.evolute.core.diagnostics.TelemetryHealth
 import com.evolute.core.observability.AuditTrail
 import com.evolute.core.security.SafetyTokenVerifier
 import com.evolute.core.update.JcaUpdateSignatureVerifier
@@ -69,6 +75,38 @@ class CoreApplicationRuntime(context: Context) {
     }
 
     private val graphValidator = DependencyGraphValidator()
+    private val diagnosticAggregator = DiagnosticAggregator()
+
+    /** Read-only runtime health snapshot; unknown telemetry freshness is reported as unknown. */
+    fun diagnosticReport(): DiagnosticReport {
+        val state = lifecycle.snapshot()
+        return diagnosticAggregator.aggregate(
+            DiagnosticInput(
+                appVersion = "0.4.2-core",
+                databaseSchemaVersion = SnapshotDb.SCHEMA_VERSION,
+                coreLifecycleState = state.state.name,
+                lifecycleVersion = state.lifecycleVersion,
+                activeRestrictions = state.activeRestrictions,
+                components = listOf(
+                    DiagnosticComponentStatus(
+                        "core-security",
+                        ComponentHealth.DEGRADED,
+                        "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
+                    ),
+                    DiagnosticComponentStatus(
+                        "core-update",
+                        ComponentHealth.DEGRADED,
+                        "UPDATE_SIGNER_KEY_NOT_PROVISIONED"
+                    ),
+                    DiagnosticComponentStatus("core-persistence", ComponentHealth.READY)
+                ),
+                telemetryHealth = TelemetryHealth.UNKNOWN,
+                lastSuccessfulCollectionAtUtc = null,
+                lastCollectionFailureCode = null,
+                generatedAtUtc = java.time.Instant.now()
+            )
+        )
+    }
 
     @Synchronized
     fun start(): LifecycleSnapshot {
