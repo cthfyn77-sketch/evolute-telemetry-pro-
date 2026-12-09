@@ -160,9 +160,6 @@ class EvaAssistAndroidBridgeTest(unittest.TestCase):
         self.assertIn("{redacted}", result["error"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_android_token_store_is_memory_only(self):
         store = bridge._token_store("access-secret", "refresh-secret")
         self.assertIsNone(store.path)
@@ -182,3 +179,6 @@ if __name__ == "__main__":
         self.assertEqual(result["access_token"], "rotated-access")
         self.assertEqual(result["refresh_token"], "rotated-refresh")
         self.assertIn("telemetry temporarily unavailable", result["error"])
+
+if __name__ == "__main__":
+    unittest.main()
