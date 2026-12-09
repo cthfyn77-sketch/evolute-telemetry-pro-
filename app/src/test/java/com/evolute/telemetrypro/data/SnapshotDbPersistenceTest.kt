@@ -399,6 +399,46 @@ class SnapshotDbPersistenceTest {
 
 
     @Test
+    fun operationPersistenceFailsClosedWhenAuditChainIsCorrupt() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val seed = com.evolute.core.contracts.AuditRecord(
+                auditId = "audit-seed",
+                operationId = "prior-operation",
+                action = "SEED",
+                actorId = "test",
+                occurredAtUtc = java.time.Instant.parse("2026-12-10T00:00:00Z"),
+                outcome = "SUCCESS",
+                details = emptyMap()
+            )
+            assertTrue(db.append(seed) is com.evolute.core.contracts.CoreResult.Success)
+            db.writableDatabase.execSQL("DROP TRIGGER trg_audit_no_update")
+            db.writableDatabase.execSQL("UPDATE audit_records SET record_digest='tampered' WHERE audit_id='audit-seed'")
+            assertTrue(!db.verifyAuditIntegrity())
+
+            val definition = com.evolute.core.contracts.OperationDefinition(
+                operationType = "ANALYTICS_REFRESH",
+                definitionVersion = "1.0",
+                ownerComponentId = "core-analytics",
+                idempotencyPolicy = com.evolute.core.contracts.IdempotencyPolicy.NATURALLY_IDEMPOTENT,
+                safetyClass = com.evolute.core.contracts.SafetyClass.STANDARD
+            )
+            val registry = com.evolute.core.operations.OperationRegistry(repository = db)
+            val result = registry.register(definition, "test", "core", "input-digest")
+            assertTrue("An operation must not persist without a valid audit chain",
+                result is com.evolute.core.contracts.CoreResult.Rejected)
+            assertTrue(db.loadOperations().isEmpty())
+            assertTrue(!db.verifyAuditIntegrity())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+    @Test
     fun auditTrailIsDurableAppendOnlyAndIntegrityChecked() {
         val context = RuntimeEnvironment.getApplication()
         SnapshotDb.resetForTests()
