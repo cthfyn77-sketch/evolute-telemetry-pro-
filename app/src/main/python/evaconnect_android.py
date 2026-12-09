@@ -1,6 +1,7 @@
 """Android bridge: run the vendored evaconnect client and return redacted telemetry."""
 from __future__ import annotations
 import json
+import httpx
 from evaconnect.auth import TokenStore
 from evaconnect.client import EvoluteClient
 import re
@@ -126,7 +127,19 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
         if status is not None and f"HTTP {status}" not in message:
             message = f"{message} (HTTP {status})"
         error = message[:180]
-        payload = {"ok": False, "error": error}
+        if status in (401, 403):
+            error_category = "AUTHENTICATION"
+        elif status == 429:
+            error_category = "RATE_LIMITED"
+        elif status is not None and status >= 500:
+            error_category = "SERVER"
+        elif isinstance(exc, httpx.TransportError) or isinstance(cause, httpx.TransportError):
+            error_category = "CONNECTION"
+        elif isinstance(exc, (ValueError, TypeError)):
+            error_category = "INVALID_DATA"
+        else:
+            error_category = "CONNECTION"
+        payload = {"ok": False, "error": error, "error_category": error_category}
     payload["access_token"] = store.access_token or ""
     payload["refresh_token"] = store.refresh_token or ""
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

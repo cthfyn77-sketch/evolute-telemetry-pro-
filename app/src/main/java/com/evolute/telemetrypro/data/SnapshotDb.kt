@@ -77,8 +77,10 @@ class SnapshotDb private constructor(context: Context) :
             put("payload_digest", observation.payloadDigest)
             put("payload_json", observation.payloadJson)
         }
+        val persisted = observation.copy(values = observation.values.toMap(), storedAtUtc = Instant.now())
+        values.put("stored_at_utc", persisted.storedAtUtc.toString())
         db.insertOrThrow("raw_observations", null, values)
-        CoreResult.Success(observation.copy(values = observation.values.toMap()))
+        CoreResult.Success(persisted)
     }
 
     override fun find(observationId: String): RawObservation? =
