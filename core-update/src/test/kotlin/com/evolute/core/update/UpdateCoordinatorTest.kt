@@ -86,6 +86,20 @@ class UpdateCoordinatorTest {
         assertEquals("UPDATE_METADATA_INVALID", result.reasonCode)
     }
 
+    @Test fun downloadedPackageFactoryBindsCandidateToExactStreamBytes() {
+        val packageBytes = "package-bytes".toByteArray()
+        val candidate = UpdateCandidate.fromDownloadedPackage(
+            version = "1.0",
+            packageStream = ByteArrayInputStream(packageBytes),
+            signature = byteArrayOf(1, 2, 3),
+            requirements = listOf(CompatibilityRequirement("core", "1.0"))
+        )
+        assertEquals(
+            "9d7ec3059a3be4a437e8028d9a498f2fd4adfa7183af52ecc712704ee1dc8260",
+            candidate.packageDigest
+        )
+    }
+
     @Test fun computesSha256FromExactPackageBytes() {
         val digest = UpdatePackageDigest.sha256(ByteArrayInputStream("package-bytes".toByteArray()))
         assertEquals(
