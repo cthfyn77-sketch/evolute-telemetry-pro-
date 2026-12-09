@@ -5,10 +5,15 @@ import java.time.Instant
 import java.util.UUID
 
 class OperationRegistry(
-    private val clock: () -> Instant = Instant::now
+    private val clock: () -> Instant = Instant::now,
+    private val repository: OperationRepository? = null
 ) {
     private val lock = Any()
     private val records = linkedMapOf<String, OperationRecord>()
+
+    init {
+        repository?.loadOperations()?.forEach { record -> records[record.operationId] = record }
+    }
 
     fun register(
         definition: OperationDefinition,
@@ -40,6 +45,7 @@ class OperationRegistry(
             createdAtUtc = now,
             updatedAtUtc = now
         )
+        repository?.saveOperation(record)
         records[record.operationId] = record
         CoreResult.Success(record)
     }
@@ -76,6 +82,7 @@ class OperationRegistry(
             completedAtUtc = if (target in terminalStates) now else current.completedAtUtc,
             resultCode = resultCode
         )
+        repository?.saveOperation(next)
         records[operationId] = next
         CoreResult.Success(next)
     }
