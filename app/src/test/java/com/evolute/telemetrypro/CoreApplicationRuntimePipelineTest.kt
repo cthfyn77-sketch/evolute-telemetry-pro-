@@ -79,7 +79,7 @@ class CoreApplicationRuntimePipelineTest {
             "state-stop", "2026-12-09T10:10:00Z",
             ignitionOn = false, parked = true, cableInserted = false
         )
-        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(start, stop)))
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(start, start, stop)))
 
         val started = runtime.collectAndProcessOnce()
         assertTrue(started.result is CoreResult.Success)
@@ -89,6 +89,11 @@ class CoreApplicationRuntimePipelineTest {
         assertFalse(started.snapshotInserted)
         assertNotNull(runtime.trips.current())
         assertNull(runtime.trips.current()!!.startOdometerKm)
+        assertNotNull(runtime.chargingSessions.current())
+
+        val duplicateStart = runtime.collectAndProcessOnce()
+        assertTrue((duplicateStart.result as CoreResult.Success).value.duplicate)
+        assertEquals(1, runtime.snapshotDb.loadTrips().size)
         assertNotNull(runtime.chargingSessions.current())
 
         val stopped = runtime.collectAndProcessOnce()
