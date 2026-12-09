@@ -345,4 +345,24 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(32.0, session.batteryTemperatureAfterC!!, 0.001)
     }
 
+
+    @Test fun dashboardSnapshotComposesHomeDataThroughCoreRuntime() {
+        val sample = observation(
+            "dashboard-core", "2026-12-09T20:00:00Z",
+            soc = "82", odometer = "250.0",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(sample)))
+        runtime.collectAndProcessOnce()
+
+        val dashboard = runtime.dashboardSnapshot(Instant.parse("2026-12-09T20:00:30Z").toEpochMilli())
+
+        assertEquals(1L, dashboard.count)
+        assertEquals(82.0, dashboard.snapshot!!.soc, 0.001)
+        assertEquals(250.0, dashboard.snapshot.odometer, 0.001)
+        assertEquals(Instant.parse("2026-12-09T20:00:00Z").toEpochMilli(), dashboard.capturedAtMs)
+        assertNotNull(dashboard.rangeEstimate)
+        assertFalse(dashboard.charging)
+    }
+
 }
