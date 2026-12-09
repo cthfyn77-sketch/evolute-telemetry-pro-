@@ -74,6 +74,7 @@ import com.evolute.telemetrypro.data.ApiClient
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.IOException
 import kotlin.math.roundToInt
 import com.evolute.telemetrypro.data.SnapshotDb
@@ -155,6 +156,78 @@ class MainActivity : ComponentActivity() {
             result.optString("widget_id").takeIf { it.isNotBlank() }))
         ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
     }
+
+    /**
+     * All range forecasting runs in the pure-Python analytics engine. Kotlin only
+     * adapts persisted RAW observations to the engine contract and renders its result.
+     */
+    private fun estimateRangeWithPython(
+        currentSoc: Double,
+        samples: List<RangeEstimator.Sample>,
+        oemRangeKm: Double?
+    ): RangeEstimator.Estimate? {
+        ensurePython()
+        val encoded = JSONArray()
+        samples.forEach { sample ->
+            encoded.put(JSONObject()
+                .put("odometer_km", sample.odometerKm)
+                .put("soc_percent", sample.socPercent)
+                .put("captured_at_ms", sample.capturedAtMillis)
+                .put("charging", sample.charging)
+                .put("online", sample.online)
+                .put("api_updated_at", sample.apiUpdatedAt ?: JSONObject.NULL))
+        }
+        val raw = Python.getInstance().getModule("evaassist_analytics")
+            .callAttr("estimate_range", currentSoc, encoded.toString(), oemRangeKm ?: -1.0)
+            .toString()
+        val result = JSONObject(raw)
+        if (!result.optBoolean("available", false)) return null
+        val range = result.optDouble("range_km", Double.NaN).takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val source = if (result.optString("source") == "OEM_REMAINS_MILEAGE") {
+            RangeEstimator.Source.OEM_REMAINS_MILEAGE
+        } else {
+            RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8KM
+        }
+        val socPer100 = if (result.isNull("soc_per_100km")) null
+            else result.optDouble("soc_per_100km", Double.NaN).takeIf { it.isFinite() }
+        return RangeEstimator.Estimate(
+            rangeKm = range,
+            socPer100Km = socPer100,
+            distanceWindowKm = result.optDouble("distance_window_km", 0.0),
+            source = source
+        )
+    }
+
+    /** Dashboard consumption is calculated by Python from the Core trip model. */
+    private fun analyzeDashboardConsumptionWithPython(
+        trips: List<TripHistoryAnalyzer.Trip>,
+        currentDrivingState: Boolean?
+    ): HomeConsumptionAnalyzer.Result {
+        ensurePython()
+        val encoded = JSONArray()
+        trips.forEach { trip ->
+            encoded.put(JSONObject()
+                .put("completed", trip.completed)
+                .put("started_at_ms", trip.startedAtMs)
+                .put("ended_at_ms", trip.endedAtMs)
+                .put("efficiency_distance_km", trip.efficiencyDistanceKm)
+                .put("efficiency_soc_drop_percent", trip.efficiencySocConsumedPercent)
+                .put("efficiency_interval_count", trip.efficiencyIntervalCount))
+        }
+        val state = currentDrivingState?.toString() ?: "auto"
+        val raw = Python.getInstance().getModule("evaassist_analytics")
+            .callAttr("analyze_dashboard_consumption", encoded.toString(), state)
+            .toString()
+        val result = JSONObject(raw)
+        val value = if (result.isNull("value_kwh_per_100km")) null
+            else result.optDouble("value_kwh_per_100km", Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
+        return HomeConsumptionAnalyzer.Result(
+            valueKwhPer100Km = value,
+            label = result.optString("label", "Средний"),
+            measuredTripCount = result.optInt("measured_trip_count", 0)
+        )
+    }
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -172,11 +245,11 @@ class MainActivity : ComponentActivity() {
                 onRefresh = {
                     val db = SnapshotDb.get(this)
                     val latest = db.latest()
-                    val estimator = RangeEstimator()
                     val rangeSamples = db.recentSamples()
-                    rangeSamples.forEach(estimator::add)
                     val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
-                    val rangeEstimate = rangeSoc?.let { estimator.estimate(it, latest?.stockRange) }
+                    val rangeEstimate = rangeSoc?.let {
+                        estimateRangeWithPython(it, rangeSamples, latest?.stockRange)
+                    }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
                         db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
@@ -190,7 +263,7 @@ class MainActivity : ComponentActivity() {
                     val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
                     val homeMileage = HomeMileageAnalyzer.analyze(tripSamples, nowMs)
                     val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
-                    val homeConsumption = HomeConsumptionAnalyzer.analyze(tripHistory.trips, currentDrivingState)
+                    val homeConsumption = analyzeDashboardConsumptionWithPython(tripHistory.trips, currentDrivingState)
                     RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this))
                 },
