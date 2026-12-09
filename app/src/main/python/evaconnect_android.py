@@ -38,7 +38,16 @@ def _error_payload(exc):
     message = re.sub(r"/client-bff-service/telemetry/[^\s]+", "/client-bff-service/telemetry/{vehicle}", message)
     message = re.sub(r"(access-token|refresh-token|authorization)\s*[:=]\s*[^,;\s]+", r"\1=[REDACTED]", message, flags=re.IGNORECASE)
     message = re.sub(r"[\r\n\t]+", " ", message).strip()
-    return {"ok": False, "error": (message or type(exc).__name__)[:180]}
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        cause = getattr(exc, "__cause__", None)
+        status_code = getattr(cause, "status_code", None) if cause is not None else None
+    return {
+        "ok": False,
+        "error": (message or type(exc).__name__)[:180],
+        "http_status": status_code if isinstance(status_code, int) else None,
+        "error_type": type(exc).__name__,
+    }
 
 
 def request_otp(phone: str, phone_country: str) -> str:
@@ -68,6 +77,7 @@ def sign_in(phone: str, code: str) -> str:
         }, ensure_ascii=False, separators=(",", ":"))
     except Exception as exc:
         result = _error_payload(exc)
+        result["stage"] = "sign_in"
         result["access_token"] = store.access_token or ""
         result["refresh_token"] = store.refresh_token or ""
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
