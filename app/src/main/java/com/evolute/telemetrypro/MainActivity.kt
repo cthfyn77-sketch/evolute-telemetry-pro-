@@ -76,6 +76,8 @@ import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.roundToInt
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
@@ -228,6 +230,109 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+
+    private fun tripSamplesJson(samples: List<TripHistorySample>): String {
+        val array = JSONArray()
+        samples.forEach { sample ->
+            array.put(JSONObject()
+                .put("captured_at_ms", sample.capturedAtMs)
+                .put("odometer_km", sample.odometerKm)
+                .put("soc_percent", sample.socPercent)
+                .put("online", sample.online)
+                .put("charging", sample.charging))
+        }
+        return array.toString()
+    }
+
+    private fun analyzeDrivingEfficiencyWithPython(
+        samples: List<TripHistorySample>
+    ): DrivingEfficiencyAnalyzer.Report {
+        ensurePython()
+        val result = JSONObject(Python.getInstance().getModule("evaassist_analytics")
+            .callAttr("analyze_driving_efficiency", tripSamplesJson(samples)).toString())
+        val kmPerSoc = if (result.isNull("km_per_soc_percent")) null
+            else result.optDouble("km_per_soc_percent", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+        return DrivingEfficiencyAnalyzer.Report(
+            distanceKm = result.optDouble("distance_km", 0.0),
+            socConsumedPercent = result.optDouble("soc_consumed_percent", 0.0),
+            intervalCount = result.optInt("interval_count", 0),
+            excludedIntervalCount = result.optInt("excluded_interval_count", 0),
+            kmPerSocPercent = kmPerSoc
+        )
+    }
+
+    private fun analyzeBatteryConsumptionWithPython(
+        samples: List<TripHistorySample>
+    ): BatteryConsumptionAnalyzer.Report {
+        ensurePython()
+        val nowMs = System.currentTimeMillis()
+        val zone = ZoneId.of("Europe/Moscow")
+        val dayStartMs = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+        val tripReport = TripHistoryAnalyzer.analyze(samples, nowMs, zone)
+        val tripReportJson = JSONObject().apply {
+            put("trips", JSONArray().apply {
+                tripReport.trips.forEach { trip ->
+                    put(JSONObject()
+                        .put("started_at_ms", trip.startedAtMs)
+                        .put("ended_at_ms", trip.endedAtMs)
+                        .put("distance_km", trip.distanceKm)
+                        .put("completed", trip.completed))
+                }
+            })
+            put("odometer_intervals", JSONArray().apply {
+                tripReport.odometerIntervals.forEach { interval ->
+                    put(JSONObject()
+                        .put("from_at_ms", interval.fromAtMs)
+                        .put("to_at_ms", interval.toAtMs)
+                        .put("distance_km", interval.distanceKm))
+                }
+            })
+            put("distance_today_km", tripReport.distanceTodayKm)
+            put("distance_since_last_charge_km",
+                tripReport.distanceSinceLastChargeKm ?: JSONObject.NULL)
+        }
+        val raw = Python.getInstance().getModule("evaassist_analytics")
+            .callAttr("analyze_battery_consumption", tripSamplesJson(samples),
+                tripReportJson.toString(), nowMs, dayStartMs).toString()
+        val result = JSONObject(raw)
+
+        fun points(key: String): List<BatteryConsumptionAnalyzer.Point> {
+            val array = result.optJSONArray(key) ?: return emptyList()
+            return (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val distance = item.optDouble("distance_km", Double.NaN)
+                val consumption = item.optDouble("consumption_kwh_per_100km", Double.NaN)
+                val capturedAt = item.optLong("captured_at_ms", 0L)
+                if (!distance.isFinite() || !consumption.isFinite() || capturedAt <= 0L) null
+                else BatteryConsumptionAnalyzer.Point(
+                    distanceKm = distance,
+                    consumptionKwhPer100Km = consumption,
+                    capturedAtMs = capturedAt,
+                    gapBefore = item.optBoolean("gap_before", false),
+                    estimated = item.optBoolean("estimated", false)
+                )
+            }
+        }
+
+        val sinceChargeDistance = if (result.isNull("since_charge_distance_km")) null
+            else result.optDouble("since_charge_distance_km", Double.NaN).takeIf { it.isFinite() }
+        val sinceChargeConsumption = if (result.isNull("since_charge_kwh_per_100km")) null
+            else result.optDouble("since_charge_kwh_per_100km", Double.NaN).takeIf { it.isFinite() }
+        return BatteryConsumptionAnalyzer.Report(
+            averageKwhPer100Km = result.optDouble("average_kwh_per_100km", Double.NaN).takeIf { it.isFinite() },
+            todayKwhPer100Km = result.optDouble("today_kwh_per_100km", Double.NaN).takeIf { it.isFinite() },
+            sinceChargeKwhPer100Km = sinceChargeConsumption,
+            tripPoints = points("trip_points"),
+            sinceChargePoints = points("since_charge_points"),
+            totalDistanceKm = result.optDouble("total_distance_km", 0.0),
+            todayDistanceKm = result.optDouble("today_distance_km", 0.0),
+            sinceChargeDistanceKm = sinceChargeDistance,
+            historyPoints = points("history_points"),
+            currentTripPoints = points("current_trip_points")
+        )
+    }
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -279,7 +384,7 @@ class MainActivity : ComponentActivity() {
                     ChargingSessionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
                 },
                 onDrivingEfficiency = {
-                    DrivingEfficiencyAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    analyzeDrivingEfficiencyWithPython(SnapshotDb.get(this).tripHistorySamples())
                 },
                 onBatteryHistory = { periodMs ->
                     val db = SnapshotDb.get(this)
@@ -287,7 +392,7 @@ class MainActivity : ComponentActivity() {
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onBatteryConsumption = { BatteryConsumptionAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples()) }
+                onBatteryConsumption = { analyzeBatteryConsumptionWithPython(SnapshotDb.get(this).tripHistorySamples()) }
             )
         }
     }
