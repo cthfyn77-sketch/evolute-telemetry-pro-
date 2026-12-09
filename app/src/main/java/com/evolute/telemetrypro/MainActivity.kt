@@ -950,6 +950,11 @@ private fun TelemetryProApp(
                             }
                         }
                         Text(backupStatus, color = Muted, fontSize = 11.sp)
+                        Text(
+                            "Копия содержит локальную историю телеметрии. Токены авторизации и ключи Keystore не экспортируются. ZIP не зашифрован — храните файл безопасно.",
+                            color = Muted,
+                            fontSize = 10.sp
+                        )
                     }
                 }
                 }
