@@ -22,7 +22,7 @@ Status: IN PROGRESS. Core migration wave 1 is committed; this branch is still no
 - Data Quality remains separate from RAW persistence. Invalid SOC/odometer observations remain in RAW and are excluded from normalized samples.
 
 ## Remaining migration work — not complete
-- Battery-history analysis is still on the Python path and remains to be migrated. Battery consumption, trip reconstruction, charging-session reconstruction, driving-efficiency, home mileage, dashboard consumption and trip-consumption presentation algorithms have been moved into the `core-trips-charging` JVM module and the main UI now calls those Core-owned implementations. The Python analytics module is no longer used for range, dashboard consumption, charging sessions, driving efficiency or battery-consumption calculations.
+- Battery-history analysis has now moved into the `core-analytics` JVM module. Battery consumption, trip reconstruction, charging-session reconstruction, driving-efficiency, home mileage, dashboard consumption and trip-consumption presentation algorithms are owned by Core modules. The Android UI no longer calls the Python analytics module; Python remains only as the EvaAssist authentication/transport adapter.
 - Full Presentation Model and Diagnostics integration into the UI is incomplete.
 - Durable Operation Registry, Configuration Repository and Audit Trail are pending.
 - Cryptographic Safety Token issuance/verification and Android Keystore adapter for those tokens are pending.

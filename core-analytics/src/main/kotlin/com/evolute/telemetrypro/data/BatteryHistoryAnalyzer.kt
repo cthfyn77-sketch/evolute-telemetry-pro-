@@ -16,7 +16,7 @@ data class BatteryHistorySample(
     val sensorsJson: String
 )
 
-internal object BatteryHistoryAnalyzer {
+object BatteryHistoryAnalyzer {
     data class Point(val at: Instant, val value: Double, val odometer: Double? = null)
     data class Metric(
         val path: String,

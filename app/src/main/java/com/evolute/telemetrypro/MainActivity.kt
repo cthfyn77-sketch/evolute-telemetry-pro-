@@ -173,52 +173,7 @@ class MainActivity : ComponentActivity() {
         HomeConsumptionAnalyzer.analyze(trips, currentDrivingState)
 
 
-    private fun analyzeBatteryHistoryWithPython(
-        history: List<BatteryHistorySample>
-    ): BatteryHistoryAnalyzer.Report {
-        ensurePython()
-        val encoded = JSONArray()
-        history.forEach { sample ->
-            encoded.put(JSONObject()
-                .put("captured_at", sample.capturedAt)
-                .put("soc", sample.soc)
-                .put("odometer", sample.odometer)
-                .put("sensors_json", sample.sensorsJson))
-        }
-        val result = JSONObject(Python.getInstance().getModule("evaassist_analytics")
-            .callAttr("analyze_battery_history", encoded.toString()).toString())
-        val metricsArray = result.optJSONArray("metrics") ?: JSONArray()
-        val metrics = (0 until metricsArray.length()).mapNotNull { index ->
-            val item = metricsArray.optJSONObject(index) ?: return@mapNotNull null
-            val pointsArray = item.optJSONArray("points") ?: JSONArray()
-            val points = (0 until pointsArray.length()).mapNotNull { pointIndex ->
-                val point = pointsArray.optJSONObject(pointIndex) ?: return@mapNotNull null
-                val at = point.optLong("at_ms", 0L)
-                val value = point.optDouble("value", Double.NaN)
-                if (at <= 0L || !value.isFinite()) null
-                else BatteryHistoryAnalyzer.Point(
-                    at = Instant.ofEpochMilli(at),
-                    value = value,
-                    odometer = if (point.isNull("odometer")) null
-                        else point.optDouble("odometer", Double.NaN).takeIf { it.isFinite() }
-                )
-            }
-            BatteryHistoryAnalyzer.Metric(
-                path = item.optString("path"),
-                latest = item.optDouble("latest", Double.NaN),
-                min = item.optDouble("min", Double.NaN),
-                max = item.optDouble("max", Double.NaN),
-                samples = item.optInt("samples", points.size),
-                points = points,
-                change = item.optDouble("change", 0.0)
-            )
-        }
-        val alertsArray = result.optJSONArray("alerts") ?: JSONArray()
-        val alerts = (0 until alertsArray.length()).mapNotNull { alertsArray.optString(it).takeIf { value -> value.isNotBlank() } }
-        return BatteryHistoryAnalyzer.Report(metrics, alerts)
-    }
-
-    private fun analyzeChargingSessionsInCore(samples: List<TripHistorySample>): ChargingSessionAnalyzer.Report =
+        private fun analyzeChargingSessionsInCore(samples: List<TripHistorySample>): ChargingSessionAnalyzer.Report =
         ChargingSessionAnalyzer.analyze(samples)
 
     private fun analyzeDrivingEfficiencyInCore(samples: List<TripHistorySample>): DrivingEfficiencyAnalyzer.Report =
@@ -283,7 +238,7 @@ class MainActivity : ComponentActivity() {
                 onBatteryHistory = { periodMs ->
                     val db = SnapshotDb.get(this)
                     val cutoff = periodMs?.let { System.currentTimeMillis() - it }
-                    analyzeBatteryHistoryWithPython(db.batteryHistory(cutoff))
+                    BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
                 onBatteryConsumption = { analyzeBatteryConsumptionInCore(SnapshotDb.get(this).tripHistorySamples()) }
