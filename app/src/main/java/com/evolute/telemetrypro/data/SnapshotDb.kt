@@ -113,7 +113,7 @@ class SnapshotDb private constructor(context: Context) :
 
     @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean? = null) {
         // A missing/invalid sensor value is unknown, not evidence that the cable was
-        // unplugged. Carry forward the last confirmed state until EVACONNECT reports
+        // unplugged. Carry forward the last confirmed state until EvaAssist reports
         // an explicit true or false value.
         val resolvedCharging = charging ?: latestChargingState() ?: false
         val now = System.currentTimeMillis()
@@ -263,7 +263,7 @@ class SnapshotDb private constructor(context: Context) :
         }
     }
 
-    /** Temperature from the newest raw EVACONNECT snapshot; null when that snapshot has no measured value. */
+    /** Temperature from the newest raw EvaAssist snapshot; null when that snapshot has no measured value. */
     fun latestBatteryTemperature(): Double? = readableDatabase.rawQuery(
         "SELECT sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
     ).use { cursor ->
@@ -299,7 +299,7 @@ class SnapshotDb private constructor(context: Context) :
         }
 
 
-    /** Daily distance reconstructed from odometer deltas and EVACONNECT vehicle timestamps. */
+    /** Daily distance reconstructed from odometer deltas and EvaAssist vehicle timestamps. */
     fun dailyMileageKm(limit: Int = 20_000): Double? =
         readableDatabase.rawQuery(
             """SELECT captured_ms,api_updated_at,odometer,online,charging
