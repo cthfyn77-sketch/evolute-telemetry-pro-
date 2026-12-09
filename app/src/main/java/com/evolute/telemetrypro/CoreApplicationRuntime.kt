@@ -50,6 +50,8 @@ class CoreApplicationRuntime(
     private val appContext = context.applicationContext
     private val coreInstanceId = UUID.randomUUID().toString()
     private val processSessionId = UUID.randomUUID().toString()
+    private var operationRecoveryVerified = false
+    private var operationRecoveryFailureCode: String? = null
 
     val lifecycle = LifecycleCoordinator(coreInstanceId, processSessionId)
     val operations: OperationRegistry by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -329,6 +331,15 @@ class CoreApplicationRuntime(
                         if (safetyTokenVerifier.signerKeyAvailable) null else "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
                     ),
                     DiagnosticComponentStatus(
+                        "core-operations",
+                        when {
+                            operationRecoveryVerified -> ComponentHealth.READY
+                            operationRecoveryFailureCode != null -> ComponentHealth.UNAVAILABLE
+                            else -> ComponentHealth.UNKNOWN
+                        },
+                        operationRecoveryFailureCode
+                    ),
+                    DiagnosticComponentStatus(
                         "core-update",
                         if (updateSignatureVerifier.signerKeyAvailable) ComponentHealth.READY else ComponentHealth.DEGRADED,
                         if (updateSignatureVerifier.signerKeyAvailable) null else "UPDATE_SIGNER_KEY_NOT_PROVISIONED"
@@ -381,8 +392,17 @@ class CoreApplicationRuntime(
             ArchitectureDependency("android-adapters", "core-runtime"),
             ArchitectureDependency("app", "android-adapters")
         )
+        val operationRecoverySucceeded = runCatching {
+            operations.recoverInterruptedOperations()
+            operationRecoveryVerified = true
+            true
+        }.getOrElse {
+            operationRecoveryFailureCode = "OPERATION_RECOVERY_FAILED"
+            false
+        }
         val architecture = graphValidator.validate(nodes, edges)
         val restrictions = if (architecture.acyclic) buildSet {
+            if (!operationRecoverySucceeded) add("OPERATION_RECOVERY_FAILED")
             if (!safetyTokenVerifier.signerKeyAvailable) add("SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED")
             if (!updateSignatureVerifier.signerKeyAvailable) add("UPDATE_SIGNER_KEY_NOT_PROVISIONED")
             if (!runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)) add("AUDIT_CHAIN_INVALID")
