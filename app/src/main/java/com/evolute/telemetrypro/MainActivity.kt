@@ -259,7 +259,7 @@ class MainActivity : ComponentActivity() {
                     val db = SnapshotDb.get(this)
                     val latest = db.latest()
                     val rangeSamples = db.recentSamples()
-                    val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
+                    val rangeSoc = coreRuntime.resolveRangeSoc(latest, rangeSamples)
                     val rangeEstimate = rangeSoc?.let {
                         coreRuntime.estimateRange(it, rangeSamples, latest?.stockRange)
                     }
@@ -666,7 +666,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
-                            chargingTimeline = ChargingTimelineAnalyzer.analyze(socSamples),
+                            chargingTimeline = coreRuntime.chargingTimeline(socSamples),
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
@@ -707,7 +707,7 @@ private fun TelemetryProApp(
                         val today = java.time.LocalDate.now(zone)
                         val report = remember(tripReport, batteryConsumptionReport) {
                             tripReport?.let {
-                                TripConsumptionAnalyzer.analyze(
+                                coreRuntime.tripConsumptionReport(
                                     it,
                                     batteryConsumptionReport?.historyPoints.orEmpty(),
                                     zone,
