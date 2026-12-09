@@ -365,4 +365,39 @@ class TripHistoryAnalyzerTest {
         assertTrue(report.trips.isEmpty())
         assertEquals(0, report.sampleCount)
     }
+
+    @Test fun persistedLifecycleRecordsRemainSeparateAndOwnTripBoundaries() {
+        val samples = listOf(
+            sample(1_000, 10.0, 90.0),
+            sample(31_000, 10.5, 89.5),
+            sample(61_000, 11.0, 89.0),
+            sample(120_000, 20.0, 80.0),
+            sample(150_000, 21.0, 79.5),
+            sample(180_000, 22.0, 79.0)
+        )
+        val persisted = listOf(
+            com.evolute.core.contracts.TripRecord(
+                "trip-1", java.time.Instant.ofEpochMilli(1_000),
+                java.time.Instant.ofEpochMilli(61_000), 10.0, 11.0, 90.0, 89.0, "COMPLETED"
+            ),
+            com.evolute.core.contracts.TripRecord(
+                "trip-2", java.time.Instant.ofEpochMilli(120_000),
+                java.time.Instant.ofEpochMilli(180_000), 20.0, 22.0, 80.0, 79.0, "COMPLETED"
+            )
+        )
+
+        val report = TripHistoryAnalyzer.analyze(
+            samples, nowMs = 200_000, persistedTrips = persisted
+        )
+
+        assertEquals(2, report.trips.size)
+        assertEquals(120_000L, report.trips[0].startedAtMs)
+        assertEquals(22.0, report.trips[0].endOdometerKm, 0.001)
+        assertEquals(2.0, report.trips[0].distanceKm, 0.001)
+        assertEquals(1.04, report.trips[0].energyConsumedKwh!!, 0.001)
+        assertEquals(1_000L, report.trips[1].startedAtMs)
+        assertEquals(1.0, report.trips[1].distanceKm, 0.001)
+        assertEquals(0.52, report.trips[1].energyConsumedKwh!!, 0.001)
+    }
+
 }
