@@ -5,6 +5,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 fun interface TelemetrySource { fun read():RawObservation }
 fun interface ObservationQualityEvaluator { fun assess(observation:RawObservation):DataQualityAssessment }
+data class CollectionReceipt(val observation:RawObservation,val quality:DataQualityAssessment,val duplicate:Boolean)
+class CollectionSourceException(val category:PollingFailureCategory,val reasonCode:String):RuntimeException(reasonCode)
 
 class CollectionManager(
  private val source:TelemetrySource,
@@ -13,10 +15,11 @@ class CollectionManager(
  private val pollingPolicy:AdaptivePollingPolicy=AdaptivePollingPolicy()
 ) {
  private val polling=AtomicBoolean(false)
- fun collectOnce():CoreResult<Pair<RawObservation,DataQualityAssessment>> {
+ fun collectOnce():CoreResult<CollectionReceipt> {
   if(!polling.compareAndSet(false,true)) return CoreResult.Rejected(CoreError(CoreErrorCode.CONFLICT,"COLLECTION_ALREADY_RUNNING"))
   try {
    val raw=source.read()
+   val duplicate=repository.find(raw.observationId)!=null
    val persisted=repository.append(raw)
    if(persisted !is CoreResult.Success) return when(persisted) {
     is CoreResult.Rejected->persisted
@@ -25,11 +28,21 @@ class CollectionManager(
     is CoreResult.Unknown->persisted
     is CoreResult.Success->error("unreachable")
    }
-   return CoreResult.Success(persisted.value to qualityEvaluator.assess(persisted.value))
+   return CoreResult.Success(CollectionReceipt(persisted.value,qualityEvaluator.assess(persisted.value),duplicate))
+  } catch (e:CollectionSourceException) {
+   return CoreResult.Failure(CoreError(CoreErrorCode.UNAVAILABLE,"SOURCE_${e.category.name}"))
   } catch (_:Exception) {
-   return CoreResult.Failure(CoreError(CoreErrorCode.UNAVAILABLE,"TELEMETRY_SOURCE_READ_FAILED"))
+   return CoreResult.Failure(CoreError(CoreErrorCode.UNAVAILABLE,"SOURCE_CONNECTION"))
   } finally { polling.set(false) }
  }
- fun delayAfterSuccess():Long=pollingPolicy.onSuccess()
- fun delayAfterFailure(category:PollingFailureCategory,retryAfterMs:Long?=null):Long?=pollingPolicy.onFailure(category,retryAfterMs)
+ fun delayAfter(result:CoreResult<CollectionReceipt>):Long?=when(result) {
+  is CoreResult.Success->pollingPolicy.onSuccess()
+  is CoreResult.Failure->{
+   val category=result.error.messageCode.removePrefix("SOURCE_").let{runCatching{PollingFailureCategory.valueOf(it)}.getOrDefault(PollingFailureCategory.CONNECTION)}
+   pollingPolicy.onFailure(category)
+  }
+  is CoreResult.Rejected->pollingPolicy.onFailure(PollingFailureCategory.INVALID_DATA)
+  is CoreResult.Pending->pollingPolicy.normalIntervalMs
+  is CoreResult.Unknown->pollingPolicy.onFailure(PollingFailureCategory.CONNECTION)
+ }
 }

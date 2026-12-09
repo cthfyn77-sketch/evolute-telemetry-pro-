@@ -3,7 +3,7 @@ import java.time.Instant
 enum class DataQualityStatus { VALID, SUSPECT, INVALID, MISSING, STALE, UNKNOWN }
 enum class FreshnessStatus { FRESH, STALE, TOO_OLD, UNKNOWN }
 enum class PresentationStatus { AVAILABLE, UNAVAILABLE, LOADING, ERROR, STALE }
-data class RawObservation(val observationId:String,val sourceId:String,val schemaVersion:String,val measuredAtUtc:Instant?,val capturedAtUtc:Instant,val storedAtUtc:Instant,val values:Map<String,String>,val payloadDigest:String)
+data class RawObservation(val observationId:String,val sourceId:String,val schemaVersion:String,val measuredAtUtc:Instant?,val capturedAtUtc:Instant,val storedAtUtc:Instant,val values:Map<String,String>,val payloadDigest:String,val payloadJson:String="")
 data class DataQualityAssessment(val observationId:String,val status:DataQualityStatus,val assessedAtUtc:Instant,val reasons:Set<String> = emptySet(),val fieldStatuses:Map<String,DataQualityStatus> = emptyMap())
 data class RangeInterval(val distanceKm:Double,val socDropPercent:Double,val quality:DataQualityStatus,val containsCharging:Boolean=false,val odometerRollback:Boolean=false,val telemetryGap:Boolean=false,val stationarySocDrop:Boolean=false)
 data class RangeEstimate(val rangeKm:Double?,val source:String,val validIntervalCount:Int,val calculatedAtUtc:Instant,val quality:DataQualityStatus)
