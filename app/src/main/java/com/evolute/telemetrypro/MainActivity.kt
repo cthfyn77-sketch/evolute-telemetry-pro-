@@ -137,12 +137,15 @@ class MainActivity : ComponentActivity() {
                         val output = contentResolver.openOutputStream(uri, "w")
                             ?: throw IOException("Не удалось открыть файл назначения")
                         file.inputStream().use { input -> output.use { input.copyTo(it) } }
-                        "Резервная копия создана • SHA-256 \${result.sha256}"
+                        "Резервная копия создана • SHA-256 ${result.sha256}"
                     } finally {
                         file.delete()
                     }
                 }
-            }.getOrElse { "Ошибка резервного копирования: \${it.message ?: "неизвестная ошибка"}" }
+            }.getOrElse { error ->
+                val detail = error.message ?: "неизвестная ошибка"
+                "Ошибка резервного копирования: $detail"
+            }
         }
     }
 
@@ -176,13 +179,16 @@ class MainActivity : ComponentActivity() {
                         if (result.success) {
                             "Восстановление завершено • перезапустите приложение для обновления всех компонентов"
                         } else {
-                            "Восстановление отклонено: \${result.reasonCode}"
+                            "Восстановление отклонено: ${result.reasonCode}"
                         }
                     } finally {
                         file.delete()
                     }
                 }
-            }.getOrElse { "Ошибка восстановления: \${it.message ?: "неизвестная ошибка"}" }
+            }.getOrElse { error ->
+                val detail = error.message ?: "неизвестная ошибка"
+                "Ошибка восстановления: $detail"
+            }
             backupStatus = message
             val restoredSuccessfully = message.startsWith("Восстановление завершено")
             if (!restoredSuccessfully && runCatching { tokenStore.get() != null }.getOrDefault(false)) {
