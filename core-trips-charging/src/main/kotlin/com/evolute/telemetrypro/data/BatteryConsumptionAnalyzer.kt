@@ -165,10 +165,10 @@ object BatteryConsumptionAnalyzer {
         }
 
         return Report(
-            averageKwhPer100Km = consumptionFrom(allWindow.state().kmPerSocPercent),
-            todayKwhPer100Km = consumptionFrom(todayWindow.state().kmPerSocPercent),
+            averageKwhPer100Km = consumptionFromOrNull(allWindow.state().kmPerSocPercent),
+            todayKwhPer100Km = consumptionFromOrNull(todayWindow.state().kmPerSocPercent),
             sinceChargeKwhPer100Km = if (lastChargeBoundaryAtMs != null) {
-                consumptionFrom(sinceChargeWindow.state().kmPerSocPercent)
+                consumptionFromOrNull(sinceChargeWindow.state().kmPerSocPercent)
             } else null,
             tripPoints = tripPoints,
             sinceChargePoints = sinceChargePoints,
@@ -180,7 +180,9 @@ object BatteryConsumptionAnalyzer {
         )
     }
 
-    private fun consumptionFrom(kmPerSocPercent: Double?): Double? =
-        kmPerSocPercent?.takeIf { it.isFinite() && it > 0.0001 }
-            ?.let { BATTERY_CAPACITY_KWH / it }
+    private fun consumptionFrom(kmPerSocPercent: Double): Double =
+        BATTERY_CAPACITY_KWH / kmPerSocPercent
+
+    private fun consumptionFromOrNull(kmPerSocPercent: Double?): Double? =
+        kmPerSocPercent?.takeIf { it.isFinite() && it > 0.0001 }?.let(::consumptionFrom)
 }
