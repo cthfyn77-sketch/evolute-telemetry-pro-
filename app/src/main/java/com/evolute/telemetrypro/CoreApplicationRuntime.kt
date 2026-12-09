@@ -6,7 +6,7 @@ import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
 import com.evolute.core.compatibility.CompatibilityChecker
-import com.evolute.core.configuration.InMemoryConfigurationRepository
+import com.evolute.core.configuration.ConfigurationRepository
 import com.evolute.core.contracts.*
 import com.evolute.core.observability.AuditTrail
 import com.evolute.core.operations.OperationRegistry
@@ -31,7 +31,7 @@ class CoreApplicationRuntime(context: Context) {
     val operations: OperationRegistry by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OperationRegistry(repository = snapshotDb)
     }
-    val configuration = InMemoryConfigurationRepository()
+    val configuration: ConfigurationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val compatibility = CompatibilityChecker()
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val freshness = FreshnessEvaluator()
