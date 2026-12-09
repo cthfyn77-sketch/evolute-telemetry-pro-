@@ -1,6 +1,7 @@
 package com.evolute.telemetrypro.data
 
 import com.evolute.core.contracts.TripRecord
+import com.evolute.core.contracts.ChargingSessionRecord
 
 /** A normalized telemetry point used for trip metrics; persisted vehicle-state records own lifecycle boundaries. */
 data class TripHistorySample(
@@ -122,9 +123,10 @@ object TripHistoryAnalyzer {
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),
         zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow"),
-        persistedTrips: List<TripRecord> = emptyList()
+        persistedTrips: List<TripRecord> = emptyList(),
+        persistedChargingSessions: List<ChargingSessionRecord> = emptyList()
     ): Report {
-        return analyzeByVehicleState(input, nowMs, zoneId, persistedTrips)
+        return analyzeByVehicleState(input, nowMs, zoneId, persistedTrips, persistedChargingSessions)
     }
 
 
@@ -150,14 +152,15 @@ object TripHistoryAnalyzer {
         input: List<TripHistorySample>,
         nowMs: Long,
         zoneId: java.time.ZoneId,
-        persistedTrips: List<TripRecord>
+        persistedTrips: List<TripRecord>,
+        persistedChargingSessions: List<ChargingSessionRecord>
     ): Report {
         val samples = input.asSequence()
             .filter { it.capturedAtMs > 0L && it.odometerKm.isFinite() && it.odometerKm >= 0.0 }
             .sortedBy { it.capturedAtMs }
             .distinctBy { it.capturedAtMs }
             .toList()
-        if (samples.isEmpty()) return mergePersistedLifecycleTrips(Report.empty(), emptyList(), persistedTrips, nowMs, zoneId)
+        if (samples.isEmpty()) return mergePersistedLifecycleTrips(Report.empty(), emptyList(), persistedTrips, persistedChargingSessions, nowMs, zoneId)
 
         val trips = mutableListOf<Trip>()
         var start: TripHistorySample? = null
@@ -278,7 +281,7 @@ object TripHistoryAnalyzer {
             finish(samples.lastOrNull { it.online }, completed = false)
         }
 
-        val orderedTrips = mergePersistedLifecycleTrips(Report(trips.asReversed(), excludedGaps, ignoredJumps, samples.size, 0.0, null), samples, persistedTrips, nowMs, zoneId).trips
+        val orderedTrips = mergePersistedLifecycleTrips(Report(trips.asReversed(), excludedGaps, ignoredJumps, samples.size, 0.0, null), samples, persistedTrips, persistedChargingSessions, nowMs, zoneId).trips
         val dayStart = java.time.LocalDate.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zoneId)
             .atStartOfDay(zoneId).toInstant().toEpochMilli()
         val odometerIntervals = acceptedOdometerIntervals(samples)
@@ -326,6 +329,7 @@ object TripHistoryAnalyzer {
         base: Report,
         samples: List<TripHistorySample>,
         persisted: List<TripRecord>,
+        chargingSessions: List<ChargingSessionRecord>,
         nowMs: Long,
         zoneId: java.time.ZoneId
     ): Report {
@@ -376,15 +380,17 @@ object TripHistoryAnalyzer {
             )
         }
 
+        val mergedLifecycleTrips = mergeTripsAcrossCharging(lifecycleTrips, chargingSessions)
+
         // Preserve pre-migration history only where it does not overlap a durable lifecycle.
         val legacyTrips = base.trips.filter { candidate ->
-            lifecycleTrips.none { durable ->
+            mergedLifecycleTrips.none { durable ->
                 val durableEnd = if (durable.completed) durable.endedAtMs else nowMs
                 candidate.startedAtMs <= durableEnd + STATE_CONFIRMATION_GAP_MS &&
                     candidate.endedAtMs >= durable.startedAtMs - STATE_CONFIRMATION_GAP_MS
             }
         }
-        val ordered = (legacyTrips + lifecycleTrips).sortedByDescending { it.startedAtMs }
+        val ordered = (legacyTrips + mergedLifecycleTrips).sortedByDescending { it.startedAtMs }
         val daily = ordered.filter { it.completed }
             .groupBy { java.time.Instant.ofEpochMilli(it.startedAtMs).atZone(zoneId).toLocalDate() }
             .entries.sortedByDescending { it.key }
@@ -402,6 +408,70 @@ object TripHistoryAnalyzer {
             }
         return base.copy(trips = ordered, dailySummaries = daily)
     }
+
+
+    /**
+     * The user-defined charge pause rule joins two durable trip legs only when
+     * the cable was connected within 15 minutes of the first stop and the next
+     * ignition/parking trip began within 10 minutes after unplugging.
+     */
+    private fun mergeTripsAcrossCharging(
+        trips: List<Trip>,
+        sessions: List<ChargingSessionRecord>
+    ): List<Trip> {
+        if (trips.size < 2 || sessions.isEmpty()) return trips
+        val orderedTrips = trips.sortedBy { it.startedAtMs }
+        val completedSessions = sessions.filter { it.cableDisconnectedAtUtc != null }
+            .sortedBy { it.cableConnectedAtUtc }
+        val merged = mutableListOf<Trip>()
+        for (next in orderedTrips) {
+            val previous = merged.lastOrNull()
+            if (previous == null || !previous.completed) {
+                merged += next
+                continue
+            }
+            val matchingCharge = completedSessions.firstOrNull { session ->
+                val connectedAt = session.cableConnectedAtUtc.toEpochMilli()
+                val disconnectedAt = session.cableDisconnectedAtUtc!!.toEpochMilli()
+                connectedAt >= previous.endedAtMs &&
+                    connectedAt - previous.endedAtMs in 0..CHARGE_START_AFTER_TRIP_MS.toLong() &&
+                    next.startedAtMs >= disconnectedAt &&
+                    next.startedAtMs - disconnectedAt in 0..CHARGE_RESUME_WINDOW_MS.toLong()
+            }
+            if (matchingCharge == null) {
+                merged += next
+                continue
+            }
+
+            val first = merged.removeAt(merged.lastIndex)
+            val distanceAvailable = first.distanceAvailable && next.distanceAvailable &&
+                next.endOdometerKm >= first.startOdometerKm
+            val socUsed = consumedSoc(first) + consumedSoc(next)
+            val efficiencyDistance = first.efficiencyDistanceKm + next.efficiencyDistanceKm
+            merged += first.copy(
+                endedAtMs = next.endedAtMs,
+                endOdometerKm = next.endOdometerKm,
+                distanceKm = if (distanceAvailable) next.endOdometerKm - first.startOdometerKm else 0.0,
+                endSocPercent = next.endSocPercent,
+                efficiencyDistanceKm = efficiencyDistance,
+                efficiencySocConsumedPercent = socUsed,
+                efficiencyIntervalCount = first.efficiencyIntervalCount + next.efficiencyIntervalCount,
+                efficiencyExcludedIntervalCount = first.efficiencyExcludedIntervalCount + next.efficiencyExcludedIntervalCount,
+                efficiencyKmPerSocPercent = if (socUsed > 0.0 && efficiencyDistance > 0.0) efficiencyDistance / socUsed else null,
+                chartPoints = first.chartPoints + next.chartPoints,
+                completed = next.completed,
+                distanceAvailable = distanceAvailable
+            )
+        }
+        return merged.sortedByDescending { it.startedAtMs }
+    }
+
+    private fun consumedSoc(trip: Trip): Double =
+        trip.efficiencySocConsumedPercent.takeIf { it.isFinite() && it > 0.0 }
+            ?: if (trip.startSocPercent != null && trip.endSocPercent != null) {
+                (trip.startSocPercent - trip.endSocPercent).coerceAtLeast(0.0)
+            } else 0.0
+
 
     private fun buildChartPoints(samples: List<TripHistorySample>): List<TripChartPoint> {
         val result = mutableListOf<TripChartPoint>()
