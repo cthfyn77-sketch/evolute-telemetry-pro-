@@ -61,7 +61,7 @@ class CollectorService : Service() {
                                 updateNotification(message)
                             }
                             else -> {
-                                val snapshot = processed.snapshot
+                                val snapshot = requireNotNull(processed.snapshot)
                                 val message = if (receipt.duplicate) {
                                     "RAW-наблюдение восстановлено в нормализованной истории • SOC ${snapshot.soc.toInt()}%"
                                 } else {
