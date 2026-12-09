@@ -24,10 +24,12 @@ class TripLifecycleTrackerTest {
         val tracker = TripLifecycleTracker()
         tracker.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)
         assertNull(tracker.observeStop(TripStopEvidence(false, 101.0, 79.0), at.plusSeconds(60)))
-        val completed = tracker.observeStop(TripStopEvidence(true, 99.0, 79.0), at.plusSeconds(90))
+        tracker.observeProgress(101.25, 79.0)
+        val completed = tracker.observeStop(TripStopEvidence(true, 99.0, 78.0), at.plusSeconds(90))
         assertNotNull(completed)
         assertEquals("COMPLETED", completed!!.status)
-        assertEquals(99.0, completed.endOdometerKm!!, 0.001)
+        assertEquals(101.25, completed.endOdometerKm!!, 0.001)
+        assertEquals(78.0, completed.endSocPercent!!, 0.001)
         assertNull(tracker.current())
     }
 
