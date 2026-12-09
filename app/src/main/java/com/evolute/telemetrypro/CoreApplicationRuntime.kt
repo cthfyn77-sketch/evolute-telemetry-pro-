@@ -242,7 +242,7 @@ class CoreApplicationRuntime(
 
     fun telemetryGapReport(
         nowMs: Long = System.currentTimeMillis(),
-        windowMs: Long = com.evolute.telemetrypro.data.TelemetryGapAnalyzer.WINDOW_MS
+        windowMs: Long = TelemetryGapAnalyzer.WINDOW_MS
     ) = com.evolute.telemetrypro.data.TelemetryGapAnalyzer.analyze(
         snapshotDb.captureTimesSince(nowMs - windowMs),
         nowMs
