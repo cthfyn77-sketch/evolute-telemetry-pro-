@@ -46,7 +46,11 @@ class RangeEstimator {
         val intervals = buildList {
             var anchor: Sample? = samples.firstOrNull()
             for (next in samples.drop(1)) {
-                val previous = anchor ?: run { anchor = next; continue }
+                val previous = anchor
+                if (previous == null) {
+                    anchor = next
+                    continue
+                }
                 val elapsed = next.capturedAtMillis - previous.capturedAtMillis
                 val distance = next.odometerKm - previous.odometerKm
                 val drop = previous.socPercent - next.socPercent
