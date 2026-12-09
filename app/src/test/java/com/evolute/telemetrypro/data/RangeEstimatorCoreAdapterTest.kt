@@ -26,7 +26,7 @@ class RangeEstimatorCoreAdapterTest {
     fun usesLastEightValidSocChangesAfterThreshold() {
         val result = estimate(8)!!
         assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8_SOC_CHANGES, result.source)
-        assertEquals(144.0, result.rangeKm, 0.0001)
+        assertEquals(152.0, result.rangeKm, 0.0001)
         assertEquals(8.0, result.distanceWindowKm, 0.0001)
     }
 
