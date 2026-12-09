@@ -1,17 +1,17 @@
-name: Evolute unit tests only
+name: Evolute Core 0.4.2 verification (no APK)
 
 on:
   push:
     branches:
-      - 'work/**'
+      - work/0.4.2-evaassist-single-core
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  unit-tests:
-    name: Run unit tests (no APK build)
+  verify:
+    name: Core, Android and Python verification (no APK)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout selected branch
@@ -25,6 +25,18 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Compile Python transport adapter
+        run: python -m compileall -q app/src/main/python
+      - name: Run Python tests when present
+        env:
+          PYTHONPATH: app/src/main/python
+        shell: bash
+        run: |
+          if find app/src/test/python -type f -name 'test_*.py' -print -quit | grep -q .; then
+            python -m unittest discover -s app/src/test/python -p 'test_*.py' -v
+          else
+            echo "No Python test files found; Python is limited to the EvaAssist transport adapter."
+          fi
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
       - name: Install Android SDK packages
@@ -33,5 +45,25 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Run unit tests only
-        run: gradle --no-daemon testDebugUnitTest :core-contracts:test :core-runtime:test :core-operations:test :core-security:test :core-configuration:test :core-compatibility:test :core-data:test :core-collection:test :core-analytics:test :core-trips-charging:test :core-presentation:test :core-observability:test :core-diagnostics:test :core-update:test :core-architecture:test :core-contracts:test :core-runtime:test :core-operations:test :core-security:test :core-configuration:test :core-compatibility:test
+      - name: Compile Android application and run Android lint
+        run: gradle --no-daemon :app:compileDebugKotlin :app:lintDebug
+      - name: Run app unit tests and every Core module test
+        run: >-
+          gradle --no-daemon
+          :app:testDebugUnitTest
+          :core-contracts:test
+          :core-runtime:test
+          :core-operations:test
+          :core-security:test
+          :core-configuration:test
+          :core-compatibility:test
+          :core-data:test
+          :core-collection:test
+          :core-analytics:test
+          :core-trips-charging:test
+          :core-presentation:test
+          :core-observability:test
+          :core-diagnostics:test
+          :core-update:test
+          :core-architecture:test
+          :android-adapters:test
