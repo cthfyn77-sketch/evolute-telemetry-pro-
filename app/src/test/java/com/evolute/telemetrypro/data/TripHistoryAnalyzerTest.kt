@@ -62,10 +62,10 @@ class TripHistoryAnalyzerTest {
             sample(1_000, 1.0),
             sample(31_000, 1.2),
             sample(61_000, 1.3, online = false),
-            sample(91_000, 1.4)
+            sample(91_000, 1.5)
         ))
         assertEquals(1, report.trips.size)
-        assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
     }
 
     @Test fun stationaryPauseUnder15MinutesKeepsTripOpen() {
@@ -74,7 +74,7 @@ class TripHistoryAnalyzerTest {
             sample(1_000, 1.0),
             sample(movementAt, 1.2),
             sample(movementAt + 14 * 60_000L, 1.2),
-            sample(movementAt + 14 * 60_000L + 30_000L, 1.4)
+            sample(movementAt + 14 * 60_000L + 30_000L, 1.5)
         ))
         assertEquals(1, report.trips.size)
         assertFalse(report.trips.single().completed)
@@ -85,13 +85,13 @@ class TripHistoryAnalyzerTest {
         val movementAt = 31_000L
         val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
-            sample(movementAt, 1.2),
-            sample(movementAt + TripHistoryAnalyzer.STATIONARY_END_MS, 1.2),
-            sample(movementAt + TripHistoryAnalyzer.STATIONARY_END_MS + 30_000L, 1.4)
+            sample(movementAt, 1.5),
+            sample(movementAt + TripHistoryAnalyzer.STATIONARY_END_MS, 1.5),
+            sample(movementAt + TripHistoryAnalyzer.STATIONARY_END_MS + 30_000L, 2.0)
         ))
         assertEquals(2, report.trips.size)
-        assertEquals(0.2, report.trips[0].distanceKm, 0.0001)
-        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[1].distanceKm, 0.0001)
     }
 
     @Test fun chargingPauseResumedWithin10MinutesKeepsOneTrip() {
@@ -112,69 +112,69 @@ class TripHistoryAnalyzerTest {
         val chargeStartedAt = 931_000L
         val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
-            sample(31_000, 1.2),
-            sample(chargeStartedAt, 1.2, charging = true),
-            sample(chargeStartedAt + 30_000L, 1.2),
-            sample(chargeStartedAt + 60_000L, 1.4),
-            sample(chargeStartedAt + 90_000L, 1.6)
+            sample(31_000, 1.5),
+            sample(chargeStartedAt, 1.5, charging = true),
+            sample(chargeStartedAt + 30_000L, 1.5),
+            sample(chargeStartedAt + 60_000L, 2.0),
+            sample(chargeStartedAt + 90_000L, 2.0)
         ))
         assertEquals(2, report.trips.size)
-        assertEquals(0.4, report.trips[0].distanceKm, 0.0001)
-        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[1].distanceKm, 0.0001)
     }
 
     @Test fun noMovementFor10MinutesAfterChargeEndsClosesTrip() {
         val chargeEndedAt = 91_000L
         val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
-            sample(31_000, 1.2),
-            sample(61_000, 1.2, charging = true),
-            sample(chargeEndedAt, 1.2),
-            sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS, 1.2),
-            sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS + 30_000L, 1.4)
+            sample(31_000, 1.5),
+            sample(61_000, 1.5, charging = true),
+            sample(chargeEndedAt, 1.5),
+            sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS, 1.5),
+            sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS + 30_000L, 2.0)
         ))
         assertEquals(2, report.trips.size)
-        assertEquals(0.2, report.trips[0].distanceKm, 0.0001)
-        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[1].distanceKm, 0.0001)
     }
 
     @Test fun movementMoreThan10MinutesAfterChargeStartsNewTrip() {
         val chargeEndedAt = 91_000L
         val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
-            sample(31_000, 1.2),
-            sample(61_000, 1.2, charging = true),
-            sample(chargeEndedAt, 1.2),
-            sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS + 30_000L, 1.4)
+            sample(31_000, 1.5),
+            sample(61_000, 1.5, charging = true),
+            sample(chargeEndedAt, 1.5),
+            sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS + 30_000L, 2.0)
         ))
         assertEquals(2, report.trips.size)
-        assertEquals(0.2, report.trips[0].distanceKm, 0.0001)
-        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[1].distanceKm, 0.0001)
     }
 
     @Test fun chargingOdometerChangesAreNotAddedToRoadDistance() {
         val report = analyzeCompleted(listOf(
             sample(1_000, 1.0),
-            sample(31_000, 1.2),
-            sample(61_000, 1.2, charging = true),
+            sample(31_000, 1.3),
+            sample(61_000, 1.3, charging = true),
             sample(91_000, 5.0, charging = true),
             sample(121_000, 5.0),
             sample(151_000, 5.2)
         ))
         assertEquals(1, report.trips.size)
-        assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
     }
 
     @Test fun odometerRollbackAndImplausibleJumpDoNotEndCurrentTripOrAddDistance() {
         val report = analyzeCompleted(listOf(
             sample(1_000, 10.0),
-            sample(31_000, 10.2),
+            sample(31_000, 10.3),
             sample(61_000, 9.0),
             sample(91_000, 20.0),
             sample(121_000, 20.2)
         ))
         assertEquals(1, report.trips.size)
-        assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
         assertEquals(1, report.ignoredOdometerJumps)
     }
 
@@ -182,10 +182,10 @@ class TripHistoryAnalyzerTest {
         val report = analyzeCompleted(listOf(
             sample(1_000, 10.0, Double.NaN),
             sample(31_000, 10.2, Double.NaN),
-            sample(61_000, 10.4, Double.NaN)
+            sample(61_000, 10.5, Double.NaN)
         ))
         assertEquals(1, report.trips.size)
-        assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
         assertNull(report.trips.single().startSocPercent)
         assertNull(report.trips.single().endSocPercent)
     }
@@ -265,12 +265,12 @@ class TripHistoryAnalyzerTest {
         val report = analyzeCompleted(listOf(
             sample(start, 10.0),
             sample(start + 60_000, 10.2),
-            sample(start + 3 * 60_000, 10.4),
-            sample(start + 18 * 60_000, 10.4)
+            sample(start + 3 * 60_000, 10.5),
+            sample(start + 18 * 60_000, 10.5)
         ), nowMs = start + 19 * 60_000, zoneId = zone)
         assertEquals(1, report.dailySummaries.size)
         assertEquals(java.time.LocalDate.of(2026, 11, 26), report.dailySummaries.single().date)
-        assertEquals(0.4, report.dailySummaries.single().totalDistanceKm, 0.0001)
+        assertEquals(0.5, report.dailySummaries.single().totalDistanceKm, 0.0001)
     }
 
     @Test fun tripHistoryDoesNotDeriveEnergyConsumptionFromSocDelta() {
@@ -281,11 +281,11 @@ class TripHistoryAnalyzerTest {
             sample(start + 120_000L, 102.0, 78.0, speed = 45.0)
         ))
         val trip = report.trips.single()
-        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
+        assertNull(trip.averageSpeedKmh)
         assertTrue(trip.chartPoints.isNotEmpty())
         assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
-        assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+        assertNull(report.dailySummaries.single().averageSpeedKmh)
     }
 
     @Test fun speedChartCalculatesOneValueForEveryCompletedKilometre() {
@@ -299,7 +299,7 @@ class TripHistoryAnalyzerTest {
 
         assertEquals(listOf(0.0, 60.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
         assertEquals(0.0, trip.chartPoints.first { it.speedKmh != null }.distanceKm!!, 0.0001)
-        assertEquals(60.0, trip.averageSpeedKmh!!, 0.0001)
+        assertNull(trip.averageSpeedKmh)
     }
 
     @Test fun perKilometreSpeedIncludesShortStopsBetweenKilometreMarks() {
@@ -330,7 +330,7 @@ class TripHistoryAnalyzerTest {
             trip.chartPoints.mapNotNull { it.speedKmh })
     }
 
-    @Test fun averageSpeedUsesDistanceDividedByFullTripDurationIncludingStops() {
+    @Test fun averageSpeedIsOmittedUntilVehicleSpeedSourceIsConfirmed() {
         val report = analyzeCompleted(listOf(
             sample(1_000L, 100.0),
             sample(61_000L, 101.0),
@@ -341,15 +341,15 @@ class TripHistoryAnalyzerTest {
 
         assertEquals(2.0, trip.distanceKm, 0.0001)
         assertEquals(300_000L, trip.observedDurationMs)
-        assertEquals(24.0, trip.averageSpeedKmh!!, 0.0001)
-        assertEquals(24.0, report.dailySummaries.single().averageSpeedKmh!!, 0.0001)
+        assertNull(trip.averageSpeedKmh)
+        assertNull(report.dailySummaries.single().averageSpeedKmh)
     }
 
     @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1_000, 10.0, 90.0),
             sample(31_000, 10.2, 89.0),
-            sample(61_000, 10.4, 88.0)
+            sample(61_000, 10.5, 88.0)
         ))
         assertEquals(1, report.trips.size)
         assertFalse(report.trips.single().completed)

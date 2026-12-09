@@ -14,7 +14,8 @@ class TripHistoryStateTest {
         parked: Boolean?,
         online: Boolean = true,
         charging: Boolean = false,
-        soc: Double = 80.0
+        soc: Double = 80.0,
+        ready: Boolean? = null
     ) = TripHistorySample(
         capturedAtMs = minute * 60_000L,
         odometerKm = odo,
@@ -22,7 +23,8 @@ class TripHistoryStateTest {
         online = online,
         charging = charging,
         ignitionOn = ignitionOn,
-        parked = parked
+        parked = parked,
+        ready = ready
     )
 
     @Test
@@ -30,16 +32,19 @@ class TripHistoryStateTest {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 100.0, false, true),
             sample(2, 100.0, false, true),
-            sample(3, 100.0, true, false),
-            sample(4, 100.1, true, false),
-            sample(5, 100.2, true, false)
-        ), nowMs = 5 * 60_000L)
+            sample(3, 100.0, true, false, ready = true),
+            sample(4, 100.1, true, false, ready = true),
+            sample(5, 100.2, true, false, ready = true),
+            sample(6, 100.3, true, false, ready = true),
+            sample(7, 100.4, true, false, ready = true),
+            sample(8, 100.5, true, false, ready = true)
+        ), nowMs = 8 * 60_000L)
 
         assertEquals(1, report.trips.size)
         val trip = report.trips.single()
         assertFalse(trip.completed)
         assertEquals(3 * 60_000L, trip.startedAtMs)
-        assertEquals(0.2, trip.distanceKm, 0.0001)
+        assertEquals(0.5, trip.distanceKm, 0.0001)
     }
 
     @Test
@@ -64,12 +69,13 @@ class TripHistoryStateTest {
     fun missingOrOfflineStateDoesNotCloseAnOpenTrip() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 100.0, true, false),
-            sample(2, 100.1, true, false),
-            sample(3, 100.2, null, null),
-            sample(4, 100.3, null, null),
-            sample(5, 100.4, false, true, online = false),
-            sample(6, 100.5, null, null)
-        ), nowMs = 6 * 60_000L)
+            sample(2, 100.2, true, false),
+            sample(3, 100.4, true, false),
+            sample(4, 100.5, true, false),
+            sample(5, 100.5, null, null),
+            sample(6, 100.5, null, null, online = false),
+            sample(7, 100.5, null, null)
+        ), nowMs = 7 * 60_000L)
 
         assertEquals(1, report.trips.size)
         assertFalse(report.trips.single().completed)
@@ -79,23 +85,38 @@ class TripHistoryStateTest {
     fun nearbyChargeAndResumeMergeDrivingLegsIntoOneTrip() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(1, 100.0, true, false),
-            sample(2, 100.1, true, false),
-            sample(3, 100.2, true, false),
-            sample(4, 100.2, false, null),
-            sample(5, 100.2, false, null),
-            sample(6, 100.2, false, true, charging = true),
-            sample(7, 100.2, false, true, charging = true),
-            sample(8, 100.2, false, true),
-            sample(9, 100.2, true, false),
-            sample(10, 100.3, true, false),
-            sample(11, 100.4, true, false),
-            sample(12, 100.4, false, true),
-            sample(13, 100.4, false, true)
+            sample(2, 100.3, true, false),
+            sample(3, 100.5, true, false),
+            sample(4, 100.5, false, null),
+            sample(5, 100.5, false, null),
+            sample(6, 100.5, false, true, charging = true),
+            sample(7, 100.5, false, true, charging = true),
+            sample(8, 100.5, false, true),
+            sample(9, 100.5, true, false),
+            sample(10, 100.6, true, false),
+            sample(11, 100.7, true, false),
+            sample(12, 100.7, false, true),
+            sample(13, 100.7, false, true)
         ), nowMs = 13 * 60_000L)
 
         assertEquals(1, report.trips.size)
         assertTrue(report.trips.single().completed)
-        assertEquals(0.4, report.trips.single().distanceKm, 0.0001)
+        assertEquals(0.7, report.trips.single().distanceKm, 0.0001)
+        assertEquals(1 * 60_000L, report.trips.single().startedAtMs)
+    }
+
+    @Test
+    fun readySignalAloneCanStartTripAfterHalfKilometreMovement() {
+        val report = TripHistoryAnalyzer.analyze(listOf(
+            sample(1, 50.0, null, null, ready = true),
+            sample(2, 50.1, null, null, ready = true),
+            sample(3, 50.2, null, null, ready = true),
+            sample(4, 50.3, null, null, ready = true),
+            sample(5, 50.4, null, null, ready = true),
+            sample(6, 50.5, null, null, ready = true)
+        ), nowMs = 6 * 60_000L)
+        assertEquals(1, report.trips.size)
+        assertEquals(0.5, report.trips.single().distanceKm, 0.0001)
         assertEquals(1 * 60_000L, report.trips.single().startedAtMs)
     }
 

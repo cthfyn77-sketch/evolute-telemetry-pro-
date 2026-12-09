@@ -10,10 +10,12 @@ data class TripHistorySample(
     val stockRangeKm: Double? = null,
     val speedKmh: Double? = null,
     val ignitionOn: Boolean? = null,
-    val parked: Boolean? = null
+    val parked: Boolean? = null,
+    val ready: Boolean? = null
 )
 
 object TripHistoryAnalyzer {
+    const val MIN_TRIP_START_DISTANCE_KM = 0.5
     /** Retained for analyses that require dense, continuous telemetry (not for trip boundaries). */
     const val MAX_SAMPLE_GAP_MS = 90_000L
     const val STATIONARY_END_MS = 15 * 60_000L
@@ -40,11 +42,8 @@ object TripHistoryAnalyzer {
         val completed: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
-        /** Average trip speed = odometer distance / full elapsed trip time, including stops. */
-        val averageSpeedKmh: Double?
-            get() = if (distanceKm > 0.0 && observedDurationMs > 0L) {
-                distanceKm * 3_600_000.0 / observedDurationMs
-            } else null
+        /** Average speed is omitted until a trustworthy vehicle speed source is confirmed. */
+        val averageSpeedKmh: Double? get() = null
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
@@ -112,7 +111,7 @@ object TripHistoryAnalyzer {
         nowMs: Long = System.currentTimeMillis(),
         zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow")
     ): Report {
-        val hasVehicleState = input.any { it.ignitionOn != null || it.parked != null }
+        val hasVehicleState = input.any { it.ignitionOn != null || it.parked != null || it.ready != null }
         return if (hasVehicleState) analyzeByVehicleState(input, nowMs, zoneId)
         else analyzeLegacy(input, nowMs, zoneId)
     }
@@ -143,8 +142,9 @@ object TripHistoryAnalyzer {
 
     private fun drivingState(sample: TripHistorySample): Boolean? {
         if (!sample.online) return null
-        if (sample.ignitionOn == false || sample.parked == true) return false
-        if (sample.ignitionOn == true && sample.parked == false && !sample.charging) return true
+        if (sample.ready == false || sample.ignitionOn == false || sample.parked == true) return false
+        if (sample.ready == true && !sample.charging) return true
+        if (sample.ready == null && sample.ignitionOn == true && sample.parked == false && !sample.charging) return true
         return null
     }
 
@@ -164,6 +164,8 @@ object TripHistoryAnalyzer {
         var start: TripHistorySample? = null
         var lastMovement: TripHistorySample? = null
         var distance = 0.0
+        var pendingStart: TripHistorySample? = null
+        var pendingDistance = 0.0
         var previousOnline: TripHistorySample? = null
         var confirmedState: Boolean? = null
         var candidateState: Boolean? = null
@@ -204,15 +206,28 @@ object TripHistoryAnalyzer {
             start = null
             lastMovement = null
             distance = 0.0
+            pendingStart = null
+            pendingDistance = 0.0
         }
 
         fun addDistance(from: TripHistorySample, to: TripHistorySample) {
             val elapsed = to.capturedAtMs - from.capturedAtMs
             val delta = to.odometerKm - from.odometerKm
             if (delta > 0.0 && isPlausibleDistance(delta, elapsed)) {
-                if (start == null) start = from
-                distance += delta
-                lastMovement = to
+                if (start == null) {
+                    if (pendingStart == null) pendingStart = from
+                    pendingDistance += delta
+                    if (pendingDistance >= MIN_TRIP_START_DISTANCE_KM) {
+                        start = pendingStart
+                        distance = pendingDistance
+                        lastMovement = to
+                        pendingStart = null
+                        pendingDistance = 0.0
+                    }
+                } else {
+                    distance += delta
+                    lastMovement = to
+                }
             } else if (delta != 0.0) {
                 ignoredJumps++
             }
@@ -243,6 +258,8 @@ object TripHistoryAnalyzer {
             trips.removeAt(trips.lastIndex)
             start = samples.firstOrNull { it.capturedAtMs == previousTrip.startedAtMs } ?: firstActive
             distance = previousTrip.distanceKm
+            pendingStart = null
+            pendingDistance = 0.0
             lastMovement = samples.lastOrNull {
                 it.capturedAtMs <= previousTrip.endedAtMs && it.online && !it.charging
             } ?: firstActive
@@ -292,6 +309,8 @@ object TripHistoryAnalyzer {
                             start = firstConfirmedSample
                             lastMovement = null
                             distance = 0.0
+                            pendingStart = null
+                            pendingDistance = 0.0
                         }
                         // Count the first confirmed active interval from its own baseline.
                         if (!firstConfirmedSample.charging && !sample.charging) {
@@ -366,6 +385,8 @@ object TripHistoryAnalyzer {
         var start: TripHistorySample? = null
         var lastMovement: TripHistorySample? = null
         var distance = 0.0
+        var pendingStart: TripHistorySample? = null
+        var pendingDistance = 0.0
         var previousOnline: TripHistorySample? = null
         var chargingActive = false
         var lastChargingAtMs: Long? = null
@@ -404,12 +425,25 @@ object TripHistoryAnalyzer {
             start = null
             lastMovement = null
             distance = 0.0
+            pendingStart = null
+            pendingDistance = 0.0
         }
 
         fun addMovement(from: TripHistorySample, to: TripHistorySample, deltaKm: Double) {
-            if (start == null) start = from
-            distance += deltaKm
-            lastMovement = to
+            if (start == null) {
+                if (pendingStart == null) pendingStart = from
+                pendingDistance += deltaKm
+                if (pendingDistance >= MIN_TRIP_START_DISTANCE_KM) {
+                    start = pendingStart
+                    distance = pendingDistance
+                    lastMovement = to
+                    pendingStart = null
+                    pendingDistance = 0.0
+                }
+            } else {
+                distance += deltaKm
+                lastMovement = to
+            }
         }
 
         for (sample in samples) {
