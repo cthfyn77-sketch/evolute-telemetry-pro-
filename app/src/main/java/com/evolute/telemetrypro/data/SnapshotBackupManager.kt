@@ -42,6 +42,8 @@ class SnapshotBackupManager(
             helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { while (it.moveToNext()) Unit }
             helper.closeForMaintenance()
             if (!databaseFile.isFile) throw IOException("BACKUP_DATABASE_MISSING")
+            if (databaseFile.length() > MAX_BACKUP_BYTES) throw IOException("BACKUP_DATABASE_TOO_LARGE")
+            validateDatabase(databaseFile, SnapshotDb.SCHEMA_VERSION)
             val digest = sha256(databaseFile)
             if (temp.exists() && !temp.delete()) throw IOException("BACKUP_TEMP_DELETE_FAILED")
             ZipOutputStream(BufferedOutputStream(FileOutputStream(temp))).use { zip ->
