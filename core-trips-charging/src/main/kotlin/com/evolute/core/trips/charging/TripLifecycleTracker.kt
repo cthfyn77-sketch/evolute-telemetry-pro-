@@ -18,7 +18,7 @@ data class TripStartEvidence(
 /** Parking ON is the explicit vehicle-side trip-end signal. */
 data class TripStopEvidence(
     val parked: Boolean?,
-    val odometerKm: Double,
+    val odometerKm: Double?,
     val socPercent: Double?
 )
 
@@ -31,7 +31,7 @@ class TripLifecycleTracker(
     fun observeStart(evidence: TripStartEvidence, at: Instant): TripRecord? {
         if (active != null ||
             evidence.ignitionOn != true ||
-            evidence.parked != false ||
+            evidence.parked != false
         ) return null
 
         val started = TripRecord(
@@ -46,8 +46,7 @@ class TripLifecycleTracker(
     @Synchronized
     fun observeStop(evidence: TripStopEvidence, at: Instant): TripRecord? {
         val current = active ?: return null
-        if (evidence.parked != true ||
-        ) return null
+        if (evidence.parked != true) return null
 
         val completed = current.copy(
             endedAtUtc = at,
