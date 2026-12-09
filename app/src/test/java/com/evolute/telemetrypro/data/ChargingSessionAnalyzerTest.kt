@@ -108,4 +108,20 @@ class ChargingSessionAnalyzerTest {
         assertEquals(33.0, session.batteryTemperatureAfterC!!, 0.001)
     }
 
+
+    @Test fun activePersistedCableSessionRemainsOpenWithoutSocSnapshots() {
+        val connectedAt = java.time.Instant.parse("2026-12-09T19:00:00Z")
+        val now = connectedAt.plusSeconds(900)
+        val record = ChargingSessionRecord(
+            "active-without-soc", connectedAt, null, null, null, "CONNECTED"
+        )
+        val report = ChargingSessionAnalyzer.analyze(emptyList(), listOf(record), now.toEpochMilli())
+
+        assertEquals(1, report.sessions.size)
+        assertEquals(ChargingSessionAnalyzer.Status.CONNECTED, report.sessions.single().status)
+        assertEquals(now.toEpochMilli(), report.sessions.single().endedAtMs)
+        assertNull(report.sessions.single().startSocPercent)
+        assertNull(report.sessions.single().endSocPercent)
+    }
+
 }
