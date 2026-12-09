@@ -3,6 +3,7 @@ package com.evolute.telemetrypro
 import android.content.Context
 import com.evolute.core.collection.TelemetrySource
 import com.evolute.core.contracts.CoreResult
+import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RawObservation
 import com.evolute.telemetrypro.data.SnapshotDb
 import org.junit.After
@@ -82,6 +83,7 @@ class CoreApplicationRuntimePipelineTest {
 
         val started = runtime.collectAndProcessOnce()
         assertTrue(started.result is CoreResult.Success)
+        assertEquals(DataQualityStatus.SUSPECT, (started.result as CoreResult.Success).value.quality.status)
         assertEquals(null, started.snapshot)
         assertTrue(started.stateSignalsProcessed)
         assertFalse(started.snapshotInserted)
@@ -111,6 +113,7 @@ class CoreApplicationRuntimePipelineTest {
 
         val first = runtime.collectAndProcessOnce()
         assertTrue(first.result is CoreResult.Success)
+        assertEquals(DataQualityStatus.VALID, (first.result as CoreResult.Success).value.quality.status)
         assertNotNull(first.snapshot)
         assertTrue(first.snapshotInserted)
         assertEquals(1L, runtime.snapshotDb.count())
