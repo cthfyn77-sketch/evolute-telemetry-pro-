@@ -240,27 +240,6 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
     }
 
-    /** Range forecasting is delegated to the Core RangeEstimator; this class only adapts persisted samples. */
-    private fun estimateRangeInCore(currentSoc: Double, samples: List<RangeEstimator.Sample>, oemRangeKm: Double?): RangeEstimator.Estimate? {
-        val estimator = RangeEstimator()
-        samples.forEach(estimator::add)
-        return estimator.estimate(currentSoc, oemRangeKm)
-    }
-
-    /** Dashboard consumption is calculated by the Core HomeConsumptionAnalyzer. */
-    private fun analyzeDashboardConsumptionInCore(trips: List<TripHistoryAnalyzer.Trip>, currentDrivingState: Boolean?): HomeConsumptionAnalyzer.Result =
-        HomeConsumptionAnalyzer.analyze(trips, currentDrivingState)
-
-
-        private fun analyzeChargingSessionsInCore(samples: List<TripHistorySample>): ChargingSessionAnalyzer.Report =
-        ChargingSessionAnalyzer.analyze(samples)
-
-    private fun analyzeDrivingEfficiencyInCore(samples: List<TripHistorySample>): DrivingEfficiencyAnalyzer.Report =
-        DrivingEfficiencyAnalyzer.analyze(samples)
-
-    private fun analyzeBatteryConsumptionInCore(samples: List<TripHistorySample>): BatteryConsumptionAnalyzer.Report =
-        BatteryConsumptionAnalyzer.analyze(samples)
-
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -269,6 +248,7 @@ class MainActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         val existingSession = runCatching { tokenStore.get() != null }.getOrDefault(false)
+        val coreRuntime = (application as EvoluteTelemetryApplication).coreRuntime
         setContent {
             TelemetryProApp(
                 hasSession = existingSession,
@@ -281,7 +261,7 @@ class MainActivity : ComponentActivity() {
                     val rangeSamples = db.recentSamples()
                     val rangeSoc = RangeSocResolver.resolve(latest, rangeSamples)
                     val rangeEstimate = rangeSoc?.let {
-                        estimateRangeInCore(it, rangeSamples, latest?.stockRange)
+                        coreRuntime.estimateRange(it, rangeSamples, latest?.stockRange)
                     }
                     val nowMs = System.currentTimeMillis()
                     val gapReport = TelemetryGapAnalyzer.analyze(
@@ -293,26 +273,24 @@ class MainActivity : ComponentActivity() {
                     val charging = latestChargingSample?.let {
                         it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                     } == true
-                    val tripHistory = TripHistoryAnalyzer.analyze(tripSamples)
-                    val homeMileage = HomeMileageAnalyzer.analyze(tripSamples, nowMs)
-                    val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
-                    val homeConsumption = analyzeDashboardConsumptionInCore(tripHistory.trips, currentDrivingState)
+                    val tripHistory = coreRuntime.tripHistoryReport(tripSamples, nowMs)
+                    val homeMileage = coreRuntime.homeMileageReport(tripSamples, nowMs)
+                    val currentDrivingState = coreRuntime.currentDrivingState(tripSamples, nowMs)
+                    val homeConsumption = coreRuntime.dashboardConsumption(tripHistory.trips, currentDrivingState)
                     RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
                         CollectionDiagnostics.summary(this) + "\n" + (application as EvoluteTelemetryApplication).coreRuntime.diagnosticSummary())
                 },
                 onTripHistory = {
-                    TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
+                    coreRuntime.tripHistoryReport()
                 },
                 onTripBatteryComparison = {
-                    val db = SnapshotDb.get(this)
-                    val trips = TripHistoryAnalyzer.analyze(db.tripHistorySamples()).trips
-                    TripBatteryComparisonAnalyzer.analyze(trips, db.tripBatterySamples())
+                    coreRuntime.tripBatteryComparisonReport()
                 },
                 onChargingHistory = {
-                    analyzeChargingSessionsInCore(SnapshotDb.get(this).tripHistorySamples())
+                    coreRuntime.chargingHistoryReport()
                 },
                 onDrivingEfficiency = {
-                    analyzeDrivingEfficiencyInCore(SnapshotDb.get(this).tripHistorySamples())
+                    coreRuntime.drivingEfficiencyReport()
                 },
                 onBatteryHistory = { periodMs ->
                     val db = SnapshotDb.get(this)
@@ -320,7 +298,7 @@ class MainActivity : ComponentActivity() {
                     BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
                 },
                 onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
-                onBatteryConsumption = { analyzeBatteryConsumptionInCore(SnapshotDb.get(this).tripHistorySamples()) },
+                onBatteryConsumption = { coreRuntime.batteryConsumptionReport() },
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
                 onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
