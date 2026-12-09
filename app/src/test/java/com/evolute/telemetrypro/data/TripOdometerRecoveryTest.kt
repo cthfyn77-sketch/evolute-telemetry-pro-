@@ -31,7 +31,7 @@ class TripOdometerRecoveryTest {
     }
 
     @Test
-    fun connectionLossBefore15MinuteStationaryConfirmationKeepsCurrentTrip() {
+    fun connectionLossDoesNotEndTripWithoutIgnitionOrParkingChange() {
         val report = TripHistoryAnalyzer.analyze(listOf(
             sample(0, 100.0),
             sample(1, 100.2),
@@ -92,7 +92,8 @@ class TripOdometerRecoveryTest {
             sample(1, 103.2)
         ))
 
-        assertEquals(0, report.trips.size)
+        assertEquals(1, report.trips.size)
+        assertEquals(0.0, report.trips.single().distanceKm, 0.0001)
         assertEquals(1, report.ignoredOdometerJumps)
     }
 }
