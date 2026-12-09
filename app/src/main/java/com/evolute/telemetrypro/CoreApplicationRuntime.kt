@@ -221,6 +221,22 @@ class CoreApplicationRuntime(
         nowMs: Long = System.currentTimeMillis()
     ) = com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.analyze(samples, nowMs)
 
+
+    fun telemetryGapReport(
+        nowMs: Long = System.currentTimeMillis(),
+        windowMs: Long = com.evolute.telemetrypro.data.TelemetryGapAnalyzer.WINDOW_MS
+    ) = com.evolute.telemetrypro.data.TelemetryGapAnalyzer.analyze(
+        snapshotDb.captureTimesSince(nowMs - windowMs),
+        nowMs
+    )
+
+    fun batteryHistoryReport(periodMs: Long?): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report {
+        val cutoff = periodMs?.let { System.currentTimeMillis() - it }
+        return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(snapshotDb.batteryHistory(cutoff))
+    }
+
+    fun recentSocSamples(sinceMs: Long) = snapshotDb.recentSocSamples(sinceMs)
+
     fun tripBatteryComparisonReport() : com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.Report {
         val samples = snapshotDb.tripHistorySamples()
         val trips = tripHistoryReport(samples).trips
