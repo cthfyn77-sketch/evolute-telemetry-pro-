@@ -161,4 +161,55 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(1.04, trip.energyConsumedKwh!!, 0.001)
     }
 
+
+    @Test fun operationsAuditAndConfigurationSurviveDatabaseReopen() {
+        val runtime = CoreApplicationRuntime(context)
+        val definition = com.evolute.core.contracts.OperationDefinition(
+            operationType = "ANALYTICS_EXPORT",
+            definitionVersion = "1",
+            ownerComponentId = "core-analytics",
+            idempotencyPolicy = com.evolute.core.contracts.IdempotencyPolicy.NATURALLY_IDEMPOTENT,
+            safetyClass = com.evolute.core.contracts.SafetyClass.STANDARD
+        )
+        val registered = runtime.operations.register(definition, "local-user", "core-test", "input-digest")
+            as CoreResult.Success
+        val operation = registered.value
+        val transitioned = runtime.operations.transition(
+            operation.operationId, 0, com.evolute.core.contracts.OperationState.VALIDATING
+        ) as CoreResult.Success
+        assertEquals(1L, transitioned.value.stateVersion)
+
+        val audit = com.evolute.core.contracts.AuditRecord(
+            auditId = "audit-reopen",
+            operationId = operation.operationId,
+            action = "VALIDATE",
+            actorId = "local-user",
+            occurredAtUtc = Instant.parse("2026-12-09T13:00:00Z"),
+            outcome = "STARTED",
+            details = mapOf("source" to "test")
+        )
+        assertTrue(runtime.auditTrail.append(audit) is CoreResult.Success)
+
+        val configuration = com.evolute.core.contracts.ConfigurationSnapshot(
+            configurationId = "core-test",
+            schemaVersion = "1",
+            version = 1,
+            values = mapOf("polling" to "adaptive"),
+            digest = "configuration-digest",
+            createdAtUtc = Instant.parse("2026-12-09T13:00:00Z"),
+            updatedAtUtc = Instant.parse("2026-12-09T13:00:00Z")
+        )
+        assertTrue(runtime.configuration.replace(0, configuration) is CoreResult.Success)
+
+        SnapshotDb.resetForTests()
+        val restored = CoreApplicationRuntime(context)
+        val restoredOperation = restored.operations.get(operation.operationId)
+        assertEquals(com.evolute.core.contracts.OperationState.VALIDATING, restoredOperation!!.state)
+        assertEquals(1L, restoredOperation.stateVersion)
+        assertEquals(listOf(audit), restored.auditTrail.recordsForOperation(operation.operationId))
+        assertTrue(restored.snapshotDb.verifyAuditIntegrity())
+        assertEquals(1L, restored.configuration.current("core-test")!!.version)
+        assertEquals("adaptive", restored.configuration.current("core-test")!!.values["polling"])
+    }
+
 }
