@@ -238,10 +238,15 @@ object TripHistoryAnalyzer {
             ) addDistance(previous, sample)
             if (state != null && state != confirmedState) {
                 if (state) {
-                    if (!mergeAfterCharge(sample)) {
+                    val mergedAfterCharge = mergeAfterCharge(sample)
+                    if (!mergedAfterCharge) {
                         start = sample
                         lastMovement = sample
                         distance = 0.0
+                    } else if (previous?.charging == true) {
+                        // Include the plausible odometer delta from the last charging
+                        // snapshot to the first active snapshot when the legs are merged.
+                        addDistance(previous, sample)
                     }
                     confirmedState = true
                 } else {
