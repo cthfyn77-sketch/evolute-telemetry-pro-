@@ -2,7 +2,8 @@ import json
 import unittest
 
 from evaassist_analytics import (estimate_range, analyze_dashboard_consumption,
-                                  analyze_driving_efficiency, analyze_battery_consumption)
+                                  analyze_driving_efficiency, analyze_battery_consumption,
+                                  analyze_charging_sessions)
 
 
 class EvaAssistAnalyticsTests(unittest.TestCase):
@@ -95,6 +96,22 @@ class EvaAssistAnalyticsTests(unittest.TestCase):
         self.assertEqual(len(result["current_trip_points"]), 5)
         self.assertTrue(result["current_trip_points"][0]["estimated"])
         self.assertFalse(result["current_trip_points"][1]["estimated"])
+
+    def test_charging_sessions_start_on_cable_insert_and_finish_on_unplug(self):
+        samples = self.samples(5)
+        for i, sample in enumerate(samples):
+            sample["captured_at_ms"] = 1000 + i * 15000
+        samples[1]["charging"] = True
+        samples[2]["charging"] = True
+        samples[3]["charging"] = False
+        samples[4]["charging"] = True
+        result = json.loads(analyze_charging_sessions(json.dumps(samples)))
+        self.assertEqual(result["sample_count"], 5)
+        self.assertEqual(len(result["sessions"]), 2)
+        self.assertEqual(result["sessions"][0]["status"], "CONNECTED")
+        self.assertEqual(result["sessions"][1]["status"], "COMPLETED")
+        self.assertEqual(result["sessions"][1]["started_at_ms"], 16000)
+        self.assertEqual(result["sessions"][1]["ended_at_ms"], 46000)
 
     def test_current_trip_does_not_fall_back_to_historical_average(self):
         trips = [
