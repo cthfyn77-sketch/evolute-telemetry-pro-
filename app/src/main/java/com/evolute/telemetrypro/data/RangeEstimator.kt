@@ -7,10 +7,10 @@ import kotlin.math.abs
 class RangeEstimator {
  data class Sample(val odometerKm:Double,val socPercent:Double,val capturedAtMillis:Long,val charging:Boolean=false,val online:Boolean=true,val apiUpdatedAt:String?=null)
  data class Estimate(val rangeKm:Double,val socPer100Km:Double?,val distanceWindowKm:Double,val source:Source)
- enum class Source { OEM_REMAINS_MILEAGE, CORE_RANGE_ESTIMATOR_8KM }
+ enum class Source { OEM_REMAINS_MILEAGE, CORE_RANGE_ESTIMATOR_3_SOC_CHANGES }
  private val samples=ArrayList<Sample>()
  private val maxSamples=20_000
- private val core=CoreRangeEstimator(requiredIntervals=8,maxSocDropPerKmPercent=20.0)
+ private val core=CoreRangeEstimator(requiredIntervals=3,maxSocDropPerKmPercent=20.0)
  @Synchronized fun add(sample:Sample) {
   if(!sample.odometerKm.isFinite() || !sample.socPercent.isFinite() || sample.socPercent !in 0.0..100.0 || sample.odometerKm<0.0)return
   val last=samples.lastOrNull()
@@ -45,9 +45,9 @@ class RangeEstimator {
   val range=result.rangeKm?:return null
   return if(result.source=="OEM_REMAINS_MILEAGE") Estimate(range,null,0.0,Source.OEM_REMAINS_MILEAGE)
   else {
-   val valid=intervals.filter{it.quality==DataQualityStatus.VALID}.takeLast(8)
+   val valid=intervals.filter{it.quality==DataQualityStatus.VALID}.takeLast(3)
    val mean=valid.sumOf{it.socDropPercent}/valid.size
-   Estimate(range,mean*100.0,valid.sumOf{it.distanceKm},Source.CORE_RANGE_ESTIMATOR_8KM)
+   Estimate(range,mean*100.0,valid.sumOf{it.distanceKm},Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES)
   }
  }
  @Synchronized fun clear(){samples.clear()}
