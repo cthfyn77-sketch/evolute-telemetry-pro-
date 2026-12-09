@@ -46,7 +46,8 @@ class CoreApplicationRuntimePipelineTest {
         odometer: String = "",
         ignitionOn: Boolean,
         parked: Boolean,
-        cableInserted: Boolean
+        cableInserted: Boolean,
+        batteryTemp: String = ""
     ) = RawObservation(
         observationId = id,
         sourceId = "test-vehicle",
@@ -66,7 +67,8 @@ class CoreApplicationRuntimePipelineTest {
         payloadJson = """{"sensors":{
             "isIgnitionOn":$ignitionOn,
             "isParkedOn":$parked,
-            "isChargingGunInserted":$cableInserted
+            "isChargingGunInserted":$cableInserted,
+            "batteryTemp":"$batteryTemp"
         }}"""
     )
 
@@ -312,6 +314,35 @@ class CoreApplicationRuntimePipelineTest {
             restarted.operations.transition(id, 5, com.evolute.core.contracts.OperationState.RECONCILING)
                 is CoreResult.Success
         )
+    }
+
+
+    @Test fun chargingSessionPersistsTemperatureBeforeAndAtFinalMeasuredEnergyTransfer() {
+        val first = observation(
+            "temp-charge-1", "2026-12-09T17:00:00Z",
+            soc = "80", ignitionOn = false, parked = true, cableInserted = true, batteryTemp = "30.0"
+        )
+        val second = observation(
+            "temp-charge-2", "2026-12-09T17:01:00Z",
+            soc = "80.1", ignitionOn = false, parked = true, cableInserted = true, batteryTemp = "31.0"
+        )
+        val third = observation(
+            "temp-charge-3", "2026-12-09T17:02:00Z",
+            soc = "80.2", ignitionOn = false, parked = true, cableInserted = true, batteryTemp = "32.0"
+        )
+        val unplug = observation(
+            "temp-charge-4", "2026-12-09T17:03:00Z",
+            soc = "80.2", ignitionOn = false, parked = true, cableInserted = false, batteryTemp = "32.0"
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(first, second, third, unplug)))
+        repeat(4) { runtime.collectAndProcessOnce() }
+
+        val session = runtime.snapshotDb.loadChargingSessions().single()
+        assertEquals("COMPLETED", session.status)
+        assertEquals(Instant.parse("2026-12-09T17:01:00Z"), session.firstEnergyAtUtc)
+        assertEquals(Instant.parse("2026-12-09T17:02:00Z"), session.lastEnergyAtUtc)
+        assertEquals(30.0, session.batteryTemperatureBeforeC!!, 0.001)
+        assertEquals(32.0, session.batteryTemperatureAfterC!!, 0.001)
     }
 
 }
