@@ -3,6 +3,7 @@ package com.evolute.core.update
 import com.evolute.core.compatibility.CompatibilityChecker
 import com.evolute.core.contracts.*
 import java.time.Instant
+import java.io.InputStream
 
 enum class UpdateState {
     IDLE, RECEIVED, SIGNATURE_VERIFIED, COMPATIBILITY_CHECKED, READY_TO_APPLY,
@@ -16,7 +17,25 @@ data class UpdateCandidate(
     /** Detached ECDSA signature over the canonical update manifest. */
     val signature: ByteArray,
     val requirements: List<CompatibilityRequirement>
-)
+) {
+    companion object {
+        /**
+         * Build a candidate from the exact downloaded package stream. The stream is
+         * consumed; callers must retain the same immutable package file for install.
+         */
+        fun fromDownloadedPackage(
+            version: String,
+            packageStream: InputStream,
+            signature: ByteArray,
+            requirements: List<CompatibilityRequirement>
+        ): UpdateCandidate = UpdateCandidate(
+            version = version,
+            packageDigest = UpdatePackageDigest.sha256(packageStream),
+            signature = signature.copyOf(),
+            requirements = requirements.toList()
+        )
+    }
+}
 
 data class UpdateSnapshot(
     val state: UpdateState,
