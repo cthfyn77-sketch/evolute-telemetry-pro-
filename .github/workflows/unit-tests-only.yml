@@ -34,4 +34,4 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Run unit tests only
-        run: gradle --no-daemon testDebugUnitTest :core-contracts:test :core-runtime:test :core-operations:test :core-security:test :core-configuration:test :core-compatibility:test
+        run: gradle --no-daemon testDebugUnitTest :core-contracts:test :core-runtime:test :core-operations:test :core-security:test :core-configuration:test :core-compatibility:test :core-data:test :core-collection:test :core-analytics:test :core-trips-charging:test :core-presentation:test :core-observability:test :core-diagnostics:test :core-update:test :core-architecture:test :core-contracts:test :core-runtime:test :core-operations:test :core-security:test :core-configuration:test :core-compatibility:test
