@@ -55,7 +55,11 @@ jobs:
       - name: Run Python analytics tests
         env:
           PYTHONPATH: app/src/main/python
-        run: python -m unittest discover -s app/src/test/python -p 'test_*.py' -v
+        run: if find app/src/test/python -type f -name 'test_*.py' -print -quit | grep -q .; then
+            python -m unittest discover -s app/src/test/python -p 'test_*.py' -v
+          else
+            echo "No Python analytics tests: runtime analytics have migrated to Kotlin Core."
+          fi
       - uses: android-actions/setup-android@v4
       - name: Install Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
