@@ -15,7 +15,9 @@ Status: IN PROGRESS. This branch is a development candidate, not an approved bas
 - Full UI/presentation integration, richer trip/charging fields (including temperature-before/after), and end-to-end single-Core consumption remain open.
 - Safety Token verification now uses SHA256withECDSA over canonical, context-bound claims, with expiry/future-issue checks and single-use replay protection stored in AES-GCM encrypted preferences under an Android Keystore key. Core runtime is deliberately fail-closed until the trusted server issuer public key is provisioned; device/Keystore tests remain open.
 - Update verification now uses SHA256withECDSA over a canonical manifest binding version, package digest and compatibility requirements. The old caller-supplied Boolean trust flag has been removed. Runtime is fail-closed until the trusted release signer key and exact package-byte digest adapter are provisioned.
-- Backup/restore, diagnostics aggregation/UI, full requirement traceability, and real-vehicle verification remain open.
+- Diagnostics now aggregate Core lifecycle, restrictions, component health and telemetry-health states; the runtime exposes a read-only report. A live collection-health feed and user-facing diagnostics UI remain open.
+- Database backup/restore now writes a versioned ZIP with SHA-256 manifest, checks SQLite integrity/schema, stages restores, and swaps the database with rollback. Tests cover round-trip restore and a corrupt/interrupted archive preserving the original DB. Device-level interruption and cross-version migration tests remain open.
+- Full requirement traceability and real-vehicle verification remain open.
 
 ## Release constraints
 
