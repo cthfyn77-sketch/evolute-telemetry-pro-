@@ -76,7 +76,7 @@ class SnapshotBackupManager(
         val stage = File(appContext.cacheDir, "evolute_restore_stage.sqlite")
         val replacement = File(databaseFile.parentFile, databaseFile.name + ".restore")
         val rollback = File(databaseFile.parentFile, databaseFile.name + ".rollback")
-        try {
+        return try {
             if (!backup.isFile || backup.length() <= 0L || backup.length() > MAX_BACKUP_BYTES) {
                 throw IOException("RESTORE_ARCHIVE_INVALID")
             }
