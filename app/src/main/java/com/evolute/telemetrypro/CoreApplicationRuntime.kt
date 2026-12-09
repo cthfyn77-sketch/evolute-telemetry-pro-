@@ -8,7 +8,7 @@ import com.evolute.core.collection.CollectionManager
 import com.evolute.core.compatibility.CompatibilityChecker
 import com.evolute.core.configuration.InMemoryConfigurationRepository
 import com.evolute.core.contracts.*
-import com.evolute.core.observability.InMemoryAuditTrail
+import com.evolute.core.observability.AuditTrail
 import com.evolute.core.operations.OperationRegistry
 import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
@@ -33,7 +33,7 @@ class CoreApplicationRuntime(context: Context) {
     }
     val configuration = InMemoryConfigurationRepository()
     val compatibility = CompatibilityChecker()
-    val auditTrail = InMemoryAuditTrail()
+    val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val freshness = FreshnessEvaluator()
     val rangeEstimator = RangeEstimator()
     val trips: TripLifecycleTracker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
