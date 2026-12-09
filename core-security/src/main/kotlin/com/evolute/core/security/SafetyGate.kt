@@ -46,7 +46,8 @@ class SafetyGate(
             } else if (safetyTokenVerifier == null) {
                 reasons += "SAFETY_TOKEN_VERIFIER_UNAVAILABLE"
                 tokenUnavailable = true
-            } else {
+            } else if (reasons.isEmpty()) {
+                // Do not consume a single-use token when another prerequisite already denies the operation.
                 val verification = safetyTokenVerifier.verify(
                     safetyToken.claims,
                     safetyToken.signatureBytes,
