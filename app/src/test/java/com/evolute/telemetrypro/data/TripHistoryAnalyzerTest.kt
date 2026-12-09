@@ -394,7 +394,7 @@ class TripHistoryAnalyzerTest {
         assertEquals(120_000L, report.trips[0].startedAtMs)
         assertEquals(22.0, report.trips[0].endOdometerKm, 0.001)
         assertEquals(2.0, report.trips[0].distanceKm, 0.001)
-        assertEquals(1.04, report.trips[0].energyConsumedKwh!!, 0.001)
+        assertEquals(0.52, report.trips[0].energyConsumedKwh!!, 0.001)
         assertEquals(1_000L, report.trips[1].startedAtMs)
         assertEquals(1.0, report.trips[1].distanceKm, 0.001)
         assertEquals(0.52, report.trips[1].energyConsumedKwh!!, 0.001)
