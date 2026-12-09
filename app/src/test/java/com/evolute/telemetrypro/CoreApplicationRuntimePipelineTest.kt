@@ -138,4 +138,24 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(82.0, runtime.snapshotDb.latest()!!.soc, 0.001)
         assertEquals(150.5, runtime.snapshotDb.latest()!!.odometer, 0.001)
     }
+
+    @Test fun stateDrivenTripUsesSocForEnergyButNeverInventsDistance() {
+        val start = observation(
+            "energy-start", "2026-12-09T12:00:00Z",
+            soc = "80", ignitionOn = true, parked = false, cableInserted = false
+        )
+        val stop = observation(
+            "energy-stop", "2026-12-09T12:30:00Z",
+            soc = "78", ignitionOn = false, parked = true, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(start, stop)))
+        runtime.collectAndProcessOnce()
+        runtime.collectAndProcessOnce()
+
+        val trip = runtime.tripHistoryReport().trips.single()
+        assertTrue(trip.completed)
+        assertFalse(trip.distanceAvailable)
+        assertEquals(1.04, trip.energyConsumedKwh!!, 0.001)
+    }
+
 }
