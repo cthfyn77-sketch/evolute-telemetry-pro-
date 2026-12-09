@@ -2,21 +2,14 @@ package com.evolute.telemetrypro.data
 
 import java.util.ArrayDeque
 
-/** Rolling efficiency window; callers may seed it or use only measured observations. */
-class SocEfficiencyWindow(
-    private val seedWithDefault: Boolean = true
-) {
+/** Rolling mean of measured SOC-change observations only; never seeds synthetic efficiency values. */
+class SocEfficiencyWindow {
     private val values = ArrayDeque<Double>(WINDOW_SIZE)
     private var measuredObservations = 0
 
-    init {
-        if (seedWithDefault) repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) }
-    }
-
     data class State(
-        val kmPerSocPercent: Double,
-        val measuredObservations: Int,
-        val usesInitialBaseline: Boolean
+        val kmPerSocPercent: Double?,
+        val measuredObservations: Int
     )
 
     fun add(distanceKm: Double, socDropPercent: Double): State {
@@ -35,23 +28,16 @@ class SocEfficiencyWindow(
 
     fun reset() {
         values.clear()
-        if (seedWithDefault) repeat(WINDOW_SIZE) { values.addLast(DEFAULT_KM_PER_SOC_PERCENT) }
         measuredObservations = 0
     }
 
-    fun state(): State {
-        val value = values.takeIf { it.isNotEmpty() }?.average() ?: DEFAULT_KM_PER_SOC_PERCENT
-        val usesInitialBaseline = if (seedWithDefault) {
-            measuredObservations < WINDOW_SIZE
-        } else {
-            values.isEmpty()
-        }
-        return State(value, measuredObservations, usesInitialBaseline)
-    }
+    fun state(): State = State(
+        kmPerSocPercent = values.takeIf { it.isNotEmpty() }?.average(),
+        measuredObservations = measuredObservations
+    )
 
     companion object {
         const val WINDOW_SIZE = 3
-        const val DEFAULT_KM_PER_SOC_PERCENT = 3.5
         private const val EPSILON = 0.0001
     }
 }
