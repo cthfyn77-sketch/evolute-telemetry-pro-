@@ -53,11 +53,11 @@ class TripHistoryStateTest {
 
         assertEquals(2, report.trips.size)
         assertTrue(report.trips.all { it.completed })
-        assertEquals(0.2, report.trips[0].distanceKm, 0.0001)
-        assertEquals(0.1, report.trips[1].distanceKm, 0.0001)
-        assertEquals(3 * 60_000L, report.trips[0].endedAtMs)
-        assertEquals(4 * 60_000L, report.trips[1].startedAtMs)
-        assertEquals(5 * 60_000L, report.trips[1].endedAtMs)
+        assertEquals(0.1, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.2, report.trips[1].distanceKm, 0.0001)
+        assertEquals(5 * 60_000L, report.trips[0].endedAtMs)
+        assertEquals(4 * 60_000L, report.trips[0].startedAtMs)
+        assertEquals(3 * 60_000L, report.trips[1].endedAtMs)
     }
 
     @Test

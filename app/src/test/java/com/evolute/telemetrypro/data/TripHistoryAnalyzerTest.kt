@@ -150,8 +150,8 @@ class TripHistoryAnalyzerTest {
             sample(chargeEndedAt + TripHistoryAnalyzer.CHARGE_RESUME_WINDOW_MS + 30_000L, 2.0)
         ))
         assertEquals(2, report.trips.size)
-        assertEquals(0.5, report.trips[0].distanceKm, 0.0001)
-        assertEquals(0.0, report.trips[1].distanceKm, 0.0001)
+        assertEquals(0.0, report.trips[0].distanceKm, 0.0001)
+        assertEquals(0.5, report.trips[1].distanceKm, 0.0001)
     }
 
     @Test fun chargingOdometerChangesAreNotAddedToRoadDistance() {
