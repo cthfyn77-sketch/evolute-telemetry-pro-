@@ -12,7 +12,7 @@ class RangeEstimatorTest {
  @Test fun calculatesFromThreeActualSocChanges() {
   val e=RangeEstimator()
   for(i in 0..3)e.add(RangeEstimator.Sample(100.0+i,80.0-i*0.5,i*15_000L))
-  val r=e.estimate(76.0,240.0)!!
+  val r=e.estimate(78.5,240.0)!!
   assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES,r.source)
   assertEquals(157.0,r.rangeKm,0.0001)
   assertEquals(3.0,r.distanceWindowKm,0.0001)
