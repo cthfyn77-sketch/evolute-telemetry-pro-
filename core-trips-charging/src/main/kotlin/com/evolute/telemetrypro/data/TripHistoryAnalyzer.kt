@@ -58,9 +58,9 @@ object TripHistoryAnalyzer {
         val totalDistanceKm: Double,
         val totalObservedDurationMs: Long,
         val totalSocUsedPercent: Double,
-        val averageSpeedKmh: Double?
+        val averageSpeedKmh: Double?,
+        val distanceMeasuredTripCount: Int = tripCount
     ) {
-        val distanceMeasuredTripCount: Int = tripCount,
         val averageDistanceKm: Double
             get() = if (distanceMeasuredTripCount > 0) totalDistanceKm / distanceMeasuredTripCount else 0.0
     }
