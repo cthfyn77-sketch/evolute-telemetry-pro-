@@ -17,10 +17,11 @@ object TripConsumptionAnalyzer {
         val tripCount: Int,
         val totalDistanceKm: Double,
         val averageConsumptionKwhPer100Km: Double?,
-        val averageSpeedKmh: Double?
+        val averageSpeedKmh: Double?,
+        val distanceMeasuredTripCount: Int = tripCount
     ) {
         val averageDistanceKm: Double
-            get() = if (tripCount > 0) totalDistanceKm / tripCount else 0.0
+            get() = if (distanceMeasuredTripCount > 0) totalDistanceKm / distanceMeasuredTripCount else 0.0
     }
 
     data class Report(
