@@ -258,4 +258,44 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(122.0, restoredRuntime.snapshotDb.loadTrips().single().endOdometerKm!!, 0.001)
     }
 
+
+    @Test fun interruptedRunningOperationBecomesUnknownAndRequiresReconciliationAfterRestart() {
+        val runtime = CoreApplicationRuntime(context)
+        val definition = com.evolute.core.contracts.OperationDefinition(
+            operationType = "EXTERNAL_READ",
+            definitionVersion = "1",
+            ownerComponentId = "core-data",
+            idempotencyPolicy = com.evolute.core.contracts.IdempotencyPolicy.SAFE_RETRY_AFTER_RECONCILIATION,
+            safetyClass = com.evolute.core.contracts.SafetyClass.STANDARD
+        )
+        val registered = runtime.operations.register(definition, "local-user", "core-test", "digest")
+            as CoreResult.Success
+        val id = registered.value.operationId
+        assertTrue(runtime.operations.transition(id, 0, com.evolute.core.contracts.OperationState.VALIDATING) is CoreResult.Success)
+        assertTrue(runtime.operations.transition(id, 1, com.evolute.core.contracts.OperationState.AUTHORIZED) is CoreResult.Success)
+        assertTrue(runtime.operations.transition(id, 2, com.evolute.core.contracts.OperationState.PENDING) is CoreResult.Success)
+        assertTrue(runtime.operations.transition(id, 3, com.evolute.core.contracts.OperationState.RUNNING) is CoreResult.Success)
+
+        SnapshotDb.resetForTests()
+        val restarted = CoreApplicationRuntime(context)
+        restarted.start()
+
+        val recovered = restarted.operations.get(id)!!
+        assertEquals(com.evolute.core.contracts.OperationState.UNKNOWN, recovered.state)
+        assertEquals(5L, recovered.stateVersion)
+        assertEquals("PROCESS_RESTART_REQUIRES_RECONCILIATION", recovered.resultCode)
+        assertEquals(
+            com.evolute.core.contracts.OperationState.UNKNOWN,
+            restarted.snapshotDb.loadOperationTransitions(id).last().state
+        )
+        assertTrue(
+            restarted.operations.transition(id, 5, com.evolute.core.contracts.OperationState.RUNNING)
+                is CoreResult.Rejected
+        )
+        assertTrue(
+            restarted.operations.transition(id, 5, com.evolute.core.contracts.OperationState.RECONCILING)
+                is CoreResult.Success
+        )
+    }
+
 }
