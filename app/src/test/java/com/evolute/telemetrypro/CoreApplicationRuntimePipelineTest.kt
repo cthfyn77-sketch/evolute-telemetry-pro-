@@ -84,7 +84,7 @@ class CoreApplicationRuntimePipelineTest {
         assertTrue(started.result is CoreResult.Success)
         assertEquals(null, started.snapshot)
         assertTrue(started.stateSignalsProcessed)
-        assertNull(started.snapshotInserted)
+        assertFalse(started.snapshotInserted)
         assertNotNull(runtime.trips.current())
         assertNull(runtime.trips.current()!!.startOdometerKm)
         assertNotNull(runtime.chargingSessions.current())
