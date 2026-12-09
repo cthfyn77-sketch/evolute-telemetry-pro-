@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.OffsetDateTime
 
-class EvaconnectTelemetrySource(context:Context,private val tokenStore:KeystoreTokenStore):TelemetrySource {
+class EvaAssistTelemetrySource(context:Context,private val tokenStore:KeystoreTokenStore):TelemetrySource {
  private val appContext=context.applicationContext
  override fun read():RawObservation {
   val saved=tokenStore.get() ?: throw CollectionSourceException(PollingFailureCategory.AUTHENTICATION,"AUTH_REQUIRED")
@@ -24,7 +24,7 @@ class EvaconnectTelemetrySource(context:Context,private val tokenStore:KeystoreT
   if(access!=saved.access || refresh!=saved.refresh) tokenStore.save(saved.copy(access=access,refresh=refresh))
   if(!result.optBoolean("ok",false)) {
    val category=runCatching{PollingFailureCategory.valueOf(result.optString("error_category","CONNECTION"))}.getOrDefault(PollingFailureCategory.CONNECTION)
-   throw CollectionSourceException(category,result.optString("error","EVACONNECT_TELEMETRY_FAILED"))
+   throw CollectionSourceException(category,result.optString("error","EvaAssist_TELEMETRY_FAILED"))
   }
   val soc=result.optDouble("soc",Double.NaN)
   val odometer=result.optDouble("odometer",Double.NaN)
@@ -38,9 +38,9 @@ class EvaconnectTelemetrySource(context:Context,private val tokenStore:KeystoreT
   val measured=updatedAt?.let(::parseInstant)
   val values=mapOf("soc" to soc.toString(),"odometer" to odometer.toString(),"stock_range" to (stockRange?.toString() ?: ""),"online" to online.toString(),"ready" to ready,"updated_at" to (updatedAt ?: ""))
   val digest=sha256(values.toSortedMap().toString()+"|"+payloadJson)
-  val sourceId="evaconnect-primary-vehicle"
+  val sourceId="evaassist-primary-vehicle"
   val observationId=sha256(sourceId+"|"+(measured?.toString() ?: captured.toString())+"|"+digest)
-  return RawObservation(observationId,sourceId,"evaconnect-telemetry-v1",measured,captured,captured,values,digest,payloadJson)
+  return RawObservation(observationId,sourceId,"evaassist-telemetry-v1",measured,captured,captured,values,digest,payloadJson)
  }
  private fun parseInstant(value:String):Instant?=runCatching{Instant.parse(value)}.getOrNull() ?: runCatching{OffsetDateTime.parse(value).toInstant()}.getOrNull()
  private fun sha256(value:String):String=MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
