@@ -41,25 +41,30 @@ class ChargingSessionTrackerTest {
         val at = Instant.EPOCH
         val tracker = ChargingSessionTracker(repository)
 
-        tracker.observeTelemetry(true, 80.0, at)
+        tracker.observeTelemetry(true, 80.0, at, 30.0)
         val connected = tracker.current()!!
         assertEquals("CONNECTED", connected.status)
         assertNull(connected.firstEnergyAtUtc)
 
-        tracker.observeTelemetry(true, 80.1, at.plusSeconds(60))
+        tracker.observeTelemetry(true, 80.1, at.plusSeconds(60), 31.0)
         assertEquals(at.plusSeconds(60), tracker.current()!!.firstEnergyAtUtc)
-        tracker.observeTelemetry(true, 80.1, at.plusSeconds(90))
+        assertEquals(30.0, tracker.current()!!.batteryTemperatureBeforeC!!, 0.001)
+        assertEquals(31.0, tracker.current()!!.batteryTemperatureAfterC!!, 0.001)
+        tracker.observeTelemetry(true, 80.1, at.plusSeconds(90), 31.0)
         assertEquals(at.plusSeconds(60), tracker.current()!!.lastEnergyAtUtc)
-        tracker.observeTelemetry(true, 80.2, at.plusSeconds(120))
+        tracker.observeTelemetry(true, 80.2, at.plusSeconds(120), 32.0)
         assertEquals(at.plusSeconds(120), tracker.current()!!.lastEnergyAtUtc)
+        assertEquals(32.0, tracker.current()!!.batteryTemperatureAfterC!!, 0.001)
 
         // Recreate the tracker as if Android had restarted. The cable session is
         // restored, but the first post-restart sample cannot be paired across process loss.
         val restored = ChargingSessionTracker(repository)
-        restored.observeTelemetry(true, 80.2, at.plusSeconds(150))
+        restored.observeTelemetry(true, 80.2, at.plusSeconds(150), 33.0)
         assertEquals(at.plusSeconds(120), restored.current()!!.lastEnergyAtUtc)
-        restored.observeTelemetry(true, 80.3, at.plusSeconds(180))
+        restored.observeTelemetry(true, 80.3, at.plusSeconds(180), 34.0)
         assertEquals(at.plusSeconds(180), restored.current()!!.lastEnergyAtUtc)
+        assertEquals(30.0, restored.current()!!.batteryTemperatureBeforeC!!, 0.001)
+        assertEquals(34.0, restored.current()!!.batteryTemperatureAfterC!!, 0.001)
 
         val completed = restored.observeTelemetry(false, 80.3, at.plusSeconds(240))
         assertNull(completed)
