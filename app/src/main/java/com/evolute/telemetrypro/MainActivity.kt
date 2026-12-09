@@ -851,10 +851,15 @@ private fun TelemetryProApp(
                             snapshot?.sensors?.entries?.joinToString("\\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
                             "Показываются только значения, реально полученные от API")
                         Spacer(Modifier.height(10.dp))
+                        val diagnosticLines = diagnostics.lines()
+                        val coreDiagnostic = diagnosticLines.firstOrNull { it.startsWith("Core:") }
+                            ?: "Core: диагностика недоступна"
+                        val diagnosticDetails = diagnosticLines.filterNot { it.startsWith("Core:") }
+                            .joinToString(" • ")
                         MetricCard(
                             "Диагностика Core",
-                            diagnostics,
-                            "Состояние ядра, ограничений, хранилища и актуальности сбора телеметрии"
+                            coreDiagnostic,
+                            diagnosticDetails.ifBlank { "Состояние ядра, ограничений и актуальности телеметрии" }
                         )
                     }
                 }
