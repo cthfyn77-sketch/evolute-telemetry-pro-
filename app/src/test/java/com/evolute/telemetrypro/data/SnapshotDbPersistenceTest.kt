@@ -430,4 +430,38 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun configurationSnapshotPersistsAndCompareAndSetSurvivesRestart() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        val now = java.time.Instant.parse("2026-12-09T13:00:00Z")
+        val snapshot = com.evolute.core.contracts.ConfigurationSnapshot(
+            configurationId = "core",
+            schemaVersion = "1",
+            version = 1,
+            values = mapOf("polling" to "adaptive", "units" to "metric"),
+            digest = "config-digest",
+            createdAtUtc = now,
+            updatedAtUtc = now
+        )
+        try {
+            assertTrue(db.replace(0, snapshot) is com.evolute.core.contracts.CoreResult.Success)
+            SnapshotDb.resetForTests()
+
+            val reopened = SnapshotDb.get(context)
+            val restored = reopened.current("core")
+            assertNotNull(restored)
+            assertEquals(1L, restored!!.version)
+            assertEquals(snapshot.values, restored.values)
+            assertEquals("config-digest", restored.digest)
+            assertTrue(reopened.replace(0, snapshot) is com.evolute.core.contracts.CoreResult.Rejected)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
