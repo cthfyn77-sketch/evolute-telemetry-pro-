@@ -29,7 +29,7 @@ object DrivingEfficiencyAnalyzer {
             minimumIntervalDistanceKm = 0.0,
             ignoreElapsedTime = true
         )
-        val window = SocEfficiencyWindow(seedWithDefault = false)
+        val window = SocEfficiencyWindow()
         var distanceTotal = 0.0
         var socUsedTotal = 0.0
         history.intervals.forEach { interval ->
@@ -39,7 +39,7 @@ object DrivingEfficiencyAnalyzer {
         }
         return Report(
             distanceTotal, socUsedTotal, history.intervals.size,
-            history.excludedIntervalCount, window.state().kmPerSocPercent.takeIf { history.intervals.isNotEmpty() }
+            history.excludedIntervalCount, window.state().kmPerSocPercent
         )
     }
 }
