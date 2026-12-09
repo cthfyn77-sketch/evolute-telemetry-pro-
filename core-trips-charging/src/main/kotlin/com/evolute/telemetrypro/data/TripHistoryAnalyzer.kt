@@ -43,6 +43,9 @@ object TripHistoryAnalyzer {
         val distanceAvailable: Boolean = true
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
+        val energyConsumedKwh: Double?
+            get() = efficiencySocConsumedPercent.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { 52.0 * it / 100.0 }
         /** Average speed is omitted until a trustworthy vehicle speed source is confirmed. */
         val averageSpeedKmh: Double? get() = null
         val socPer100Km: Double?
