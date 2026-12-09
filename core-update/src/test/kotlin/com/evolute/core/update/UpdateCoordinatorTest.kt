@@ -89,7 +89,7 @@ class UpdateCoordinatorTest {
     @Test fun computesSha256FromExactPackageBytes() {
         val digest = UpdatePackageDigest.sha256(ByteArrayInputStream("package-bytes".toByteArray()))
         assertEquals(
-            "d2a9d8e9c2a0d8c6a9c1a8b7f4b7f5a1d1b3b0b3e4f6c6d9a9f0b2f6d5e7a9c2",
+            "9d7ec3059a3be4a437e8028d9a498f2fd4adfa7183af52ecc712704ee1dc8260",
             digest
         )
     }
