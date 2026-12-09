@@ -212,4 +212,43 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals("adaptive", restored.configuration.current("core-test")!!.values["polling"])
     }
 
+
+    @Test fun activeTripAndCableSessionRecoverAfterProcessRecreation() {
+        val start = observation(
+            "restart-start", "2026-12-09T15:00:00Z",
+            soc = "80", odometer = "120.0",
+            ignitionOn = true, parked = false, cableInserted = true
+        )
+        val firstRuntime = CoreApplicationRuntime(context, QueueSource(listOf(start)))
+        firstRuntime.collectAndProcessOnce()
+        val tripId = firstRuntime.trips.current()!!.tripId
+        val sessionId = firstRuntime.chargingSessions.current()!!.sessionId
+
+        // Closing and reopening SQLite simulates process death without deleting app data.
+        SnapshotDb.resetForTests()
+        val resumed = observation(
+            "restart-resumed", "2026-12-09T15:10:00Z",
+            soc = "79", odometer = "121.5",
+            ignitionOn = true, parked = false, cableInserted = true
+        )
+        val stop = observation(
+            "restart-stop", "2026-12-09T15:20:00Z",
+            soc = "78", odometer = "122.0",
+            ignitionOn = false, parked = true, cableInserted = false
+        )
+        val restoredRuntime = CoreApplicationRuntime(context, QueueSource(listOf(resumed, stop)))
+        assertEquals(tripId, restoredRuntime.trips.current()!!.tripId)
+        assertEquals(sessionId, restoredRuntime.chargingSessions.current()!!.sessionId)
+
+        restoredRuntime.collectAndProcessOnce()
+        assertEquals(121.5, restoredRuntime.trips.current()!!.endOdometerKm!!, 0.001)
+        restoredRuntime.collectAndProcessOnce()
+
+        assertNull(restoredRuntime.trips.current())
+        assertNull(restoredRuntime.chargingSessions.current())
+        assertEquals("COMPLETED", restoredRuntime.snapshotDb.loadTrips().single().status)
+        assertEquals("COMPLETED", restoredRuntime.snapshotDb.loadChargingSessions().single().status)
+        assertEquals(122.0, restoredRuntime.snapshotDb.loadTrips().single().endOdometerKm!!, 0.001)
+    }
+
 }
