@@ -116,7 +116,7 @@ class SnapshotDbPersistenceTest {
             reopened.recentSamples().forEachIndexed { index, sample ->
                 estimator.add(sample.copy(capturedAtMillis = index * 60_000L + 1L))
             }
-            val estimate = estimator.estimate(92.0, latest.stockRange)
+            val estimate = estimator.estimate(97.0, latest.stockRange)
             assertNotNull(estimate)
             assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES, estimate!!.source)
             assertEquals(97.0, estimate.rangeKm, 0.001)
