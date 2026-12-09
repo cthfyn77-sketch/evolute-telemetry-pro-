@@ -1,7 +1,6 @@
 package com.evolute.telemetrypro
 
 import android.content.Context
-import com.evolute.core.analytics.RangeEstimator
 import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
@@ -77,7 +76,6 @@ class CoreApplicationRuntime(
         SnapshotBackupManager(appContext)
     }
     val freshness = FreshnessEvaluator()
-    val rangeEstimator = RangeEstimator()
     val trips: TripLifecycleTracker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         TripLifecycleTracker(snapshotDb)
     }
