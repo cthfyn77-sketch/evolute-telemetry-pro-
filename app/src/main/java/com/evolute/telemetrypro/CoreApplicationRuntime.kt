@@ -187,6 +187,59 @@ class CoreApplicationRuntime(
     private val graphValidator = DependencyGraphValidator()
     private val diagnosticAggregator = DiagnosticAggregator()
 
+
+    fun tripHistoryReport(
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
+        nowMs: Long = System.currentTimeMillis()
+    ) = com.evolute.telemetrypro.data.TripHistoryAnalyzer.analyze(samples, nowMs)
+
+    fun currentDrivingState(
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
+        nowMs: Long = System.currentTimeMillis()
+    ) = com.evolute.telemetrypro.data.TripHistoryAnalyzer.currentDrivingState(samples, nowMs)
+
+    fun homeMileageReport(
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
+        nowMs: Long = System.currentTimeMillis()
+    ) = com.evolute.telemetrypro.data.HomeMileageAnalyzer.analyze(samples, nowMs)
+
+    fun dashboardConsumption(
+        trips: List<com.evolute.telemetrypro.data.TripHistoryAnalyzer.Trip>,
+        currentDriving: Boolean?
+    ) = com.evolute.telemetrypro.data.HomeConsumptionAnalyzer.analyze(trips, currentDriving)
+
+    fun chargingHistoryReport(
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples()
+    ) = com.evolute.telemetrypro.data.ChargingSessionAnalyzer.analyze(samples)
+
+    fun drivingEfficiencyReport(
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples()
+    ) = com.evolute.telemetrypro.data.DrivingEfficiencyAnalyzer.analyze(samples)
+
+    fun batteryConsumptionReport(
+        samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
+        nowMs: Long = System.currentTimeMillis()
+    ) = com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.analyze(samples, nowMs)
+
+    fun tripBatteryComparisonReport() : com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.Report {
+        val samples = snapshotDb.tripHistorySamples()
+        val trips = tripHistoryReport(samples).trips
+        return com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.analyze(
+            trips,
+            snapshotDb.tripBatterySamples()
+        )
+    }
+
+    fun estimateRange(
+        currentSoc: Double,
+        samples: List<com.evolute.telemetrypro.data.RangeEstimator.Sample>,
+        oemRangeKm: Double?
+    ): com.evolute.telemetrypro.data.RangeEstimator.Estimate? {
+        val adapter = com.evolute.telemetrypro.data.RangeEstimator()
+        samples.forEach(adapter::add)
+        return adapter.estimate(currentSoc, oemRangeKm)
+    }
+
     fun diagnosticSummary(): String {
         val report = diagnosticReport()
         val findings = report.findings.joinToString(" • ") { "${it.severity}: ${it.reasonCode}" }
