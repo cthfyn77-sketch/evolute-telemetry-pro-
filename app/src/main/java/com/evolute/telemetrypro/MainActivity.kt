@@ -264,10 +264,7 @@ class MainActivity : ComponentActivity() {
                         coreRuntime.estimateRange(it, rangeSamples, latest?.stockRange)
                     }
                     val nowMs = System.currentTimeMillis()
-                    val gapReport = TelemetryGapAnalyzer.analyze(
-                        db.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
-                        nowMs
-                    )
+                    val gapReport = coreRuntime.telemetryGapReport(nowMs)
                     val tripSamples = db.tripHistorySamples()
                     val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
                     val charging = latestChargingSample?.let {
@@ -292,12 +289,8 @@ class MainActivity : ComponentActivity() {
                 onDrivingEfficiency = {
                     coreRuntime.drivingEfficiencyReport()
                 },
-                onBatteryHistory = { periodMs ->
-                    val db = SnapshotDb.get(this)
-                    val cutoff = periodMs?.let { System.currentTimeMillis() - it }
-                    BatteryHistoryAnalyzer.analyze(db.batteryHistory(cutoff))
-                },
-                onSocSamples = { sinceMs -> SnapshotDb.get(this).recentSocSamples(sinceMs) },
+                onBatteryHistory = { periodMs -> coreRuntime.batteryHistoryReport(periodMs) },
+                onSocSamples = { sinceMs -> coreRuntime.recentSocSamples(sinceMs) },
                 onBatteryConsumption = { coreRuntime.batteryConsumptionReport() },
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
