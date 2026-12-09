@@ -134,12 +134,16 @@ class CoreApplicationRuntime(
             } else if (trips.current() != null) {
                 trips.observeProgress(odometer, soc)
             }
-            when (cableInserted) {
-                true -> chargingSessions.cableConnected(capturedAt)
-                false -> chargingSessions.cableDisconnected(capturedAt)
-                null -> Unit
-            }
+            chargingSessions.observeTelemetry(
+                cableInserted,
+                raw.values["soc"]?.toDoubleOrNull(),
+                capturedAt
+            )
             stateSignalsProcessed = ignitionOn != null || parked != null || cableInserted != null
+        } else {
+            // An offline sample is not evidence of unplugging and cannot be paired
+            // with a later SOC reading to infer energy transfer.
+            chargingSessions.observeTelemetry(null, null, capturedAt)
         }
 
         val soc = raw.values["soc"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
