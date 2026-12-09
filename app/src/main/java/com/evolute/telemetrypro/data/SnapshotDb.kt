@@ -6,10 +6,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.evolute.core.contracts.*
 import com.evolute.core.data.ObservationRepository
+import com.evolute.core.trips.charging.TripChargingRepository
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 2), ObservationRepository {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 3), ObservationRepository, TripChargingRepository {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -27,9 +28,11 @@ class SnapshotDb private constructor(context: Context) :
         db.execSQL("CREATE INDEX idx_samples_time ON samples(captured_ms)")
         db.execSQL("CREATE INDEX idx_samples_odo ON samples(odometer)")
         createRawObservationsTable(db)
+        createTripChargingTables(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRawObservationsTable(db)
+        if (oldVersion < 3) createTripChargingTables(db)
     }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
@@ -409,6 +412,130 @@ class SnapshotDb private constructor(context: Context) :
             )
             result.reverse()
             result
+        }
+
+
+    private fun createTripChargingTables(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS trip_records(
+            trip_id TEXT PRIMARY KEY NOT NULL,
+            started_at_utc TEXT NOT NULL,
+            ended_at_utc TEXT,
+            start_odometer_km REAL NOT NULL,
+            end_odometer_km REAL,
+            start_soc_percent REAL,
+            end_soc_percent REAL,
+            status TEXT NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_trip_records_started ON trip_records(started_at_utc)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS charging_sessions(
+            session_id TEXT PRIMARY KEY NOT NULL,
+            cable_connected_at_utc TEXT NOT NULL,
+            cable_disconnected_at_utc TEXT,
+            first_energy_at_utc TEXT,
+            last_energy_at_utc TEXT,
+            status TEXT NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_charging_sessions_connected ON charging_sessions(cable_connected_at_utc)")
+    }
+
+    @Synchronized
+    override fun loadActiveTrip(): TripRecord? =
+        readableDatabase.rawQuery(
+            "SELECT trip_id,started_at_utc,ended_at_utc,start_odometer_km,end_odometer_km,start_soc_percent,end_soc_percent,status FROM trip_records WHERE status='ACTIVE' AND ended_at_utc IS NULL ORDER BY started_at_utc DESC LIMIT 1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else TripRecord(
+                tripId = cursor.getString(0),
+                startedAtUtc = Instant.parse(cursor.getString(1)),
+                endedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
+                startOdometerKm = cursor.getDouble(3),
+                endOdometerKm = if (cursor.isNull(4)) null else cursor.getDouble(4),
+                startSocPercent = if (cursor.isNull(5)) null else cursor.getDouble(5),
+                endSocPercent = if (cursor.isNull(6)) null else cursor.getDouble(6),
+                status = cursor.getString(7)
+            )
+        }
+
+    @Synchronized
+    override fun saveTrip(record: TripRecord) {
+        val values = ContentValues().apply {
+            put("trip_id", record.tripId)
+            put("started_at_utc", record.startedAtUtc.toString())
+            if (record.endedAtUtc == null) putNull("ended_at_utc") else put("ended_at_utc", record.endedAtUtc.toString())
+            put("start_odometer_km", record.startOdometerKm)
+            if (record.endOdometerKm == null) putNull("end_odometer_km") else put("end_odometer_km", record.endOdometerKm)
+            if (record.startSocPercent == null) putNull("start_soc_percent") else put("start_soc_percent", record.startSocPercent)
+            if (record.endSocPercent == null) putNull("end_soc_percent") else put("end_soc_percent", record.endSocPercent)
+            put("status", record.status)
+        }
+        writableDatabase.insertWithOnConflict("trip_records", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized
+    override fun loadTrips(): List<TripRecord> =
+        readableDatabase.rawQuery(
+            "SELECT trip_id,started_at_utc,ended_at_utc,start_odometer_km,end_odometer_km,start_soc_percent,end_soc_percent,status FROM trip_records ORDER BY started_at_utc ASC",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(TripRecord(
+                    tripId = cursor.getString(0),
+                    startedAtUtc = Instant.parse(cursor.getString(1)),
+                    endedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
+                    startOdometerKm = cursor.getDouble(3),
+                    endOdometerKm = if (cursor.isNull(4)) null else cursor.getDouble(4),
+                    startSocPercent = if (cursor.isNull(5)) null else cursor.getDouble(5),
+                    endSocPercent = if (cursor.isNull(6)) null else cursor.getDouble(6),
+                    status = cursor.getString(7)
+                ))
+            }
+        }
+
+    @Synchronized
+    override fun loadActiveChargingSession(): ChargingSessionRecord? =
+        readableDatabase.rawQuery(
+            "SELECT session_id,cable_connected_at_utc,cable_disconnected_at_utc,first_energy_at_utc,last_energy_at_utc,status FROM charging_sessions WHERE cable_disconnected_at_utc IS NULL AND status IN ('CONNECTED','ENERGY_ACTIVE') ORDER BY cable_connected_at_utc DESC LIMIT 1",
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else ChargingSessionRecord(
+                sessionId = cursor.getString(0),
+                cableConnectedAtUtc = Instant.parse(cursor.getString(1)),
+                cableDisconnectedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
+                firstEnergyAtUtc = if (cursor.isNull(3)) null else Instant.parse(cursor.getString(3)),
+                lastEnergyAtUtc = if (cursor.isNull(4)) null else Instant.parse(cursor.getString(4)),
+                status = cursor.getString(5)
+            )
+        }
+
+    @Synchronized
+    override fun saveChargingSession(record: ChargingSessionRecord) {
+        val values = ContentValues().apply {
+            put("session_id", record.sessionId)
+            put("cable_connected_at_utc", record.cableConnectedAtUtc.toString())
+            if (record.cableDisconnectedAtUtc == null) putNull("cable_disconnected_at_utc") else put("cable_disconnected_at_utc", record.cableDisconnectedAtUtc.toString())
+            if (record.firstEnergyAtUtc == null) putNull("first_energy_at_utc") else put("first_energy_at_utc", record.firstEnergyAtUtc.toString())
+            if (record.lastEnergyAtUtc == null) putNull("last_energy_at_utc") else put("last_energy_at_utc", record.lastEnergyAtUtc.toString())
+            put("status", record.status)
+        }
+        writableDatabase.insertWithOnConflict("charging_sessions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized
+    override fun loadChargingSessions(): List<ChargingSessionRecord> =
+        readableDatabase.rawQuery(
+            "SELECT session_id,cable_connected_at_utc,cable_disconnected_at_utc,first_energy_at_utc,last_energy_at_utc,status FROM charging_sessions ORDER BY cable_connected_at_utc ASC",
+            null
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(ChargingSessionRecord(
+                    sessionId = cursor.getString(0),
+                    cableConnectedAtUtc = Instant.parse(cursor.getString(1)),
+                    cableDisconnectedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
+                    firstEnergyAtUtc = if (cursor.isNull(3)) null else Instant.parse(cursor.getString(3)),
+                    lastEnergyAtUtc = if (cursor.isNull(4)) null else Instant.parse(cursor.getString(4)),
+                    status = cursor.getString(5)
+                ))
+            }
         }
 
     companion object {
