@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
                     val currentDrivingState = TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
                     val homeConsumption = analyzeDashboardConsumptionInCore(tripHistory.trips, currentDrivingState)
                     RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
-                        CollectionDiagnostics.summary(this))
+                        CollectionDiagnostics.summary(this) + "\n" + (application as EvoluteTelemetryApplication).coreRuntime.diagnosticSummary())
                 },
                 onTripHistory = {
                     TripHistoryAnalyzer.analyze(SnapshotDb.get(this).tripHistorySamples())
@@ -850,6 +850,12 @@ private fun TelemetryProApp(
                         MetricCard("Технические датчики",
                             snapshot?.sensors?.entries?.joinToString("\\n") { "${it.key}: ${it.value}" } ?: "Нет данных",
                             "Показываются только значения, реально полученные от API")
+                        Spacer(Modifier.height(10.dp))
+                        MetricCard(
+                            "Диагностика Core",
+                            diagnostics,
+                            "Состояние ядра, ограничений, хранилища и актуальности сбора телеметрии"
+                        )
                     }
                 }
                 }
