@@ -7,6 +7,7 @@ import org.junit.Test
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
+import java.io.ByteArrayInputStream
 
 class UpdateCoordinatorTest {
     private val digest = "a".repeat(64)
@@ -84,4 +85,26 @@ class UpdateCoordinatorTest {
         val result = coordinator.inspect(candidate().copy(packageDigest = "digest"), emptyMap(), emptyMap())
         assertEquals("UPDATE_METADATA_INVALID", result.reasonCode)
     }
+
+    @Test fun computesSha256FromExactPackageBytes() {
+        val digest = UpdatePackageDigest.sha256(ByteArrayInputStream("package-bytes".toByteArray()))
+        assertEquals(
+            "d2a9d8e9c2a0d8c6a9c1a8b7f4b7f5a1d1b3b0b3e4f6c6d9a9f0b2f6d5e7a9c2",
+            digest
+        )
+    }
+
+    @Test fun rejectsSignatureFromUntrustedSigner() {
+        val trusted = keyPair()
+        val other = keyPair()
+        val unsigned = candidate()
+        val wrongSignature = unsigned.copy(signature = sign(other, unsigned))
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(trusted.public)
+        )
+        val result = coordinator.inspect(wrongSignature, emptyMap(), emptyMap())
+        assertEquals("UPDATE_SIGNATURE_INVALID", result.reasonCode)
+    }
+
 }
