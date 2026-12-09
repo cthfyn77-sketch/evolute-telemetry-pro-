@@ -5,6 +5,7 @@ import com.evolute.core.analytics.RangeEstimator
 import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
+import com.evolute.core.collection.CollectionReceipt
 import com.evolute.core.compatibility.CompatibilityChecker
 import com.evolute.core.configuration.ConfigurationRepository
 import com.evolute.core.contracts.*
@@ -23,7 +24,13 @@ import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
 import com.evolute.core.trips.charging.ChargingSessionTracker
 import com.evolute.core.trips.charging.TripLifecycleTracker
+import com.evolute.core.trips.charging.TripStartEvidence
+import com.evolute.core.trips.charging.TripStopEvidence
 import com.evolute.telemetrypro.data.KeystoreTokenStore
+import com.evolute.telemetrypro.data.TelemetrySnapshot
+import com.evolute.telemetrypro.data.ChargingCableStateParser
+import com.evolute.telemetrypro.data.VehicleStatusResolver
+import org.json.JSONObject
 import com.evolute.telemetrypro.data.KeystoreSafetyTokenReplayStore
 import com.evolute.telemetrypro.data.PinnedSignerKeyLoader
 import com.evolute.telemetrypro.data.SnapshotBackupManager
@@ -83,6 +90,93 @@ class CoreApplicationRuntime(context: Context) {
             VehicleObservationQualityEvaluator()
         )
     }
+
+
+    data class CoreCollectionOutcome(
+        val result: CoreResult<CollectionReceipt>,
+        val snapshot: TelemetrySnapshot?,
+        val stateSignalsProcessed: Boolean,
+        val snapshotInserted: Boolean
+    )
+
+    /**
+     * The single application pipeline: collect RAW, assess quality, process vehicle-state
+     * transitions, normalize valid analytics fields and persist a deduplicated snapshot.
+     * Lifecycle evidence is processed independently of SOC/odometer availability.
+     */
+    fun collectAndProcessOnce(): CoreCollectionOutcome {
+        val result = collectionManager.collectOnce()
+        if (result !is CoreResult.Success) {
+            return CoreCollectionOutcome(result, null, false, false)
+        }
+        val receipt = result.value
+        val raw = receipt.observation
+        val sensors = parseSensors(raw.payloadJson)
+        val capturedAt = raw.capturedAtUtc
+        val online = raw.values["online"] == "true"
+        val cableInserted = ChargingCableStateParser.parse(sensors)
+        var stateSignalsProcessed = false
+
+        if (online) {
+            val ignitionOn = VehicleStatusResolver.ignitionOn(sensors)
+            val parked = VehicleStatusResolver.parked(sensors)
+            val odometer = raw.values["odometer"]?.toDoubleOrNull()
+            val soc = raw.values["soc"]?.toDoubleOrNull()
+            if (ignitionOn == true && parked == false) {
+                trips.observeStart(TripStartEvidence(ignitionOn, parked, odometer, soc), capturedAt)
+            }
+            if (parked == true) {
+                trips.observeStop(TripStopEvidence(parked, odometer, soc), capturedAt)
+            }
+            when (cableInserted) {
+                true -> chargingSessions.cableConnected(capturedAt)
+                false -> chargingSessions.cableDisconnected(capturedAt)
+                null -> Unit
+            }
+            stateSignalsProcessed = ignitionOn != null || parked != null || cableInserted != null
+        }
+
+        val soc = raw.values["soc"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
+        val odometer = raw.values["odometer"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+        val stockRange = raw.values["stock_range"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+        val snapshot = if (receipt.quality.status != DataQualityStatus.INVALID && soc != null && odometer != null) {
+            TelemetrySnapshot(
+                soc = soc,
+                odometer = odometer,
+                stockRange = stockRange,
+                online = online,
+                ready = raw.values["ready"]?.toBooleanStrictOrNull(),
+                updatedAt = raw.values["updated_at"]?.takeIf { it.isNotBlank() },
+                sensors = sensors,
+                rawSensorsJson = raw.payloadJson
+            )
+        } else null
+
+        var snapshotInserted = false
+        if (snapshot != null && !snapshotDb.hasSnapshotForObservation(raw.observationId)) {
+            snapshotDb.insert(
+                snapshot,
+                charging = cableInserted,
+                observationId = raw.observationId,
+                capturedAtMs = capturedAt.toEpochMilli()
+            )
+            snapshotInserted = true
+        }
+        return CoreCollectionOutcome(result, snapshot, stateSignalsProcessed, snapshotInserted)
+    }
+
+    private fun parseSensors(payloadJson: String): Map<String, String> = runCatching {
+        val root = JSONObject(payloadJson)
+        val sensorObject = root.optJSONObject("sensors") ?: root
+        buildMap {
+            val keys = sensorObject.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = sensorObject.opt(key)
+                put(key, if (value is JSONObject || value is org.json.JSONArray) value.toString() else value?.toString().orEmpty())
+            }
+        }
+    }.getOrDefault(emptyMap())
 
     private val graphValidator = DependencyGraphValidator()
     private val diagnosticAggregator = DiagnosticAggregator()
