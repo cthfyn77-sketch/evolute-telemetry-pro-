@@ -15,19 +15,19 @@ class TripLifecycleTrackerTest {
         assertNull(tracker.observeStart(TripStartEvidence(null, false, 100.0, 80.0), at))
         val trip = tracker.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)
         assertNotNull(trip)
-        assertEquals(100.0, trip!!.startOdometerKm, 0.001)
+        assertEquals(100.0, trip!!.startOdometerKm!!, 0.001)
         assertEquals("ACTIVE", trip.status)
     }
 
     @Test
-    fun parkingOnEndsTripAndOdometerMustNotRollBack() {
+    fun parkingOnEndsTripEvenWhenOdometerRollsBackOrIsUnavailable() {
         val tracker = TripLifecycleTracker()
         tracker.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)
         assertNull(tracker.observeStop(TripStopEvidence(false, 101.0, 79.0), at.plusSeconds(60)))
-        assertNull(tracker.observeStop(TripStopEvidence(true, 99.0, 79.0), at.plusSeconds(90)))
-        val completed = tracker.observeStop(TripStopEvidence(true, 101.0, 79.0), at.plusSeconds(120))
+        val completed = tracker.observeStop(TripStopEvidence(true, 99.0, 79.0), at.plusSeconds(90))
         assertNotNull(completed)
         assertEquals("COMPLETED", completed!!.status)
+        assertEquals(99.0, completed.endOdometerKm!!, 0.001)
         assertNull(tracker.current())
     }
 
@@ -57,4 +57,17 @@ class TripLifecycleTrackerTest {
         assertFalse(TripChargeLinker.shouldLink(stopped, charge.plusSeconds(1), ended, ended.plusSeconds(600), true))
         assertFalse(TripChargeLinker.shouldLink(stopped, charge, ended, ended.plusSeconds(601), true))
     }
+
+    @Test
+    fun startsAndStopsWhenOdometerIsMissing() {
+        val tracker = TripLifecycleTracker()
+        val active = tracker.observeStart(TripStartEvidence(true, false, null, null), at)
+        assertNotNull(active)
+        assertNull(active!!.startOdometerKm)
+        val completed = tracker.observeStop(TripStopEvidence(true, null, null), at.plusSeconds(60))
+        assertNotNull(completed)
+        assertNull(completed!!.endOdometerKm)
+        assertNull(tracker.current())
+    }
+
 }
