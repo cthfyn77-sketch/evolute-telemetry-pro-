@@ -25,7 +25,7 @@ class BatteryTemperatureParserTest {
         )
         assertEquals(
             30.0,
-            BatteryTemperatureParser.parseJson("""{"battery":{"batteryTemperature":30}}")!!,
+            BatteryTemperatureParser.parseJson("""{"battery":{"batteryTemperature":30}}""")!!,
             0.001
         )
     }
