@@ -114,7 +114,7 @@ class CoreApplicationRuntime(context: Context) {
         }
         return diagnosticAggregator.aggregate(
             DiagnosticInput(
-                appVersion = BuildConfig.VERSION_NAME,
+                appVersion = "0.4.2-core",
                 databaseSchemaVersion = SnapshotDb.SCHEMA_VERSION,
                 coreLifecycleState = state.state.name,
                 lifecycleVersion = state.lifecycleVersion,
