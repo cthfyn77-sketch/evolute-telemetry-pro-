@@ -134,7 +134,18 @@ class MainActivity : ComponentActivity() {
         val raw = Python.getInstance().getModule("evaconnect_android")
             .callAttr("sign_in", normalizedPhone, code.trim()).toString()
         val result = JSONObject(raw)
-        if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Ошибка SMS-авторизации"))
+        if (!result.optBoolean("ok", false)) {
+            val httpStatus = result.optInt("http_status", 0)
+            val errorType = result.optString("error_type").takeIf { it.isNotBlank() }
+            val detail = result.optString("error", "Сервер не подтвердил SMS-авторизацию")
+            val diagnostic = buildString {
+                append("EVACONNECT sign-in")
+                if (httpStatus > 0) append(" • HTTP ").append(httpStatus)
+                if (errorType != null) append(" • ").append(errorType)
+                append(": ").append(detail)
+            }
+            throw IOException(diagnostic)
+        }
         val access = result.optString("access_token")
         val refresh = result.optString("refresh_token")
         if (access.isBlank() || refresh.isBlank()) throw IOException("EVACONNECT не вернул пару токенов")
@@ -460,6 +471,18 @@ private fun TelemetryProApp(
                         }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (busy) "Подождите…" else "Войти и подключить автомобиль")
                         }
+                        Text(
+                            status,
+                            color = if (
+                                status.contains("HTTP ") ||
+                                status.contains("ошиб", ignoreCase = true) ||
+                                status.contains("не удалось", ignoreCase = true) ||
+                                status.contains("отклонена", ignoreCase = true) ||
+                                status.contains("failed", ignoreCase = true)
+                            ) Color(0xFFFF8A80) else Muted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             } else {
