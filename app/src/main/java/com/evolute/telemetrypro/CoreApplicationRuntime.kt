@@ -77,6 +77,13 @@ class CoreApplicationRuntime(context: Context) {
     private val graphValidator = DependencyGraphValidator()
     private val diagnosticAggregator = DiagnosticAggregator()
 
+    fun diagnosticSummary(): String {
+        val report = diagnosticReport()
+        val findings = report.findings.joinToString(" • ") { "${it.severity}: ${it.reasonCode}" }
+            .ifBlank { "Замечаний нет" }
+        return "Core ${report.coreLifecycleState} • версия ${report.appVersion} • БД ${report.databaseSchemaVersion}\n$findings"
+    }
+
     /** Read-only runtime health snapshot; unknown telemetry freshness is reported as unknown. */
     fun diagnosticReport(): DiagnosticReport {
         val state = lifecycle.snapshot()
