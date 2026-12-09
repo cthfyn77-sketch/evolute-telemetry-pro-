@@ -204,8 +204,7 @@ class CoreApplicationRuntime(
     ): Boolean? {
         if (trips.current() != null) return true
         val latestLifecycleRecord = snapshotDb.loadTrips().maxByOrNull { it.startedAtUtc }
-        val endedAt = latestLifecycleRecord?.endedAtUtc?.toEpochMilli()
-        if (endedAt != null && nowMs - endedAt <= 30 * 60_000L) return false
+        if (latestLifecycleRecord?.endedAtUtc != null) return false
         return com.evolute.telemetrypro.data.TripHistoryAnalyzer.currentDrivingState(samples, nowMs)
     }
 
