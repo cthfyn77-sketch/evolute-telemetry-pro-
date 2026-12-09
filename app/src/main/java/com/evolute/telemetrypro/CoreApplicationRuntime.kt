@@ -6,6 +6,8 @@ import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
 import com.evolute.core.collection.CollectionReceipt
+import com.evolute.core.collection.TelemetrySource
+import com.evolute.core.collection.ObservationQualityEvaluator
 import com.evolute.core.compatibility.CompatibilityChecker
 import com.evolute.core.configuration.ConfigurationRepository
 import com.evolute.core.contracts.*
@@ -41,7 +43,11 @@ import java.util.UUID
  * Application-scoped composition root. Android components obtain the same Core services
  * from this object; they must not construct parallel collection or analytics pipelines.
  */
-class CoreApplicationRuntime(context: Context) {
+class CoreApplicationRuntime(
+    context: Context,
+    private val telemetrySourceOverride: TelemetrySource? = null,
+    private val observationQualityEvaluator: ObservationQualityEvaluator = VehicleObservationQualityEvaluator()
+) {
     private val appContext = context.applicationContext
     private val coreInstanceId = UUID.randomUUID().toString()
     private val processSessionId = UUID.randomUUID().toString()
@@ -85,9 +91,9 @@ class CoreApplicationRuntime(context: Context) {
     }
     val collectionManager: CollectionManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CollectionManager(
-            EvaAssistTelemetrySource(appContext, KeystoreTokenStore(appContext)),
+            telemetrySourceOverride ?: EvaAssistTelemetrySource(appContext, KeystoreTokenStore(appContext)),
             snapshotDb,
-            VehicleObservationQualityEvaluator()
+            observationQualityEvaluator
         )
     }
 
