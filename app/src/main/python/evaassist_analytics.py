@@ -492,3 +492,49 @@ def analyze_battery_consumption(samples_json: str, trip_report_json: str,
         "last_charge_boundary_at_ms": last_charge,
         "excluded_interval_count": history["excluded_interval_count"],
     }, ensure_ascii=False, separators=(",", ":"))
+
+
+def analyze_charging_sessions(samples_json: str) -> str:
+    """Reconstruct cable-insertion sessions from locally persisted vehicle signals."""
+    samples = [s for s in _normalized_samples(samples_json) if 0.0 <= s["soc_percent"] <= 100.0]
+    sessions: list[dict[str, Any]] = []
+    first = None
+    last = None
+    count = 0
+
+    def finish(status: str, end_at: int | None = None, end_soc: float | None = None) -> None:
+        nonlocal first, last, count
+        if first is None:
+            return
+        end = last or first
+        sessions.append({
+            "started_at_ms": first["captured_at_ms"],
+            "ended_at_ms": end_at if end_at is not None else end["captured_at_ms"],
+            "start_soc_percent": first["soc_percent"],
+            "end_soc_percent": end_soc if end_soc is not None else end["soc_percent"],
+            "sample_count": count,
+            "status": status,
+        })
+        first = None
+        last = None
+        count = 0
+
+    for sample in samples:
+        previous = last
+        if previous is not None and sample["captured_at_ms"] - previous["captured_at_ms"] > 90_000:
+            finish("INTERRUPTED")
+        if not sample["online"]:
+            finish("INTERRUPTED")
+            continue
+        if sample["charging"]:
+            if first is None:
+                first = sample
+            last = sample
+            count += 1
+        elif first is not None:
+            finish("COMPLETED", sample["captured_at_ms"], sample["soc_percent"])
+    if first is not None:
+        finish("CONNECTED")
+    sessions.reverse()
+    return json.dumps({"sessions": sessions, "sample_count": len(samples)},
+                      ensure_ascii=False, separators=(",", ":"))
