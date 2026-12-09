@@ -57,7 +57,7 @@ class CollectorService : Service() {
                                 } else {
                                     "RAW-наблюдение сохранено; недостаточно достоверных данных для нормализации"
                                 }
-                                CollectionDiagnostics.record(this@CollectorService, message, false)
+                                CollectionDiagnostics.record(this@CollectorService, message, processed.stateSignalsProcessed)
                                 updateNotification(message)
                             }
                             else -> {
@@ -67,7 +67,7 @@ class CollectorService : Service() {
                                 } else {
                                     "Снимок EvaAssist записан через Core • SOC ${snapshot.soc.toInt()}% • ${"%.1f".format(snapshot.odometer)} км"
                                 }
-                                CollectionDiagnostics.record(this@CollectorService, message, true)
+                                CollectionDiagnostics.record(this@CollectorService, message, snapshot.online)
                                 updateNotification(message)
                             }
                         }
