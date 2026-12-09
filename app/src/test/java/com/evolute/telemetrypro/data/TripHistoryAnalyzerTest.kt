@@ -406,9 +406,9 @@ class TripHistoryAnalyzerTest {
             sample(1_000, 10.0, 90.0),
             sample(31_000, 10.5, 89.5),
             sample(61_000, 11.0, 89.0),
-            sample(900_000, 20.0, 80.0),
-            sample(930_000, 21.0, 79.5),
-            sample(960_000, 22.0, 79.0)
+            sample(900_000, 11.0, 80.0),
+            sample(930_000, 11.5, 79.5),
+            sample(960_000, 12.0, 79.0)
         )
         val persisted = listOf(
             com.evolute.core.contracts.TripRecord(
@@ -417,7 +417,7 @@ class TripHistoryAnalyzerTest {
             ),
             com.evolute.core.contracts.TripRecord(
                 "trip-after-charge", java.time.Instant.ofEpochMilli(900_000),
-                java.time.Instant.ofEpochMilli(960_000), 20.0, 22.0, 80.0, 79.0, "COMPLETED"
+                java.time.Instant.ofEpochMilli(960_000), 11.0, 12.0, 80.0, 79.0, "COMPLETED"
             )
         )
         val charging = listOf(
