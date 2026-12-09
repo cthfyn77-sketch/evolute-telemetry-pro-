@@ -741,10 +741,9 @@ private fun TelemetryProApp(
                                 )
                             }
                         }
-                        val todayDistance = todayTrips.sumOf { it.trip.distanceKm }
-                        val todayAverageDistance = todayTrips.takeIf { it.isNotEmpty() }?.let {
-                            todayDistance / it.size
-                        }
+                        val measuredTodayTrips = todayTrips.filter { it.trip.distanceAvailable }
+                        val todayDistance = measuredTodayTrips.takeIf { it.isNotEmpty() }?.sumOf { it.trip.distanceKm }
+                        val todayAverageDistance = todayDistance?.div(measuredTodayTrips.size)
                         val todayAverageConsumption = todayTrips.mapNotNull {
                             it.averageConsumptionKwhPer100Km
                         }.takeIf { it.isNotEmpty() }?.average()
@@ -771,7 +770,7 @@ private fun TelemetryProApp(
                                         inlineValue = true
                                     )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TripStatTile("Общий пробег", if (report != null) "${"%.1f".format(todayDistance)} км" else "—", Modifier.weight(1f))
+                                        TripStatTile("Общий пробег", todayDistance?.let { "${"%.1f".format(it)} км" } ?: "—", Modifier.weight(1f))
                                         TripStatTile("Средний расход", todayAverageConsumption?.let {
                                             "${"%.1f".format(it)} кВт·ч/100 км"
                                         } ?: "—", Modifier.weight(1f), valueColor = todayAverageConsumption?.let { consumptionColor(it.toFloat()) } ?: Color.White)
@@ -798,12 +797,14 @@ private fun TelemetryProApp(
                                             colors = CardDefaults.cardColors(containerColor = Panel)
                                         ) {
                                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                Text("${"%.1f".format(displayed.trip.distanceKm)} км • $tripState",
-                                                    color = Color.White, fontSize = 15.sp)
-                                                TripDualAxisChart(
-                                                    points = displayed.chartPoints,
-                                                    distanceKm = displayed.trip.distanceKm
-                                                )
+                                                val distanceLabel = if (displayed.trip.distanceAvailable) "${"%.1f".format(displayed.trip.distanceKm)} км" else "— км"
+                                                Text("$distanceLabel • $tripState", color = Color.White, fontSize = 15.sp)
+                                                if (displayed.trip.distanceAvailable) {
+                                                    TripDualAxisChart(
+                                                        points = displayed.chartPoints,
+                                                        distanceKm = displayed.trip.distanceKm
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -849,12 +850,16 @@ private fun TelemetryProApp(
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("Поездка ${completedTripsInPeriod.size - index} • $startTime–$endTime",
                                             color = Color.White, fontSize = 13.sp)
-                                        Text("${"%.1f".format(trip.distanceKm)} км",
-                                            color = Color.White, fontSize = 19.sp)
-                                        TripDualAxisChart(
-                                            points = tripSummary.chartPoints,
-                                            distanceKm = trip.distanceKm
+                                        Text(
+                                            if (trip.distanceAvailable) "${"%.1f".format(trip.distanceKm)} км" else "Пробег недоступен",
+                                            color = Color.White, fontSize = 19.sp
                                         )
+                                        if (trip.distanceAvailable) {
+                                            TripDualAxisChart(
+                                                points = tripSummary.chartPoints,
+                                                distanceKm = trip.distanceKm
+                                            )
+                                        }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TripStatTile(
                                                 "Средний расход",
