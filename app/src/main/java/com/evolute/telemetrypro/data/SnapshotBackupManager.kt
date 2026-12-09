@@ -35,9 +35,11 @@ class SnapshotBackupManager(
 
     @Synchronized
     fun createBackup(destination: File): BackupOperationResult {
-        val temp = File(destination.absoluteFile.parentFile ?: appContext.cacheDir, destination.name + ".tmp")
+        val outputFile = destination.absoluteFile
+        val temp = File(outputFile.parentFile ?: appContext.cacheDir, outputFile.name + ".tmp")
         return try {
-            destination.absoluteFile.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("BACKUP_DIRECTORY_CREATE_FAILED") }
+            outputFile.parentFile?.let { if (!it.exists() && !it.mkdirs()) throw IOException("BACKUP_DIRECTORY_CREATE_FAILED") }
+            if (outputFile.exists()) throw IOException("BACKUP_DESTINATION_EXISTS")
             val helper = SnapshotDb.get(appContext)
             helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { while (it.moveToNext()) Unit }
             helper.closeForMaintenance()
@@ -61,7 +63,7 @@ class SnapshotBackupManager(
                 FileInputStream(databaseFile).use { input -> input.copyTo(zip) }
                 zip.closeEntry()
             }
-            if (!temp.renameTo(destination)) throw IOException("BACKUP_ATOMIC_RENAME_FAILED")
+            if (!temp.renameTo(outputFile)) throw IOException("BACKUP_ATOMIC_RENAME_FAILED")
             BackupOperationResult(true, "BACKUP_CREATED", SnapshotDb.SCHEMA_VERSION, digest)
         } catch (error: Exception) {
             temp.delete()
