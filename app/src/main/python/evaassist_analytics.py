@@ -185,10 +185,11 @@ def _normalized_samples(samples_json: str) -> list[dict[str, Any]]:
         if at is None or odo is None or soc is None or at <= 0 or odo < 0 or not 0 <= soc <= 100:
             continue
         timestamp = int(at)
-        rows[timestamp] = {
-            "captured_at_ms": timestamp, "odometer_km": odo, "soc_percent": soc,
-            "online": item.get("online") is True, "charging": item.get("charging") is True,
-        }
+        if timestamp not in rows:
+            rows[timestamp] = {
+                "captured_at_ms": timestamp, "odometer_km": odo, "soc_percent": soc,
+                "online": item.get("online") is True, "charging": item.get("charging") is True,
+            }
     return [rows[key] for key in sorted(rows)]
 
 
@@ -361,7 +362,7 @@ def _consumption_from_km_per_soc(km_per_soc_percent: float) -> float:
 
 
 def analyze_battery_consumption(samples_json: str, trip_report_json: str,
-                                now_ms: int, zone_name: str = "Europe/Moscow") -> str:
+                                now_ms: int, day_start_ms: int) -> str:
     """Calculate all SOC-derived battery-consumption series from the shared event stream."""
     samples = _normalized_samples(samples_json)
     try:
@@ -379,14 +380,7 @@ def analyze_battery_consumption(samples_json: str, trip_report_json: str,
                                       ignore_elapsed_time=True, reset_baseline_at_ms=reset_points)
     last_charge = history["last_charge_boundary_at_ms"]
 
-    from datetime import datetime, timezone
-    try:
-        from zoneinfo import ZoneInfo
-        zone = ZoneInfo(zone_name)
-    except Exception:
-        zone = timezone.utc
-    day_start = int(datetime.fromtimestamp(now_ms / 1000, tz=zone).replace(
-        hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+    day_start = int(day_start_ms)
 
     def canonical_distance_at(at_ms: int, since_ms: int | None = None) -> float:
         total = 0.0
@@ -455,7 +449,7 @@ def analyze_battery_consumption(samples_json: str, trip_report_json: str,
                     "distance_km": canonical_distance_at(at, int(current_trip_start)) if current_trip_start is not None else 0.0,
                     "consumption_kwh_per_100km": _consumption_from_km_per_soc(state_rate),
                     "captured_at_ms": at, "gap_before": interval["gap_before"],
-                    "estimated": not bool(current_trip_window) or len(current_trip_window) < 3,
+                    "estimated": not bool(current_trip_window),
                 })
 
         in_last_charge_cycle = last_charge is None or at >= last_charge
