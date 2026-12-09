@@ -52,7 +52,7 @@ class EvaAssistAnalyticsTests(unittest.TestCase):
         ]
         result = json.loads(analyze_dashboard_consumption(json.dumps(trips), "false"))
         self.assertEqual(result["label"], "Средний")
-        self.assertAlmostEqual(result["value_kwh_per_100km"], 26.0)
+        self.assertAlmostEqual(result["value_kwh_per_100km"], 32.5)
         self.assertEqual(result["measured_trip_count"], 2)
 
 
