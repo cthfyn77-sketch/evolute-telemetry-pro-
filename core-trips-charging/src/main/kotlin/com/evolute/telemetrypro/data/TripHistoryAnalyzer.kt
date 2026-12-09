@@ -297,9 +297,8 @@ object TripHistoryAnalyzer {
                     totalDistanceKm = dayTrips.filter { it.distanceAvailable }.sumOf { it.distanceKm },
                     totalObservedDurationMs = dayTrips.sumOf { it.observedDurationMs },
                     totalSocUsedPercent = dayTrips.sumOf { it.socUsedPercent },
-                    averageSpeedKmh = dayTrips.mapNotNull { it.averageSpeedKmh },
+                    averageSpeedKmh = dayTrips.mapNotNull { it.averageSpeedKmh }.takeIf { it.isNotEmpty() }?.average(),
                     distanceMeasuredTripCount = dayTrips.count { it.distanceAvailable }
-                        .takeIf { it.isNotEmpty() }?.average()
                 )
             }
         return Report(
