@@ -59,6 +59,7 @@ class SnapshotDb private constructor(context: Context) :
                 FROM operation_records
             """)
         }
+        if (oldVersion < 10) addChargingTemperatureEvidence(db)
     }
 
 
@@ -274,24 +275,8 @@ class SnapshotDb private constructor(context: Context) :
         return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
     }
 
-    private fun findBatteryTemperature(rawJson: String): Double? {
-        val names = listOf("batteryTemp", "batteryTemperature", "tractionBatteryTemp")
-        fun search(value: Any?): Double? = when (value) {
-            is org.json.JSONObject -> {
-                names.firstNotNullOfOrNull { name ->
-                    value.optString(name).toDoubleOrNull()?.takeIf { it.isFinite() }
-                } ?: value.keys().asSequence()
-                    .mapNotNull { key -> search(value.opt(key)) }
-                    .firstOrNull()
-            }
-            is org.json.JSONArray -> (0 until value.length())
-                .asSequence()
-                .mapNotNull { index -> search(value.opt(index)) }
-                .firstOrNull()
-            else -> null
-        }
-        return runCatching { search(org.json.JSONObject(rawJson)) }.getOrNull()
-    }
+    private fun findBatteryTemperature(rawJson: String): Double? =
+        BatteryTemperatureParser.parseJson(rawJson)
 
     /** Chronological battery history for the selected period; raw sensor JSON is read unchanged. */
     fun batteryHistory(capturedAfterMs: Long? = null): List<BatteryHistorySample> {
@@ -505,9 +490,16 @@ class SnapshotDb private constructor(context: Context) :
             cable_disconnected_at_utc TEXT,
             first_energy_at_utc TEXT,
             last_energy_at_utc TEXT,
-            status TEXT NOT NULL
+            status TEXT NOT NULL,
+            battery_temperature_before_c REAL,
+            battery_temperature_after_c REAL
         )""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_charging_sessions_connected ON charging_sessions(cable_connected_at_utc)")
+    }
+
+    private fun addChargingTemperatureEvidence(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE charging_sessions ADD COLUMN battery_temperature_before_c REAL")
+        db.execSQL("ALTER TABLE charging_sessions ADD COLUMN battery_temperature_after_c REAL")
     }
 
     @Synchronized
@@ -566,7 +558,7 @@ class SnapshotDb private constructor(context: Context) :
     @Synchronized
     override fun loadActiveChargingSession(): ChargingSessionRecord? =
         readableDatabase.rawQuery(
-            "SELECT session_id,cable_connected_at_utc,cable_disconnected_at_utc,first_energy_at_utc,last_energy_at_utc,status FROM charging_sessions WHERE cable_disconnected_at_utc IS NULL AND status IN ('CONNECTED','ENERGY_ACTIVE') ORDER BY cable_connected_at_utc DESC LIMIT 1",
+            "SELECT session_id,cable_connected_at_utc,cable_disconnected_at_utc,first_energy_at_utc,last_energy_at_utc,status,battery_temperature_before_c,battery_temperature_after_c FROM charging_sessions WHERE cable_disconnected_at_utc IS NULL AND status IN ('CONNECTED','ENERGY_ACTIVE') ORDER BY cable_connected_at_utc DESC LIMIT 1",
             null
         ).use { cursor ->
             if (!cursor.moveToFirst()) null else ChargingSessionRecord(
@@ -575,7 +567,9 @@ class SnapshotDb private constructor(context: Context) :
                 cableDisconnectedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
                 firstEnergyAtUtc = if (cursor.isNull(3)) null else Instant.parse(cursor.getString(3)),
                 lastEnergyAtUtc = if (cursor.isNull(4)) null else Instant.parse(cursor.getString(4)),
-                status = cursor.getString(5)
+                status = cursor.getString(5),
+                batteryTemperatureBeforeC = if (cursor.isNull(6)) null else cursor.getDouble(6),
+                batteryTemperatureAfterC = if (cursor.isNull(7)) null else cursor.getDouble(7)
             )
         }
 
@@ -588,6 +582,8 @@ class SnapshotDb private constructor(context: Context) :
             if (record.firstEnergyAtUtc == null) putNull("first_energy_at_utc") else put("first_energy_at_utc", record.firstEnergyAtUtc.toString())
             if (record.lastEnergyAtUtc == null) putNull("last_energy_at_utc") else put("last_energy_at_utc", record.lastEnergyAtUtc.toString())
             put("status", record.status)
+            if (record.batteryTemperatureBeforeC == null) putNull("battery_temperature_before_c") else put("battery_temperature_before_c", record.batteryTemperatureBeforeC)
+            if (record.batteryTemperatureAfterC == null) putNull("battery_temperature_after_c") else put("battery_temperature_after_c", record.batteryTemperatureAfterC)
         }
         writableDatabase.insertWithOnConflict("charging_sessions", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -595,7 +591,7 @@ class SnapshotDb private constructor(context: Context) :
     @Synchronized
     override fun loadChargingSessions(): List<ChargingSessionRecord> =
         readableDatabase.rawQuery(
-            "SELECT session_id,cable_connected_at_utc,cable_disconnected_at_utc,first_energy_at_utc,last_energy_at_utc,status FROM charging_sessions ORDER BY cable_connected_at_utc ASC",
+            "SELECT session_id,cable_connected_at_utc,cable_disconnected_at_utc,first_energy_at_utc,last_energy_at_utc,status,battery_temperature_before_c,battery_temperature_after_c FROM charging_sessions ORDER BY cable_connected_at_utc ASC",
             null
         ).use { cursor ->
             buildList {
@@ -605,7 +601,9 @@ class SnapshotDb private constructor(context: Context) :
                     cableDisconnectedAtUtc = if (cursor.isNull(2)) null else Instant.parse(cursor.getString(2)),
                     firstEnergyAtUtc = if (cursor.isNull(3)) null else Instant.parse(cursor.getString(3)),
                     lastEnergyAtUtc = if (cursor.isNull(4)) null else Instant.parse(cursor.getString(4)),
-                    status = cursor.getString(5)
+                    status = cursor.getString(5),
+                    batteryTemperatureBeforeC = if (cursor.isNull(6)) null else cursor.getDouble(6),
+                    batteryTemperatureAfterC = if (cursor.isNull(7)) null else cursor.getDouble(7)
                 ))
             }
         }
@@ -993,7 +991,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 9
+        const val SCHEMA_VERSION = 10
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
