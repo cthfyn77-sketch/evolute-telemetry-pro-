@@ -133,6 +133,8 @@ class CoreApplicationRuntime(
             }
             if (parked == true) {
                 trips.observeStop(TripStopEvidence(parked, odometer, soc), capturedAt)
+            } else if (trips.current() != null) {
+                trips.observeProgress(odometer, soc)
             }
             when (cableInserted) {
                 true -> chargingSessions.cableConnected(capturedAt)
