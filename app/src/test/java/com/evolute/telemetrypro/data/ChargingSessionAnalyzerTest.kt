@@ -1,6 +1,9 @@
 package com.evolute.telemetrypro.data
 
+import com.evolute.core.contracts.ChargingSessionRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class ChargingSessionAnalyzerTest {
@@ -17,8 +20,8 @@ class ChargingSessionAnalyzerTest {
         assertEquals(1, report.sessions.size)
         val session = report.sessions.single()
         assertEquals(ChargingSessionAnalyzer.Status.COMPLETED, session.status)
-        assertEquals(30.0, session.startSocPercent, 0.0)
-        assertEquals(35.0, session.endSocPercent, 0.0)
+        assertEquals(30.0, session.startSocPercent!!, 0.0)
+        assertEquals(35.0, session.endSocPercent!!, 0.0)
         assertEquals(2, session.sampleCount)
         assertEquals(5.0, report.totalSocIncreasePercent, 0.0)
     }
@@ -76,4 +79,35 @@ class ChargingSessionAnalyzerTest {
         assertEquals(ChargingSessionAnalyzer.Status.COMPLETED, report.sessions.single().status)
         assertEquals(1_000L, report.sessions.single().startedAtMs)
     }
+
+    @Test fun persistedSessionIsVisibleWithoutSocSnapshotsAndIncludesEnergyTemperatureEvidence() {
+        val connectedAt = java.time.Instant.parse("2026-12-09T18:00:00Z")
+        val disconnectedAt = connectedAt.plusSeconds(600)
+        val record = ChargingSessionRecord(
+            sessionId = "durable-charge",
+            cableConnectedAtUtc = connectedAt,
+            cableDisconnectedAtUtc = disconnectedAt,
+            firstEnergyAtUtc = connectedAt.plusSeconds(120),
+            lastEnergyAtUtc = connectedAt.plusSeconds(540),
+            status = "COMPLETED",
+            batteryTemperatureBeforeC = 29.5,
+            batteryTemperatureAfterC = 33.0
+        )
+
+        val report = ChargingSessionAnalyzer.analyze(
+            emptyList(), listOf(record), disconnectedAt.toEpochMilli()
+        )
+
+        assertEquals(1, report.sessions.size)
+        val session = report.sessions.single()
+        assertEquals(Status.COMPLETED, session.status)
+        assertNull(session.startSocPercent)
+        assertNull(session.endSocPercent)
+        assertEquals(connectedAt.plusSeconds(120).toEpochMilli(), session.firstEnergyAtMs)
+        assertEquals(connectedAt.plusSeconds(540).toEpochMilli(), session.lastEnergyAtMs)
+        assertEquals(29.5, session.batteryTemperatureBeforeC!!, 0.001)
+        assertEquals(33.0, session.batteryTemperatureAfterC!!, 0.001)
+        assertNotNull(session)
+    }
+
 }
