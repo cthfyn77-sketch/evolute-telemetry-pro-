@@ -80,7 +80,6 @@ import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
-import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.TripConsumptionAnalyzer
 import com.evolute.telemetrypro.data.TripHistoryAnalyzer
 import com.evolute.telemetrypro.data.TripHistorySample
@@ -256,26 +255,21 @@ class MainActivity : ComponentActivity() {
                 onRequestOtp = { phone -> withContext(Dispatchers.IO) { requestSms(phone) } },
                 onLogin = { phone, code -> withContext(Dispatchers.IO) { signIn(phone, code) } },
                 onRefresh = {
-                    val db = SnapshotDb.get(this)
-                    val latest = db.latest()
-                    val rangeSamples = db.recentSamples()
-                    val rangeSoc = coreRuntime.resolveRangeSoc(latest, rangeSamples)
-                    val rangeEstimate = rangeSoc?.let {
-                        coreRuntime.estimateRange(it, rangeSamples, latest?.stockRange)
-                    }
-                    val nowMs = System.currentTimeMillis()
-                    val gapReport = coreRuntime.telemetryGapReport(nowMs)
-                    val tripSamples = db.tripHistorySamples()
-                    val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
-                    val charging = latestChargingSample?.let {
-                        it.online && it.charging && nowMs - it.capturedAtMs <= ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
-                    } == true
-                    val tripHistory = coreRuntime.tripHistoryReport(tripSamples, nowMs)
-                    val homeMileage = coreRuntime.homeMileageReport(tripSamples, nowMs)
-                    val currentDrivingState = coreRuntime.currentDrivingState(tripSamples, nowMs)
-                    val homeConsumption = coreRuntime.dashboardConsumption(tripHistory.trips, currentDrivingState)
-                    RefreshState(latest, charging, db.count(), rangeEstimate, homeConsumption, db.latestBatteryTemperature(), db.latestOutsideTemperature(), homeMileage.dailyMileageKm, homeMileage.distanceSinceLastChargeKm, db.latestCapturedAtMs(), gapReport,
-                        CollectionDiagnostics.summary(this) + "\n" + (application as EvoluteTelemetryApplication).coreRuntime.diagnosticSummary())
+                    val dashboard = coreRuntime.dashboardSnapshot()
+                    RefreshState(
+                        dashboard.snapshot,
+                        dashboard.charging,
+                        dashboard.count,
+                        dashboard.rangeEstimate,
+                        dashboard.homeConsumption,
+                        dashboard.batteryTempC,
+                        dashboard.outsideTempC,
+                        dashboard.dailyMileageKm,
+                        dashboard.distanceSinceLastChargeKm,
+                        dashboard.capturedAtMs,
+                        dashboard.telemetryGaps,
+                        CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
+                    )
                 },
                 onTripHistory = {
                     coreRuntime.tripHistoryReport()
