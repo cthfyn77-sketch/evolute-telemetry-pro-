@@ -2,6 +2,8 @@ package com.evolute.telemetrypro.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import android.database.sqlite.SQLiteDatabase
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -459,6 +461,58 @@ class SnapshotDbPersistenceTest {
             assertEquals(snapshot.values, restored.values)
             assertEquals("config-digest", restored.digest)
             assertTrue(reopened.replace(0, snapshot) is com.evolute.core.contracts.CoreResult.Rejected)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+
+    @Test
+    fun schemaV6MigratesTripOdometerToNullableAndPersistsMissingEvidence() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val file = context.getDatabasePath("evolute_telemetry_pro.sqlite")
+        val legacy = SQLiteDatabase.openOrCreateDatabase(file, null)
+        legacy.execSQL("""CREATE TABLE trip_records(
+            trip_id TEXT PRIMARY KEY NOT NULL,
+            started_at_utc TEXT NOT NULL,
+            ended_at_utc TEXT,
+            start_odometer_km REAL NOT NULL,
+            end_odometer_km REAL,
+            start_soc_percent REAL,
+            end_soc_percent REAL,
+            status TEXT NOT NULL
+        )""")
+        legacy.execSQL("CREATE INDEX idx_trip_records_started ON trip_records(started_at_utc)")
+        legacy.execSQL("""INSERT INTO trip_records VALUES(
+            'legacy-trip','2026-12-09T10:00:00Z',NULL,123.4,NULL,80.0,NULL,'ACTIVE'
+        )""")
+        legacy.version = 6
+        legacy.close()
+
+        try {
+            val migrated = SnapshotDb.get(context)
+            val oldRecord = migrated.loadActiveTrip()
+            assertNotNull(oldRecord)
+            assertEquals(123.4, oldRecord!!.startOdometerKm!!, 0.001)
+
+            val noOdometer = com.evolute.core.contracts.TripRecord(
+                tripId = "state-only-trip",
+                startedAtUtc = java.time.Instant.parse("2026-12-09T11:00:00Z"),
+                endedAtUtc = null,
+                startOdometerKm = null,
+                endOdometerKm = null,
+                startSocPercent = null,
+                endSocPercent = null,
+                status = "ACTIVE"
+            )
+            migrated.saveTrip(noOdometer)
+            SnapshotDb.resetForTests()
+
+            val reopened = SnapshotDb.get(context)
+            assertNull(reopened.loadTrips().single { it.tripId == "state-only-trip" }.startOdometerKm)
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
