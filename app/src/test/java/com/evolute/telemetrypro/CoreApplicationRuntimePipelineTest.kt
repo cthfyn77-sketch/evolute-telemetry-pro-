@@ -139,6 +139,7 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(150.5, runtime.snapshotDb.latest()!!.odometer, 0.001)
         assertEquals(150.5, runtime.trips.current()!!.endOdometerKm!!, 0.001)
         assertEquals(82.0, runtime.trips.current()!!.endSocPercent!!, 0.001)
+        assertEquals(1, runtime.tripHistoryReport().trips.size)
     }
 
     @Test fun stateDrivenTripUsesSocForEnergyButNeverInventsDistance() {
