@@ -8,31 +8,44 @@ class TripLifecycleTrackerTest {
     private val at = Instant.parse("2026-12-09T00:00:00Z")
 
     @Test
-    fun startRequiresReadyConfirmedMovementAndAtLeast500Meters() {
+    fun startRequiresIgnitionOnAndParkingOffWithoutReadyOrDistanceThreshold() {
         val tracker = TripLifecycleTracker()
-        assertNull(tracker.observeStart(TripStartEvidence(true, true, 0.499, 100.0, 80.0), at))
-        assertNull(tracker.observeStart(TripStartEvidence(false, true, 0.6, 100.0, 80.0), at))
-        assertNull(tracker.observeStart(TripStartEvidence(null, true, 0.6, 100.0, 80.0), at))
-        assertNull(tracker.observeStart(TripStartEvidence(true, false, 0.6, 100.0, 80.0), at))
-        assertNotNull(tracker.observeStart(TripStartEvidence(true, true, 0.5, 100.0, 80.0), at))
+        assertNull(tracker.observeStart(TripStartEvidence(false, false, 100.0, 80.0), at))
+        assertNull(tracker.observeStart(TripStartEvidence(true, true, 100.0, 80.0), at))
+        assertNull(tracker.observeStart(TripStartEvidence(null, false, 100.0, 80.0), at))
+        val trip = tracker.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)
+        assertNotNull(trip)
+        assertEquals(100.0, trip!!.startOdometerKm, 0.001)
+        assertEquals("ACTIVE", trip.status)
     }
 
     @Test
-    fun stopRequiresConfirmedTerminationAndNonDecreasingOdometer() {
+    fun parkingOnEndsTripAndOdometerMustNotRollBack() {
         val tracker = TripLifecycleTracker()
-        tracker.observeStart(TripStartEvidence(true, true, 0.5, 100.0, 80.0), at)
+        tracker.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)
         assertNull(tracker.observeStop(TripStopEvidence(false, 101.0, 79.0), at.plusSeconds(60)))
         assertNull(tracker.observeStop(TripStopEvidence(true, 99.0, 79.0), at.plusSeconds(90)))
-        assertNotNull(tracker.observeStop(TripStopEvidence(true, 101.0, 79.0), at.plusSeconds(120)))
+        val completed = tracker.observeStop(TripStopEvidence(true, 101.0, 79.0), at.plusSeconds(120))
+        assertNotNull(completed)
+        assertEquals("COMPLETED", completed!!.status)
         assertNull(tracker.current())
     }
 
     @Test
-    fun telemetryLossDoesNotEndTrip() {
+    fun missingParkingSignalDoesNotEndTrip() {
         val tracker = TripLifecycleTracker()
-        tracker.observeStart(TripStartEvidence(true, true, 0.5, 100.0, 80.0), at)
-        assertNull(tracker.observeStop(TripStopEvidence(false, 101.0, 79.0), at.plusSeconds(60)))
+        tracker.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)
+        assertNull(tracker.observeStop(TripStopEvidence(null, 101.0, 79.0), at.plusSeconds(60)))
         assertNotNull(tracker.current())
+    }
+
+    @Test
+    fun activeTripCanBeRecovered() {
+        val first = TripLifecycleTracker()
+        val active = first.observeStart(TripStartEvidence(true, false, 100.0, 80.0), at)!!
+        val restarted = TripLifecycleTracker()
+        restarted.recover(active)
+        assertEquals(active, restarted.current())
     }
 
     @Test
