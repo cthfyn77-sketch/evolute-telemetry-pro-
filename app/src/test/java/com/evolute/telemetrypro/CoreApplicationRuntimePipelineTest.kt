@@ -231,7 +231,12 @@ class CoreApplicationRuntimePipelineTest {
             ),
             restored.snapshotDb.loadOperationTransitions(operation.operationId).map { it.state }
         )
-        assertEquals(listOf(audit), restored.auditTrail.recordsForOperation(operation.operationId))
+        val restoredAuditRecords = restored.auditTrail.recordsForOperation(operation.operationId)
+        assertTrue(restoredAuditRecords.contains(audit))
+        assertEquals(
+            listOf("OPERATION_REGISTERED", "OPERATION_STATE_CHANGED", "VALIDATE"),
+            restoredAuditRecords.map { it.action }
+        )
         assertTrue(restored.snapshotDb.verifyAuditIntegrity())
         assertEquals(1L, restored.configuration.current("core-test")!!.version)
         assertEquals("adaptive", restored.configuration.current("core-test")!!.values["polling"])
