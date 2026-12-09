@@ -1,0 +1,127 @@
+package com.evolute.telemetrypro
+
+import android.content.Context
+import com.evolute.core.collection.TelemetrySource
+import com.evolute.core.contracts.CoreResult
+import com.evolute.core.contracts.RawObservation
+import com.evolute.telemetrypro.data.SnapshotDb
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.util.ArrayDeque
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class CoreApplicationRuntimePipelineTest {
+    private lateinit var context: Context
+
+    private class QueueSource(observations: List<RawObservation>) : TelemetrySource {
+        private val queue = ArrayDeque(observations)
+        private val last = observations.last()
+        override fun read(): RawObservation = if (queue.isEmpty()) last else queue.removeFirst()
+    }
+
+    @Before fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+    }
+
+    @After fun tearDown() {
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+    }
+
+    private fun observation(
+        id: String,
+        at: String,
+        soc: String = "",
+        odometer: String = "",
+        ignitionOn: Boolean,
+        parked: Boolean,
+        cableInserted: Boolean
+    ) = RawObservation(
+        observationId = id,
+        sourceId = "test-vehicle",
+        schemaVersion = "test-v1",
+        measuredAtUtc = Instant.parse(at),
+        capturedAtUtc = Instant.parse(at),
+        storedAtUtc = Instant.parse(at),
+        values = mapOf(
+            "soc" to soc,
+            "odometer" to odometer,
+            "stock_range" to "220",
+            "online" to "true",
+            "ready" to "",
+            "updated_at" to at
+        ),
+        payloadDigest = "digest-$id",
+        payloadJson = """{"sensors":{
+            "isIgnitionOn":$ignitionOn,
+            "isParkedOn":$parked,
+            "isChargingGunInserted":$cableInserted
+        }}"""
+    )
+
+    @Test fun lifecycleAndCableStateProcessEvenWhenSocAndOdometerAreUnavailable() {
+        val start = observation(
+            "state-start", "2026-12-09T10:00:00Z",
+            ignitionOn = true, parked = false, cableInserted = true
+        )
+        val stop = observation(
+            "state-stop", "2026-12-09T10:10:00Z",
+            ignitionOn = false, parked = true, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(start, stop)))
+
+        val started = runtime.collectAndProcessOnce()
+        assertTrue(started.result is CoreResult.Success)
+        assertEquals(null, started.snapshot)
+        assertTrue(started.stateSignalsProcessed)
+        assertNull(started.snapshotInserted)
+        assertNotNull(runtime.trips.current())
+        assertNull(runtime.trips.current()!!.startOdometerKm)
+        assertNotNull(runtime.chargingSessions.current())
+
+        val stopped = runtime.collectAndProcessOnce()
+        assertTrue(stopped.result is CoreResult.Success)
+        assertEquals(null, stopped.snapshot)
+        assertNull(runtime.trips.current())
+        assertNull(runtime.chargingSessions.current())
+        val trip = runtime.snapshotDb.loadTrips().single()
+        assertEquals("COMPLETED", trip.status)
+        assertNull(trip.startOdometerKm)
+        assertNull(trip.endOdometerKm)
+        assertEquals(0L, runtime.snapshotDb.count())
+    }
+
+    @Test fun normalizedSnapshotsArePersistedOnceAcrossDuplicateRawObservations() {
+        val sample = observation(
+            "sample-1", "2026-12-09T11:00:00Z",
+            soc = "82", odometer = "150.5",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(sample, sample)))
+
+        val first = runtime.collectAndProcessOnce()
+        assertTrue(first.result is CoreResult.Success)
+        assertNotNull(first.snapshot)
+        assertTrue(first.snapshotInserted)
+        assertEquals(1L, runtime.snapshotDb.count())
+
+        val duplicate = runtime.collectAndProcessOnce()
+        assertTrue(duplicate.result is CoreResult.Success)
+        assertTrue((duplicate.result as CoreResult.Success).value.duplicate)
+        assertNotNull(duplicate.snapshot)
+        assertFalse(duplicate.snapshotInserted)
+        assertEquals(1L, runtime.snapshotDb.count())
+        assertEquals(82.0, runtime.snapshotDb.latest()!!.soc, 0.001)
+        assertEquals(150.5, runtime.snapshotDb.latest()!!.odometer, 0.001)
+    }
+}
