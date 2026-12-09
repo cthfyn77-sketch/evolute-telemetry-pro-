@@ -46,6 +46,16 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 6) createConfigurationTable(db)
         if (oldVersion < 7) migrateNullableTripOdometer(db)
         if (oldVersion < 8) addSampleObservationIdentity(db)
+        if (oldVersion < 9) {
+            createOperationTransitionTable(db)
+            db.execSQL("""
+                INSERT OR IGNORE INTO operation_transitions(
+                    operation_id,state_version,state,changed_at_utc,result_code,restrictions_json
+                )
+                SELECT operation_id,state_version,state,updated_at_utc,result_code,restrictions_json
+                FROM operation_records
+            """)
+        }
     }
 
 
@@ -617,31 +627,97 @@ class SnapshotDb private constructor(context: Context) :
             restrictions_json TEXT NOT NULL
         )""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_operation_records_updated ON operation_records(updated_at_utc)")
+        createOperationTransitionTable(db)
+    }
+
+    private fun createOperationTransitionTable(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS operation_transitions(
+                operation_id TEXT NOT NULL,
+                state_version INTEGER NOT NULL,
+                state TEXT NOT NULL,
+                changed_at_utc TEXT NOT NULL,
+                result_code TEXT,
+                restrictions_json TEXT NOT NULL,
+                PRIMARY KEY(operation_id,state_version)
+            )
+        """)
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_operation_transitions_operation ON operation_transitions(operation_id,state_version)")
+        db.execSQL("""
+            CREATE TRIGGER IF NOT EXISTS trg_operation_transitions_no_update
+            BEFORE UPDATE ON operation_transitions BEGIN
+                SELECT RAISE(ABORT, 'OPERATION_HISTORY_APPEND_ONLY');
+            END
+        """)
+        db.execSQL("""
+            CREATE TRIGGER IF NOT EXISTS trg_operation_transitions_no_delete
+            BEFORE DELETE ON operation_transitions BEGIN
+                SELECT RAISE(ABORT, 'OPERATION_HISTORY_APPEND_ONLY');
+            END
+        """)
     }
 
     @Synchronized
     override fun saveOperation(record: OperationRecord) {
-        val restrictions = org.json.JSONArray().apply {
-            record.restrictions.sorted().forEach { put(it) }
+        require(record.operationId.isNotBlank() && record.stateVersion >= 0L)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val current = db.rawQuery(
+                "SELECT state_version,state FROM operation_records WHERE operation_id=?",
+                arrayOf(record.operationId)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) to OperationState.valueOf(cursor.getString(1))
+                else null
+            }
+            when {
+                current == null && record.stateVersion != 0L ->
+                    throw IllegalStateException("OPERATION_INITIAL_VERSION_INVALID")
+                current != null && record.stateVersion < current.first ->
+                    throw IllegalStateException("OPERATION_VERSION_ROLLBACK")
+                current != null && record.stateVersion == current.first && record.state != current.second ->
+                    throw IllegalStateException("OPERATION_VERSION_STATE_CONFLICT")
+                current != null && record.stateVersion > current.first + 1L ->
+                    throw IllegalStateException("OPERATION_VERSION_GAP")
+            }
+
+            val restrictions = org.json.JSONArray().apply {
+                record.restrictions.sorted().forEach { put(it) }
+            }
+            val values = ContentValues().apply {
+                put("operation_id", record.operationId)
+                put("operation_type", record.operationType)
+                put("definition_version", record.definitionVersion)
+                put("initiator_id", record.initiatorId)
+                put("core_instance_id", record.coreInstanceId)
+                put("input_digest", record.inputDigest)
+                if (record.correlationId == null) putNull("correlation_id") else put("correlation_id", record.correlationId)
+                put("state", record.state.name)
+                put("state_version", record.stateVersion)
+                put("created_at_utc", record.createdAtUtc.toString())
+                put("updated_at_utc", record.updatedAtUtc.toString())
+                if (record.startedAtUtc == null) putNull("started_at_utc") else put("started_at_utc", record.startedAtUtc.toString())
+                if (record.completedAtUtc == null) putNull("completed_at_utc") else put("completed_at_utc", record.completedAtUtc.toString())
+                if (record.resultCode == null) putNull("result_code") else put("result_code", record.resultCode)
+                put("restrictions_json", restrictions.toString())
+            }
+            db.insertWithOnConflict("operation_records", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+
+            if (current == null || record.stateVersion > current.first) {
+                val transition = ContentValues().apply {
+                    put("operation_id", record.operationId)
+                    put("state_version", record.stateVersion)
+                    put("state", record.state.name)
+                    put("changed_at_utc", record.updatedAtUtc.toString())
+                    if (record.resultCode == null) putNull("result_code") else put("result_code", record.resultCode)
+                    put("restrictions_json", restrictions.toString())
+                }
+                db.insertOrThrow("operation_transitions", null, transition)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
-        val values = ContentValues().apply {
-            put("operation_id", record.operationId)
-            put("operation_type", record.operationType)
-            put("definition_version", record.definitionVersion)
-            put("initiator_id", record.initiatorId)
-            put("core_instance_id", record.coreInstanceId)
-            put("input_digest", record.inputDigest)
-            if (record.correlationId == null) putNull("correlation_id") else put("correlation_id", record.correlationId)
-            put("state", record.state.name)
-            put("state_version", record.stateVersion)
-            put("created_at_utc", record.createdAtUtc.toString())
-            put("updated_at_utc", record.updatedAtUtc.toString())
-            if (record.startedAtUtc == null) putNull("started_at_utc") else put("started_at_utc", record.startedAtUtc.toString())
-            if (record.completedAtUtc == null) putNull("completed_at_utc") else put("completed_at_utc", record.completedAtUtc.toString())
-            if (record.resultCode == null) putNull("result_code") else put("result_code", record.resultCode)
-            put("restrictions_json", restrictions.toString())
-        }
-        writableDatabase.insertWithOnConflict("operation_records", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     @Synchronized
@@ -674,6 +750,30 @@ class SnapshotDb private constructor(context: Context) :
                 }
             }
         }
+
+
+    @Synchronized
+    override fun loadOperationTransitions(operationId: String): List<OperationTransitionRecord> =
+        readableDatabase.rawQuery(
+            "SELECT operation_id,state_version,state,changed_at_utc,result_code,restrictions_json FROM operation_transitions WHERE operation_id=? ORDER BY state_version ASC",
+            arrayOf(operationId)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val json = org.json.JSONArray(cursor.getString(5))
+                    val restrictions = (0 until json.length()).map { json.getString(it) }.toSet()
+                    add(OperationTransitionRecord(
+                        operationId = cursor.getString(0),
+                        stateVersion = cursor.getLong(1),
+                        state = OperationState.valueOf(cursor.getString(2)),
+                        changedAtUtc = Instant.parse(cursor.getString(3)),
+                        resultCode = if (cursor.isNull(4)) null else cursor.getString(4),
+                        restrictions = restrictions
+                    ))
+                }
+            }
+        }
+
 
 
     private fun createAuditTable(db: SQLiteDatabase) {
@@ -890,7 +990,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 8
+        const val SCHEMA_VERSION = 9
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
