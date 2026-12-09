@@ -322,8 +322,10 @@ object TripHistoryAnalyzer {
         for (record in persisted.sortedBy { it.startedAtUtc }) {
             val startedAtMs = record.startedAtUtc.toEpochMilli()
             val endedAtMs = record.endedAtUtc?.toEpochMilli() ?: nowMs
+            val lifecycleEndMs = record.endedAtUtc?.toEpochMilli() ?: nowMs
             val index = merged.indexOfFirst {
-                kotlin.math.abs(it.startedAtMs - startedAtMs) <= STATE_CONFIRMATION_GAP_MS
+                kotlin.math.abs(it.startedAtMs - startedAtMs) <= STATE_CONFIRMATION_GAP_MS ||
+                    it.startedAtMs in (startedAtMs - STATE_CONFIRMATION_GAP_MS)..(lifecycleEndMs + STATE_CONFIRMATION_GAP_MS)
             }
             if (index >= 0) {
                 val existing = merged[index]
