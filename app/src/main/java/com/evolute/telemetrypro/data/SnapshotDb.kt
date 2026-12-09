@@ -17,6 +17,7 @@ class SnapshotDb private constructor(context: Context) :
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            observation_id TEXT,
             captured_at TEXT NOT NULL,
             captured_ms INTEGER NOT NULL,
             api_updated_at TEXT,
@@ -29,6 +30,7 @@ class SnapshotDb private constructor(context: Context) :
             sensors_json TEXT NOT NULL
         )""")
         db.execSQL("CREATE INDEX idx_samples_time ON samples(captured_ms)")
+        db.execSQL("CREATE UNIQUE INDEX idx_samples_observation_id ON samples(observation_id) WHERE observation_id IS NOT NULL")
         db.execSQL("CREATE INDEX idx_samples_odo ON samples(odometer)")
         createRawObservationsTable(db)
         createTripChargingTables(db)
@@ -43,7 +45,21 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 5) createAuditTable(db)
         if (oldVersion < 6) createConfigurationTable(db)
         if (oldVersion < 7) migrateNullableTripOdometer(db)
+        if (oldVersion < 8) addSampleObservationIdentity(db)
     }
+
+
+    private fun addSampleObservationIdentity(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE samples ADD COLUMN observation_id TEXT")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_samples_observation_id ON samples(observation_id) WHERE observation_id IS NOT NULL")
+    }
+
+    @Synchronized
+    fun hasSnapshotForObservation(observationId: String): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM samples WHERE observation_id=? LIMIT 1",
+            arrayOf(observationId)
+        ).use { it.moveToFirst() }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS raw_observations(
@@ -124,13 +140,19 @@ class SnapshotDb private constructor(context: Context) :
         )
     }
 
-    @Synchronized fun insert(t: TelemetrySnapshot, charging: Boolean? = null) {
+    @Synchronized fun insert(
+        t: TelemetrySnapshot,
+        charging: Boolean? = null,
+        observationId: String? = null,
+        capturedAtMs: Long? = null
+    ) {
         // A missing/invalid sensor value is unknown, not evidence that the cable was
         // unplugged. Carry forward the last confirmed state until EvaAssist reports
         // an explicit true or false value.
         val resolvedCharging = charging ?: latestChargingState() ?: false
-        val now = System.currentTimeMillis()
+        val now = capturedAtMs ?: System.currentTimeMillis()
         val values = ContentValues().apply {
+            if (observationId == null) putNull("observation_id") else put("observation_id", observationId)
             put("captured_at", Instant.ofEpochMilli(now).toString())
             put("captured_ms", now)
             put("api_updated_at", t.updatedAt)
@@ -139,7 +161,11 @@ class SnapshotDb private constructor(context: Context) :
             put("charging", if (resolvedCharging) 1 else 0)
             put("sensors_json", t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString())
         }
-        writableDatabase.insertOrThrow("samples", null, values)
+        if (observationId == null) {
+            writableDatabase.insertOrThrow("samples", null, values)
+        } else {
+            writableDatabase.insertWithOnConflict("samples", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        }
     }
 
     private fun latestChargingState(): Boolean? =
@@ -864,7 +890,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 7
+        const val SCHEMA_VERSION = 8
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
