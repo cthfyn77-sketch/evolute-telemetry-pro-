@@ -12,6 +12,10 @@ class OperationRegistry(
     private val records = linkedMapOf<String, OperationRecord>()
 
     init {
+        refreshFromRepository()
+    }
+
+    private fun refreshFromRepository() {
         repository?.loadOperations()?.forEach { record -> records[record.operationId] = record }
     }
 
@@ -45,7 +49,13 @@ class OperationRegistry(
             createdAtUtc = now,
             updatedAtUtc = now
         )
-        repository?.saveOperation(record)
+        try {
+            repository?.saveOperation(record)
+        } catch (_: Exception) {
+            return@synchronized CoreResult.Rejected(
+                CoreError(CoreErrorCode.INTEGRITY_ERROR, "OPERATION_PERSISTENCE_FAILED")
+            )
+        }
         records[record.operationId] = record
         CoreResult.Success(record)
     }
@@ -55,6 +65,7 @@ class OperationRegistry(
      * replay it automatically: persist UNKNOWN so a caller must reconcile first.
      */
     fun recoverInterruptedOperations(): List<OperationRecord> = synchronized(lock) {
+        refreshFromRepository()
         records.values
             .filter { it.state in setOf(OperationState.PENDING, OperationState.RUNNING, OperationState.RECONCILING) }
             .sortedBy { it.createdAtUtc }
@@ -72,6 +83,7 @@ class OperationRegistry(
     }
 
     fun get(operationId: String): OperationRecord? = synchronized(lock) {
+        refreshFromRepository()
         records[operationId]
     }
 
@@ -81,6 +93,15 @@ class OperationRegistry(
         target: OperationState,
         resultCode: String? = null
     ): CoreResult<OperationRecord> = synchronized(lock) {
+        // Refresh immediately before optimistic version checking. A registry instance
+        // may outlive another Android process which has already advanced this record.
+        try {
+            refreshFromRepository()
+        } catch (_: Exception) {
+            return@synchronized CoreResult.Rejected(
+                CoreError(CoreErrorCode.INTEGRITY_ERROR, "OPERATION_REPOSITORY_UNAVAILABLE")
+            )
+        }
         val current = records[operationId] ?: return@synchronized CoreResult.Rejected(
             CoreError(CoreErrorCode.VALIDATION_ERROR, "OPERATION_NOT_FOUND")
         )
@@ -103,7 +124,16 @@ class OperationRegistry(
             completedAtUtc = if (target in terminalStates) now else current.completedAtUtc,
             resultCode = resultCode
         )
-        repository?.saveOperation(next)
+        try {
+            repository?.saveOperation(next)
+        } catch (_: Exception) {
+            // The durable repository performs the final compare-and-set inside its
+            // transaction; translate cross-process races into a conflict, not a crash.
+            refreshFromRepository()
+            return@synchronized CoreResult.Rejected(
+                CoreError(CoreErrorCode.CONFLICT, "OPERATION_VERSION_CONFLICT_OR_PERSISTENCE_FAILURE")
+            )
+        }
         records[operationId] = next
         CoreResult.Success(next)
     }
