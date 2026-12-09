@@ -2,6 +2,8 @@ package com.evolute.telemetrypro.data
 
 import android.content.Context
 import com.evolute.core.contracts.TripRecord
+import com.evolute.core.contracts.AuditRecord
+import com.evolute.core.contracts.CoreResult
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -46,6 +48,16 @@ class SnapshotBackupManagerTest {
 
     @Test fun backupAndRestoreRoundTripRestoresVerifiedDatabase() {
         database.saveTrip(trip("trip-before"))
+        val audit = AuditRecord(
+            auditId = "backup-audit",
+            operationId = "backup-operation",
+            action = "BACKUP_TEST",
+            actorId = "test",
+            occurredAtUtc = Instant.parse("2026-12-09T14:30:00Z"),
+            outcome = "SUCCESS",
+            details = mapOf("scope" to "database")
+        )
+        assertTrue(database.append(audit) is CoreResult.Success)
         val backup = File(context.cacheDir, "evolute-backup-test.zip")
         val manager = SnapshotBackupManager(context) { Instant.parse("2026-12-09T15:00:00Z") }
         val created = manager.createBackup(backup)
@@ -59,6 +71,8 @@ class SnapshotBackupManagerTest {
         assertTrue(restored.reasonCode, restored.success)
         val trips = SnapshotDb.get(context).loadTrips()
         assertEquals(listOf("trip-before"), trips.map { it.tripId })
+        assertEquals(listOf(audit), SnapshotDb.get(context).recordsForOperation("backup-operation"))
+        assertTrue(SnapshotDb.get(context).verifyAuditIntegrity())
     }
 
     @Test fun corruptOrInterruptedArchiveLeavesOriginalDatabaseUntouched() {
