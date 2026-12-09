@@ -3,7 +3,7 @@ import unittest
 
 from evaassist_analytics import (estimate_range, analyze_dashboard_consumption,
                                   analyze_driving_efficiency, analyze_battery_consumption,
-                                  analyze_charging_sessions)
+                                  analyze_charging_sessions, analyze_battery_history)
 
 
 class EvaAssistAnalyticsTests(unittest.TestCase):
@@ -112,6 +112,21 @@ class EvaAssistAnalyticsTests(unittest.TestCase):
         self.assertEqual(result["sessions"][1]["status"], "COMPLETED")
         self.assertEqual(result["sessions"][1]["started_at_ms"], 16000)
         self.assertEqual(result["sessions"][1]["ended_at_ms"], 46000)
+
+    def test_battery_history_rejects_an_isolated_sensor_spike(self):
+        history = []
+        values = [350.0, 500.0, 351.0]
+        for i, value in enumerate(values):
+            history.append({
+                "captured_at": f"2026-12-09T10:0{i}:00+00:00",
+                "soc": 80.0 - i, "odometer": 100.0 + i,
+                "sensors_json": json.dumps({"batteryVoltage": value}),
+            })
+        result = json.loads(analyze_battery_history(json.dumps(history)))
+        metric = next(item for item in result["metrics"] if item["path"] == "batteryVoltage")
+        self.assertEqual(metric["samples"], 2)
+        self.assertAlmostEqual(metric["latest"], 351.0)
+        self.assertEqual(len(result["alerts"]), 1)
 
     def test_current_trip_does_not_fall_back_to_historical_average(self):
         trips = [
