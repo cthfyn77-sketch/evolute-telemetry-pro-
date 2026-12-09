@@ -292,6 +292,10 @@ class MainActivity : ComponentActivity() {
                 onBatteryHistory = { periodMs -> coreRuntime.batteryHistoryReport(periodMs) },
                 onSocSamples = { sinceMs -> coreRuntime.recentSocSamples(sinceMs) },
                 onBatteryConsumption = { coreRuntime.batteryConsumptionReport() },
+                onChargingTimeline = { samples -> coreRuntime.chargingTimeline(samples) },
+                onTripConsumptionReport = { report, points, zone, currentPoints ->
+                    coreRuntime.tripConsumptionReport(report, points, zone, currentPoints)
+                },
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
                 onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
@@ -324,6 +328,13 @@ private fun TelemetryProApp(
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
     onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report,
+    onChargingTimeline: (List<SocSample>) -> ChargingTimelineAnalyzer.Timeline,
+    onTripConsumptionReport: (
+        TripHistoryAnalyzer.Report,
+        List<BatteryConsumptionAnalyzer.Point>,
+        java.time.ZoneId,
+        List<BatteryConsumptionAnalyzer.Point>
+    ) -> TripConsumptionAnalyzer.Report,
     backupStatus: String,
     onCreateBackup: () -> Unit,
     onRestoreBackup: () -> Unit
@@ -666,7 +677,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
-                            chargingTimeline = coreRuntime.chargingTimeline(socSamples),
+                            chargingTimeline = onChargingTimeline(socSamples),
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
@@ -707,7 +718,7 @@ private fun TelemetryProApp(
                         val today = java.time.LocalDate.now(zone)
                         val report = remember(tripReport, batteryConsumptionReport) {
                             tripReport?.let {
-                                coreRuntime.tripConsumptionReport(
+                                onTripConsumptionReport(
                                     it,
                                     batteryConsumptionReport?.historyPoints.orEmpty(),
                                     zone,
