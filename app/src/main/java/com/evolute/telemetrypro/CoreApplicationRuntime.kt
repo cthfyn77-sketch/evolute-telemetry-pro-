@@ -191,12 +191,23 @@ class CoreApplicationRuntime(
     fun tripHistoryReport(
         samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
         nowMs: Long = System.currentTimeMillis()
-    ) = com.evolute.telemetrypro.data.TripHistoryAnalyzer.analyze(samples, nowMs)
+    ) = com.evolute.telemetrypro.data.TripHistoryAnalyzer.analyze(
+        samples,
+        nowMs,
+        java.time.ZoneId.of("Europe/Moscow"),
+        snapshotDb.loadTrips()
+    )
 
     fun currentDrivingState(
         samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
         nowMs: Long = System.currentTimeMillis()
-    ) = com.evolute.telemetrypro.data.TripHistoryAnalyzer.currentDrivingState(samples, nowMs)
+    ): Boolean? {
+        if (trips.current() != null) return true
+        val latestLifecycleRecord = snapshotDb.loadTrips().maxByOrNull { it.startedAtUtc }
+        val endedAt = latestLifecycleRecord?.endedAtUtc?.toEpochMilli()
+        if (endedAt != null && nowMs - endedAt <= 30 * 60_000L) return false
+        return com.evolute.telemetrypro.data.TripHistoryAnalyzer.currentDrivingState(samples, nowMs)
+    }
 
     fun homeMileageReport(
         samples: List<com.evolute.telemetrypro.data.TripHistorySample> = snapshotDb.tripHistorySamples(),
