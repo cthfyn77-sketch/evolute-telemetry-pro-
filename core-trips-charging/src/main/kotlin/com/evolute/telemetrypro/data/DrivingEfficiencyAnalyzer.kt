@@ -26,7 +26,7 @@ object DrivingEfficiencyAnalyzer {
                     it.capturedAtMs, it.odometerKm, it.socPercent, it.online, it.charging
                 )
             },
-            minimumIntervalDistanceKm = 1.0,
+            minimumIntervalDistanceKm = 0.0,
             ignoreElapsedTime = true
         )
         val window = SocEfficiencyWindow(seedWithDefault = false)
