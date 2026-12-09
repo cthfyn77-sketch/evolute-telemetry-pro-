@@ -17,6 +17,10 @@ object VehicleStatusResolver {
         UNKNOWN
     }
 
+    fun ignitionOn(sensors: Map<String, String>): Boolean? = readBoolean(sensors, "isIgnitionOn")
+
+    fun parked(sensors: Map<String, String>): Boolean? = readBoolean(sensors, "isParkedOn")
+
     fun resolve(sensors: Map<String, String>, charging: Boolean): State {
         if (charging) return State.CHARGING
 
