@@ -13,6 +13,7 @@ import com.evolute.core.operations.OperationRegistry
 import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
 import com.evolute.core.trips.charging.ChargingSessionTracker
+import com.evolute.core.trips.charging.TripLifecycleTracker
 import com.evolute.telemetrypro.data.KeystoreTokenStore
 import com.evolute.telemetrypro.data.SnapshotDb
 import java.util.UUID
@@ -33,7 +34,12 @@ class CoreApplicationRuntime(context: Context) {
     val auditTrail = InMemoryAuditTrail()
     val freshness = FreshnessEvaluator()
     val rangeEstimator = RangeEstimator()
-    val chargingSessions = ChargingSessionTracker()
+    val trips: TripLifecycleTracker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        TripLifecycleTracker(snapshotDb)
+    }
+    val chargingSessions: ChargingSessionTracker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ChargingSessionTracker(snapshotDb)
+    }
 
     /** One application-scoped database and collection manager for all Android adapters. */
     val snapshotDb: SnapshotDb by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
