@@ -837,6 +837,8 @@ class SnapshotDb private constructor(context: Context) :
         }
     }
 
+    fun closeForMaintenance() = synchronized(this) { close() }
+
     companion object {
         const val SCHEMA_VERSION = 6
         @Volatile private var instance: SnapshotDb? = null
