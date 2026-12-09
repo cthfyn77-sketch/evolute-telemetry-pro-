@@ -946,7 +946,7 @@ private fun TelemetryProApp(
                                 MetricCard(
                                     "Подключение ${report.sessions.size - index}",
                                     socText,
-                                    "$start–$end • $socChangeText • $energyText • АКБ до $beforeTemp, после $afterTemp • $stateText"
+                                    "$start–$end • $socChangeText • $energyText • АКБ до первой передачи $beforeTemp, при последней $afterTemp • $stateText"
                                 )
                             }
                         }
