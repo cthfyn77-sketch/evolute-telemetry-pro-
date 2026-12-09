@@ -400,4 +400,50 @@ class TripHistoryAnalyzerTest {
         assertEquals(0.52, report.trips[1].energyConsumedKwh!!, 0.001)
     }
 
+
+    @Test fun persistedTripsMergeOnlyAcrossQualifyingCablePause() {
+        val samples = listOf(
+            sample(1_000, 10.0, 90.0),
+            sample(31_000, 10.5, 89.5),
+            sample(61_000, 11.0, 89.0),
+            sample(900_000, 20.0, 80.0),
+            sample(930_000, 21.0, 79.5),
+            sample(960_000, 22.0, 79.0)
+        )
+        val persisted = listOf(
+            com.evolute.core.contracts.TripRecord(
+                "trip-before-charge", java.time.Instant.ofEpochMilli(1_000),
+                java.time.Instant.ofEpochMilli(61_000), 10.0, 11.0, 90.0, 89.0, "COMPLETED"
+            ),
+            com.evolute.core.contracts.TripRecord(
+                "trip-after-charge", java.time.Instant.ofEpochMilli(900_000),
+                java.time.Instant.ofEpochMilli(960_000), 20.0, 22.0, 80.0, 79.0, "COMPLETED"
+            )
+        )
+        val charging = listOf(
+            com.evolute.core.contracts.ChargingSessionRecord(
+                "charge-between",
+                java.time.Instant.ofEpochMilli(300_000),
+                java.time.Instant.ofEpochMilli(600_000),
+                java.time.Instant.ofEpochMilli(360_000),
+                java.time.Instant.ofEpochMilli(540_000),
+                "COMPLETED"
+            )
+        )
+
+        val report = TripHistoryAnalyzer.analyze(
+            samples, nowMs = 1_000_000, persistedTrips = persisted,
+            persistedChargingSessions = charging
+        )
+
+        assertEquals(1, report.trips.size)
+        val trip = report.trips.single()
+        assertEquals(1_000L, trip.startedAtMs)
+        assertEquals(960_000L, trip.endedAtMs)
+        assertEquals(2.0, trip.distanceKm, 0.001)
+        assertEquals(2.0, trip.socUsedPercent, 0.001)
+        assertEquals(1.04, trip.energyConsumedKwh!!, 0.001)
+        assertTrue(trip.completed)
+    }
+
 }
