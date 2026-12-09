@@ -113,11 +113,6 @@ object TripHistoryAnalyzer {
     }
 
 
-    /**
-     * Returns the latest confirmed driving state only when the two newest
-     * consecutive snapshots are online, agree, and are still fresh.
-     * true = ignition on and not parked; false = parked or ignition off.
-     */
     /** Latest fresh vehicle state: ignition ON and not parked means a trip is active. */
     fun currentDrivingState(
         input: List<TripHistorySample>,
@@ -127,13 +122,6 @@ object TripHistoryAnalyzer {
         val latest = input.maxByOrNull { it.capturedAtMs } ?: return null
         if (!latest.online || nowMs - latest.capturedAtMs !in 0..maxAgeMs) return null
         return drivingState(latest)
-    }
-
-    private fun drivingState(sample: TripHistorySample): Boolean? {
-        if (!sample.online) return null
-        if (sample.ignitionOn == false || sample.parked == true) return false
-        if (sample.ignitionOn == true && sample.parked == false) return true
-        return null
     }
 
     private fun drivingState(sample: TripHistorySample): Boolean? {
