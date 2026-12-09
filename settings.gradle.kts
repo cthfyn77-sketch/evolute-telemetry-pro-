@@ -6,8 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "EvoluteTelemetryPro"
-
-include(":app")
-include(":core-contracts")
-include(":core-runtime")
-include(":core-operations")
+include(":app", ":core-contracts", ":core-runtime", ":core-operations", ":core-security", ":core-configuration", ":core-compatibility")
