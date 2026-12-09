@@ -9,6 +9,9 @@ package com.evolute.telemetrypro.data
  * A session ends only when an online snapshot explicitly reports cable removal.
  */
 object ChargingSessionAnalyzer {
+    /** Freshness threshold for the live charging badge; never closes a persisted cable session. */
+    const val MAX_SAMPLE_GAP_MS = 90_000L
+
     enum class Status { CONNECTED, COMPLETED, INTERRUPTED }
 
     data class Session(
