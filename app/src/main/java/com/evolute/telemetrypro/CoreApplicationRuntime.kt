@@ -57,20 +57,20 @@ class CoreApplicationRuntime(
     }
     val configuration: ConfigurationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val compatibility = CompatibilityChecker()
-    /** Fail-closed until the release-controlled server signer public key is provisioned. */
-    val safetyTokenVerifier: SafetyTokenVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        SafetyTokenVerifier(
-            PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "safety_token_signer_cert"),
-            KeystoreSafetyTokenReplayStore(appContext)
-        )
+    /** Public verification material is release-controlled; missing certificates keep gates closed. */
+    private val safetyTokenSignerKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "safety_token_signer_cert")
     }
-    /** Fail-closed until the release-controlled update signer public key is provisioned. */
-    val updateCoordinator = UpdateCoordinator(
-        compatibility,
-        JcaUpdateSignatureVerifier(
-            PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "update_signer_cert")
-        )
-    )
+    private val updateSignerKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "update_signer_cert")
+    }
+    val safetyTokenVerifier: SafetyTokenVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SafetyTokenVerifier(safetyTokenSignerKey, KeystoreSafetyTokenReplayStore(appContext))
+    }
+    val updateSignatureVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        JcaUpdateSignatureVerifier(updateSignerKey)
+    }
+    val updateCoordinator = UpdateCoordinator(compatibility, updateSignatureVerifier)
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SnapshotBackupManager(appContext)
@@ -314,6 +314,7 @@ class CoreApplicationRuntime(
             TelemetryHealth.FAILED -> DiagnosticComponentStatus("core-collection", ComponentHealth.UNAVAILABLE, "COLLECTION_FAILED")
             TelemetryHealth.UNKNOWN -> DiagnosticComponentStatus("core-collection", ComponentHealth.UNKNOWN, "TELEMETRY_HEALTH_UNKNOWN")
         }
+        val auditIntegrity = runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)
         return diagnosticAggregator.aggregate(
             DiagnosticInput(
                 appVersion = "0.4.2-core",
@@ -324,15 +325,19 @@ class CoreApplicationRuntime(
                 components = listOf(
                     DiagnosticComponentStatus(
                         "core-security",
-                        ComponentHealth.DEGRADED,
-                        "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
+                        if (safetyTokenVerifier.signerKeyAvailable) ComponentHealth.READY else ComponentHealth.DEGRADED,
+                        if (safetyTokenVerifier.signerKeyAvailable) null else "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
                     ),
                     DiagnosticComponentStatus(
                         "core-update",
-                        ComponentHealth.DEGRADED,
-                        "UPDATE_SIGNER_KEY_NOT_PROVISIONED"
+                        if (updateSignatureVerifier.signerKeyAvailable) ComponentHealth.READY else ComponentHealth.DEGRADED,
+                        if (updateSignatureVerifier.signerKeyAvailable) null else "UPDATE_SIGNER_KEY_NOT_PROVISIONED"
                     ),
-                    DiagnosticComponentStatus("core-persistence", ComponentHealth.READY),
+                    DiagnosticComponentStatus(
+                        "core-persistence",
+                        if (auditIntegrity) ComponentHealth.READY else ComponentHealth.UNAVAILABLE,
+                        if (auditIntegrity) null else "AUDIT_CHAIN_INVALID"
+                    ),
                     collectionComponent
                 ),
                 telemetryHealth = telemetryHealth,
@@ -377,20 +382,25 @@ class CoreApplicationRuntime(
             ArchitectureDependency("app", "android-adapters")
         )
         val architecture = graphValidator.validate(nodes, edges)
-        val target = if (architecture.acyclic) CoreLifecycleState.DEGRADED else CoreLifecycleState.BLOCKED
-        val restrictions = if (architecture.acyclic) {
-            setOf(
-                "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED",
-                "UPDATE_SIGNER_KEY_NOT_PROVISIONED",
-                "BACKUP_RESTORE_DEVICE_VALIDATION_PENDING",
-                "DIAGNOSTICS_EXPORT_PENDING",
-                "UNIFIED_PRESENTATION_PIPELINE_PENDING"
-            )
+        val restrictions = if (architecture.acyclic) buildSet {
+            if (!safetyTokenVerifier.signerKeyAvailable) add("SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED")
+            if (!updateSignatureVerifier.signerKeyAvailable) add("UPDATE_SIGNER_KEY_NOT_PROVISIONED")
+            if (!runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)) add("AUDIT_CHAIN_INVALID")
+            add("BACKUP_RESTORE_DEVICE_VALIDATION_PENDING")
+            add("DIAGNOSTICS_EXPORT_PENDING")
+            add("UNIFIED_PRESENTATION_PIPELINE_PENDING")
         } else setOf("ARCHITECTURE_GRAPH_INVALID")
+        val readiness = when {
+            !architecture.acyclic -> CoreLifecycleState.BLOCKED
+            restrictions.isEmpty() -> CoreLifecycleState.READY
+            else -> CoreLifecycleState.DEGRADED
+        }
         lifecycle.transition(
             LifecycleTransitionRequest(
-                1, target,
-                if (architecture.acyclic) "CORE_FOUNDATION_LOADED" else "ARCHITECTURE_VALIDATION_FAILED",
+                1, readiness,
+                if (!architecture.acyclic) "ARCHITECTURE_VALIDATION_FAILED"
+                else if (restrictions.isEmpty()) "CORE_READY"
+                else "CORE_READY_WITH_RESTRICTIONS",
                 activeRestrictions = restrictions
             )
         )
