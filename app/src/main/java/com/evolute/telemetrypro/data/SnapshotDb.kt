@@ -8,10 +8,11 @@ import com.evolute.core.contracts.*
 import com.evolute.core.data.ObservationRepository
 import com.evolute.core.trips.charging.TripChargingRepository
 import com.evolute.core.operations.OperationRepository
+import com.evolute.core.observability.AuditTrail
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 4), ObservationRepository, TripChargingRepository, OperationRepository {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 5), ObservationRepository, TripChargingRepository, OperationRepository, AuditTrail {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -31,11 +32,13 @@ class SnapshotDb private constructor(context: Context) :
         createRawObservationsTable(db)
         createTripChargingTables(db)
         createOperationTable(db)
+        createAuditTable(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRawObservationsTable(db)
         if (oldVersion < 3) createTripChargingTables(db)
         if (oldVersion < 4) createOperationTable(db)
+        if (oldVersion < 5) createAuditTable(db)
     }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
@@ -616,6 +619,143 @@ class SnapshotDb private constructor(context: Context) :
                         restrictions = restrictions
                     ))
                 }
+            }
+        }
+
+
+    private fun createAuditTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS audit_records(
+            sequence_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            audit_id TEXT NOT NULL UNIQUE,
+            operation_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            occurred_at_utc TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            details_json TEXT NOT NULL,
+            previous_digest TEXT NOT NULL,
+            record_digest TEXT NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_audit_records_operation ON audit_records(operation_id, sequence_id)")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_audit_no_update
+            BEFORE UPDATE ON audit_records BEGIN
+            SELECT RAISE(ABORT, 'AUDIT_APPEND_ONLY');
+        END""")
+        db.execSQL("""CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
+            BEFORE DELETE ON audit_records BEGIN
+            SELECT RAISE(ABORT, 'AUDIT_APPEND_ONLY');
+        END""")
+    }
+
+    private fun canonicalAuditDetails(details: Map<String, String>): String =
+        org.json.JSONObject().apply {
+            details.toSortedMap().forEach { (key, value) -> put(key, value) }
+        }.toString()
+
+    private fun auditRecordDigest(previousDigest: String, record: AuditRecord): String {
+        val payload = listOf(
+            previousDigest,
+            record.auditId,
+            record.operationId,
+            record.action,
+            record.actorId,
+            record.occurredAtUtc.toString(),
+            record.outcome,
+            canonicalAuditDetails(record.details)
+        ).joinToString("\u001f")
+        val bytes = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun readAuditRecord(cursor: android.database.Cursor): AuditRecord {
+        val json = org.json.JSONObject(cursor.getString(6))
+        val details = json.keys().asSequence().associateWith { json.getString(it) }
+        return AuditRecord(
+            auditId = cursor.getString(0),
+            operationId = cursor.getString(1),
+            action = cursor.getString(2),
+            actorId = cursor.getString(3),
+            occurredAtUtc = Instant.parse(cursor.getString(4)),
+            outcome = cursor.getString(5),
+            details = details
+        )
+    }
+
+    @Synchronized
+    fun verifyAuditIntegrity(): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT audit_id,operation_id,action,actor_id,occurred_at_utc,outcome,details_json,previous_digest,record_digest FROM audit_records ORDER BY sequence_id ASC",
+            null
+        ).use { cursor ->
+            var expectedPrevious = ""
+            while (cursor.moveToNext()) {
+                val json = org.json.JSONObject(cursor.getString(6))
+                val details = json.keys().asSequence().associateWith { json.getString(it) }
+                val record = AuditRecord(
+                    auditId = cursor.getString(0),
+                    operationId = cursor.getString(1),
+                    action = cursor.getString(2),
+                    actorId = cursor.getString(3),
+                    occurredAtUtc = Instant.parse(cursor.getString(4)),
+                    outcome = cursor.getString(5),
+                    details = details
+                )
+                val storedPrevious = cursor.getString(7)
+                val storedDigest = cursor.getString(8)
+                if (storedPrevious != expectedPrevious ||
+                    storedDigest != auditRecordDigest(expectedPrevious, record)
+                ) return@use false
+                expectedPrevious = storedDigest
+            }
+            true
+        }
+
+    @Synchronized
+    override fun append(record: AuditRecord): CoreResult<AuditRecord> {
+        if (record.auditId.isBlank() || record.operationId.isBlank() || record.actorId.isBlank() ||
+            record.action.isBlank() || record.outcome.isBlank()
+        ) return CoreResult.Rejected(CoreError(CoreErrorCode.VALIDATION_ERROR, "AUDIT_RECORD_INVALID"))
+        val db = writableDatabase
+        if (!verifyAuditIntegrity()) {
+            return CoreResult.Rejected(CoreError(CoreErrorCode.INTEGRITY_ERROR, "AUDIT_CHAIN_INVALID"))
+        }
+        db.beginTransaction()
+        return try {
+            val previous = db.rawQuery(
+                "SELECT record_digest FROM audit_records ORDER BY sequence_id DESC LIMIT 1", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "" }
+            val immutable = record.copy(details = record.details.toMap())
+            val digest = auditRecordDigest(previous, immutable)
+            val values = ContentValues().apply {
+                put("audit_id", immutable.auditId)
+                put("operation_id", immutable.operationId)
+                put("action", immutable.action)
+                put("actor_id", immutable.actorId)
+                put("occurred_at_utc", immutable.occurredAtUtc.toString())
+                put("outcome", immutable.outcome)
+                put("details_json", canonicalAuditDetails(immutable.details))
+                put("previous_digest", previous)
+                put("record_digest", digest)
+            }
+            db.insertOrThrow("audit_records", null, values)
+            db.setTransactionSuccessful()
+            CoreResult.Success(immutable)
+        } catch (_: Exception) {
+            CoreResult.Rejected(CoreError(CoreErrorCode.INTEGRITY_ERROR, "AUDIT_APPEND_FAILED"))
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    @Synchronized
+    override fun recordsForOperation(operationId: String): List<AuditRecord> =
+        readableDatabase.rawQuery(
+            "SELECT audit_id,operation_id,action,actor_id,occurred_at_utc,outcome,details_json FROM audit_records WHERE operation_id=? ORDER BY sequence_id ASC",
+            arrayOf(operationId)
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(readAuditRecord(cursor))
             }
         }
 
