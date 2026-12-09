@@ -180,8 +180,8 @@ class CoreApplicationRuntime(context: Context) {
             setOf(
                 "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED",
                 "UPDATE_SIGNER_KEY_NOT_PROVISIONED",
-                "BACKUP_RESTORE_PENDING",
-                "DIAGNOSTICS_AGGREGATION_PENDING",
+                "BACKUP_RESTORE_DEVICE_VALIDATION_PENDING",
+                "DIAGNOSTICS_EXPORT_PENDING",
                 "UNIFIED_PRESENTATION_PIPELINE_PENDING"
             )
         } else setOf("ARCHITECTURE_GRAPH_INVALID")
