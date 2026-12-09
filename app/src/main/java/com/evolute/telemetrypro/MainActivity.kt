@@ -948,7 +948,7 @@ private fun TripDualAxisChart(
 ) {
     val consumptionValues = points.mapNotNull { it.consumptionKwhPer100Km }
     val speedValues = points.mapNotNull { it.speedKmh }
-    val chartPoints = points.filter { it.distanceKm != null && it.distanceKm.isFinite() }
+    val chartPoints = points.filter { it.distanceKm?.isFinite() == true }
     if (chartPoints.isEmpty() || (consumptionValues.isEmpty() && speedValues.isEmpty())) {
         Text("Недостаточно достоверных данных для графика",
             color = Muted, fontSize = 11.sp)
