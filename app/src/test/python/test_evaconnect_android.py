@@ -162,3 +162,23 @@ class EvaAssistAndroidBridgeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_android_token_store_is_memory_only(self):
+        store = bridge._token_store("access-secret", "refresh-secret")
+        self.assertIsNone(store.path)
+        self.assertEqual(store.access_token, "access-secret")
+        self.assertEqual(store.refresh_token, "refresh-secret")
+
+    def test_rotated_tokens_are_returned_even_if_followup_request_fails(self):
+        class RefreshThenFailClient(FakeClient):
+            def default_car_id(self):
+                self.tokens.access_token = "rotated-access"
+                self.tokens.refresh_token = "rotated-refresh"
+                raise RuntimeError("telemetry temporarily unavailable")
+
+        bridge.EvoluteClient = RefreshThenFailClient
+        result = json.loads(bridge.fetch_telemetry("old-access", "old-refresh"))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["access_token"], "rotated-access")
+        self.assertEqual(result["refresh_token"], "rotated-refresh")
+        self.assertIn("telemetry temporarily unavailable", result["error"])
