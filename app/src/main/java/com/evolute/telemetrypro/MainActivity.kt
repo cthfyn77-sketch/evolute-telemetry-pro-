@@ -134,7 +134,18 @@ class MainActivity : ComponentActivity() {
         val raw = Python.getInstance().getModule("evaconnect_android")
             .callAttr("sign_in", normalizedPhone, code.trim()).toString()
         val result = JSONObject(raw)
-        if (!result.optBoolean("ok", false)) throw IOException(result.optString("error", "Ошибка SMS-авторизации"))
+        if (!result.optBoolean("ok", false)) {
+            val httpStatus = result.optInt("http_status", 0)
+            val errorType = result.optString("error_type").takeIf { it.isNotBlank() }
+            val detail = result.optString("error", "Сервер не подтвердил SMS-авторизацию")
+            val diagnostic = buildString {
+                append("EVACONNECT sign-in")
+                if (httpStatus > 0) append(" • HTTP ").append(httpStatus)
+                if (errorType != null) append(" • ").append(errorType)
+                append(": ").append(detail)
+            }
+            throw IOException(diagnostic)
+        }
         val access = result.optString("access_token")
         val refresh = result.optString("refresh_token")
         if (access.isBlank() || refresh.isBlank()) throw IOException("EVACONNECT не вернул пару токенов")
@@ -210,7 +221,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        RangeEstimator.beginSession()
         // Returning to the foreground resets Android's dataSync FGS quota.
         // Restart collection if Android stopped it after the background limit.
         val hasSession = runCatching { tokenStore.get() != null }.getOrDefault(false)
@@ -461,6 +471,18 @@ private fun TelemetryProApp(
                         }, modifier = Modifier.fillMaxWidth()) {
                             Text(if (busy) "Подождите…" else "Войти и подключить автомобиль")
                         }
+                        Text(
+                            status,
+                            color = if (
+                                status.contains("HTTP ") ||
+                                status.contains("ошиб", ignoreCase = true) ||
+                                status.contains("не удалось", ignoreCase = true) ||
+                                status.contains("отклонена", ignoreCase = true) ||
+                                status.contains("failed", ignoreCase = true)
+                            ) Color(0xFFFF8A80) else Muted,
+                            fontSize = 12.sp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             } else {
@@ -525,9 +547,8 @@ private fun TelemetryProApp(
                             }
                         }
                         val rangeDescription = when (estimate?.source) {
-                            RangeEstimator.Source.MEASURED_SOC_EFFICIENCY -> "Расчёт по трём последним измерениям SOC"
-                            RangeEstimator.Source.BLENDED_SOC_EFFICIENCY -> "Начальная оценка уточняется по телеметрии"
-                            RangeEstimator.Source.DEFAULT_BASELINE -> "Начальный коэффициент • 3,5 км на 1% SOC"
+                            RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8KM -> "Расчёт по последним 8 фактическим интервалам по 1 км"
+                            RangeEstimator.Source.OEM_REMAINS_MILEAGE -> "Штатный запас хода до накопления 8 валидных интервалов"
                             null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(

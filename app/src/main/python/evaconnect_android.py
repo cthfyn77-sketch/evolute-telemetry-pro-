@@ -1,6 +1,7 @@
 """Android bridge: run the vendored evaconnect client and return redacted telemetry."""
 from __future__ import annotations
 import json
+import httpx
 from evaconnect.auth import TokenStore
 from evaconnect.client import EvoluteClient
 import re
@@ -37,7 +38,16 @@ def _error_payload(exc):
     message = re.sub(r"/client-bff-service/telemetry/[^\s]+", "/client-bff-service/telemetry/{vehicle}", message)
     message = re.sub(r"(access-token|refresh-token|authorization)\s*[:=]\s*[^,;\s]+", r"\1=[REDACTED]", message, flags=re.IGNORECASE)
     message = re.sub(r"[\r\n\t]+", " ", message).strip()
-    return {"ok": False, "error": (message or type(exc).__name__)[:180]}
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        cause = getattr(exc, "__cause__", None)
+        status_code = getattr(cause, "status_code", None) if cause is not None else None
+    return {
+        "ok": False,
+        "error": (message or type(exc).__name__)[:180],
+        "http_status": status_code if isinstance(status_code, int) else None,
+        "error_type": type(exc).__name__,
+    }
 
 
 def request_otp(phone: str, phone_country: str) -> str:
@@ -67,6 +77,7 @@ def sign_in(phone: str, code: str) -> str:
         }, ensure_ascii=False, separators=(",", ":"))
     except Exception as exc:
         result = _error_payload(exc)
+        result["stage"] = "sign_in"
         result["access_token"] = store.access_token or ""
         result["refresh_token"] = store.refresh_token or ""
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
@@ -84,6 +95,8 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
             soc = sensors.get("batteryPercentage")
             odometer = sensors.get("odometer")
             stock_range = sensors.get("remainsBatteryMileage")
+            if stock_range in (None, ""):
+                stock_range = sensors.get("remainsMileage")
             if soc is None or odometer is None:
                 raise ValueError("evaconnect вернул телеметрию без SOC или одометра")
             ready_value = getattr(telemetry, "is_car_state_ready", None)
@@ -126,7 +139,19 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
         if status is not None and f"HTTP {status}" not in message:
             message = f"{message} (HTTP {status})"
         error = message[:180]
-        payload = {"ok": False, "error": error}
+        if status in (401, 403):
+            error_category = "AUTHENTICATION"
+        elif status == 429:
+            error_category = "RATE_LIMITED"
+        elif status is not None and status >= 500:
+            error_category = "SERVER"
+        elif isinstance(exc, httpx.TransportError) or isinstance(cause, httpx.TransportError):
+            error_category = "CONNECTION"
+        elif isinstance(exc, (ValueError, TypeError)):
+            error_category = "INVALID_DATA"
+        else:
+            error_category = "CONNECTION"
+        payload = {"ok": False, "error": error, "error_category": error_category}
     payload["access_token"] = store.access_token or ""
     payload["refresh_token"] = store.refresh_token or ""
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))

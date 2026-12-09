@@ -118,7 +118,7 @@ class SnapshotDbPersistenceTest {
             }
             val estimate = estimator.estimate(92.0, latest.stockRange)
             assertNotNull(estimate)
-            assertEquals(RangeEstimator.Source.MEASURED_SOC_EFFICIENCY, estimate!!.source)
+            assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_8KM, estimate!!.source)
             assertEquals(92.0, estimate.rangeKm, 0.001)
         } finally {
             db.close()

@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
+        android:name=".EvoluteTelemetryApplication"
         android:allowBackup="false"
         android:label="Evolute Telemetry Pro"
         android:theme="@android:style/Theme.Material.NoActionBar"
