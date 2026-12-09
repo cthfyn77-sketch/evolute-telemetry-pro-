@@ -184,7 +184,8 @@ class MainActivity : ComponentActivity() {
                 }
             }.getOrElse { "Ошибка восстановления: \${it.message ?: "неизвестная ошибка"}" }
             backupStatus = message
-            if (runCatching { tokenStore.get() != null }.getOrDefault(false)) {
+            val restoredSuccessfully = message.startsWith("Восстановление завершено")
+            if (!restoredSuccessfully && runCatching { tokenStore.get() != null }.getOrDefault(false)) {
                 runCatching { ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, CollectorService::class.java)) }
             }
         }
