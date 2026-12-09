@@ -12,7 +12,7 @@ This matrix is an implementation audit, not a declaration of release readiness. 
 | Duplicate RAW observations | ObservationRepository and SQLite duplicate/digest checks | Implemented | Add integration test for duplicate and digest conflict through Android adapter |
 | Adaptive polling | Core AdaptivePollingPolicy and CollectionManager | Implemented in Core | Verify actual CollectorService timing, cancellation, and auth pause |
 | Data-quality isolation | Invalid observations are retained in RAW and excluded from samples | Implemented in Core | Add end-to-end persistence/query test |
-| Range estimator policy | Core estimator now requires eight valid actual 1-km SOC-decrease intervals | Implemented + unit tests updated | Fresh CI run; verify the UI displays the Core result |
+| Range estimator policy | Core estimator now requires eight valid actual 1-km SOC-decrease intervals; Android adapter delegates forecast to Core | Implemented + unit tests updated | Fresh CI run; verify the UI displays the Core result |
 | Range exclusions | Charging, rollback, stationary SOC drop, offline/gap and >20% SOC/km excluded | Implemented in adapter/Core | Expand boundary tests and prove persisted samples preserve evidence flags |
 | Energy conversion | Core uses nominal 52 kWh capacity | Implemented | Add end-to-end consistency tests for dashboard, battery and trip views |
 | Weighted average consumption | Core AverageConsumptionCalculator uses last 20 valid completed trips | Core component exists | Replace/verify app-level calculation path; cross-screen consistency tests |
@@ -20,12 +20,12 @@ This matrix is an implementation audit, not a declaration of release readiness. 
 | Trip stop | Core tracker requires explicit confirmed termination and nondecreasing odometer | Implemented in Core | Define and wire the authoritative vehicle-side termination event |
 | Charging lifecycle | Core tracker models cable-connected / energy-active / cable-disconnected states | Implemented in Core | Durable Android repository and restart recovery |
 | Trip-Charge-Trip link | Core linker enforces 15-minute start and 10-minute resume windows | Implemented in Core | Integration tests with persisted trip/charge records |
-| Battery history analysis | App presentation still references app-package battery analyzers | Not proven Core-owned | Move domain algorithm and tests into Core; leave Android as adapter only |
-| Charging analysis/timeline | App presentation still references app-package charging analyzers | Not proven Core-owned | Move algorithms into Core and test against normalized observation stream |
-| Driving efficiency | App presentation still references app-package analyzer | Not proven Core-owned | Move algorithm into Core and verify same outputs across views |
-| Home mileage | App presentation still references app-package analyzer | Not proven Core-owned | Move algorithm into Core and add continuity/gap/charge tests |
-| Trip history/consumption | App presentation still references app-package trip analyzers | Not proven Core-owned | Core lifecycle/repository/presentation integration and cross-screen tests |
-| Single Core composition root | Application starts CoreApplicationRuntime, but CollectorService constructs its own CollectionManager | Incomplete | Inject one application-scoped runtime and route all collection/analytics through it |
+| Battery history analysis | `BatteryHistoryAnalyzer` is in `core-analytics`; app tests cover it | Core-owned | Verify all battery screens consume the same Core report; retain Android-only rendering |
+| Charging analysis/timeline | `ChargingSessionAnalyzer` and `ChargingTimelineAnalyzer` are in `core-trips-charging` | Core-owned algorithms | Verify their inputs come from persisted normalized observations and are consistent with cable-session tracker |
+| Driving efficiency | `DrivingEfficiencyAnalyzer` is in `core-trips-charging` and is used by `TripHistoryAnalyzer` | Core-owned algorithm | Verify current-trip and completed-trip inputs and no alternate calculations |
+| Home mileage | `HomeMileageAnalyzer` is in `core-trips-charging`; its algorithm handles Moscow day boundary, charging and gaps | Core-owned algorithm | Verify production UI input includes correct cable and online state; end-to-end tests |
+| Trip history/consumption | `TripHistoryAnalyzer`, `TripConsumptionAnalyzer` and `TripBatteryComparisonAnalyzer` live in Core modules and are called by MainActivity | Core-owned analytics; lifecycle mismatch | Reconcile active trip policy: current history analyzer uses ignition ON + not parked, while agreed tracker requires READY + confirmed movement + 500 m; wire one authoritative lifecycle and durable state |
+| Single Core composition root | CollectorService has been changed to use application-scoped CoreApplicationRuntime and its single CollectionManager | Partially integrated; fresh CI pending | Verify the latest commit compiles; wire durable trip/charge state and shared persisted observation feed to all analytics |
 | Operation registry durability | OperationRegistry is in-memory | Incomplete | Durable repository, idempotency/reconciliation and restart tests |
 | Configuration durability | ConfigurationRepository is in-memory | Incomplete | Durable versioned storage, schema migration and recovery tests |
 | Audit durability | AuditTrail is in-memory | Incomplete | Durable append-only audit store and fail-closed tests |
