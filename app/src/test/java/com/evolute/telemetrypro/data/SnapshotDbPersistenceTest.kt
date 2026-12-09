@@ -523,10 +523,25 @@ class SnapshotDbPersistenceTest {
                 status = "ACTIVE"
             )
             migrated.saveTrip(noOdometer)
+            migrated.saveChargingSession(
+                com.evolute.core.contracts.ChargingSessionRecord(
+                    "migrated-charge",
+                    java.time.Instant.parse("2026-12-09T12:00:00Z"),
+                    java.time.Instant.parse("2026-12-09T13:00:00Z"),
+                    java.time.Instant.parse("2026-12-09T12:10:00Z"),
+                    java.time.Instant.parse("2026-12-09T12:50:00Z"),
+                    "COMPLETED",
+                    27.5,
+                    31.0
+                )
+            )
             SnapshotDb.resetForTests()
 
             val reopened = SnapshotDb.get(context)
             assertNull(reopened.loadTrips().single { it.tripId == "state-only-trip" }.startOdometerKm)
+            val migratedCharge = reopened.loadChargingSessions().single()
+            assertEquals(27.5, migratedCharge.batteryTemperatureBeforeC!!, 0.001)
+            assertEquals(31.0, migratedCharge.batteryTemperatureAfterC!!, 0.001)
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
