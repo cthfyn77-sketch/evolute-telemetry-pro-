@@ -10,7 +10,7 @@ Status: IN PROGRESS. Core migration wave 1 is committed; this branch is still no
 - Legacy internal Python package naming is retained only as a vendored protocol-client implementation detail; the active Android gateway is `evaassist_android`.
 
 ## Analytics architecture
-- Range forecast and dashboard consumption are owned by Kotlin Core analytics. Range uses exactly eight valid real 1-km SOC intervals; until eight are available, the OEM remaining-range value is used. Dashboard consumption uses accepted current-trip SOC/odometer intervals or a distance-weighted average across the latest 20 valid completed trips. Nominal battery capacity is 52 kWh.
+- Range forecast and dashboard consumption are owned by Kotlin Core analytics. Range uses the latest three valid real 1-km SOC-decrease intervals; until three are available, the OEM remaining-range value is used. Dashboard consumption uses accepted current-trip SOC/odometer intervals or a distance-weighted average across the latest 20 valid completed trips. Nominal battery capacity is 52 kWh.
 - Python remains a transport/authentication implementation detail only; application analytics do not execute in Python.
 
 ## Existing Core collection and local history
