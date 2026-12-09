@@ -50,13 +50,34 @@ class TripLifecycleTracker(
 
         val completed = current.copy(
             endedAtUtc = at,
-            endOdometerKm = evidence.odometerKm?.takeIf { it.isFinite() && it >= 0.0 },
-            endSocPercent = evidence.socPercent?.takeIf { it.isFinite() && it in 0.0..100.0 },
+            endOdometerKm = monotonicOdometer(current, evidence.odometerKm) ?: current.endOdometerKm,
+            endSocPercent = evidence.socPercent?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: current.endSocPercent,
             status = "COMPLETED"
         )
         repository?.saveTrip(completed)
         active = null
         return completed
+    }
+
+
+    /** Update active-trip metrics without changing its lifecycle state. */
+    @Synchronized
+    fun observeProgress(odometerKm: Double?, socPercent: Double?): TripRecord? {
+        val current = active ?: return null
+        val nextOdometer = monotonicOdometer(current, odometerKm) ?: current.endOdometerKm
+        val nextSoc = socPercent?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: current.endSocPercent
+        val next = current.copy(endOdometerKm = nextOdometer, endSocPercent = nextSoc)
+        if (next != current) {
+            repository?.saveTrip(next)
+            active = next
+        }
+        return active
+    }
+
+    private fun monotonicOdometer(current: TripRecord, candidate: Double?): Double? {
+        val value = candidate?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val previous = current.endOdometerKm ?: current.startOdometerKm
+        return value.takeIf { previous == null || it >= previous }
     }
 
     @Synchronized
