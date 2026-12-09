@@ -11,7 +11,7 @@ import java.util.UUID
 data class TripStartEvidence(
     val ignitionOn: Boolean?,
     val parked: Boolean?,
-    val odometerKm: Double,
+    val odometerKm: Double?,
     val socPercent: Double?
 )
 
@@ -32,12 +32,10 @@ class TripLifecycleTracker(
         if (active != null ||
             evidence.ignitionOn != true ||
             evidence.parked != false ||
-            !evidence.odometerKm.isFinite() ||
-            evidence.odometerKm < 0.0
         ) return null
 
         val started = TripRecord(
-            UUID.randomUUID().toString(), at, null, evidence.odometerKm,
+            UUID.randomUUID().toString(), at, null, evidence.odometerKm?.takeIf { it.isFinite() && it >= 0.0 },
             null, evidence.socPercent, null, "ACTIVE"
         )
         repository?.saveTrip(started)
@@ -49,13 +47,11 @@ class TripLifecycleTracker(
     fun observeStop(evidence: TripStopEvidence, at: Instant): TripRecord? {
         val current = active ?: return null
         if (evidence.parked != true ||
-            !evidence.odometerKm.isFinite() ||
-            evidence.odometerKm < current.startOdometerKm
         ) return null
 
         val completed = current.copy(
             endedAtUtc = at,
-            endOdometerKm = evidence.odometerKm,
+            endOdometerKm = evidence.odometerKm?.takeIf { it.isFinite() && it >= 0.0 },
             endSocPercent = evidence.socPercent,
             status = "COMPLETED"
         )
