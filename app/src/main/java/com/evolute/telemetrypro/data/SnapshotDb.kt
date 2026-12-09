@@ -47,6 +47,9 @@ class SnapshotDb private constructor(context: Context) :
         if (oldVersion < 7) migrateNullableTripOdometer(db)
         if (oldVersion < 8) addSampleObservationIdentity(db)
         if (oldVersion < 9) {
+            // Older/test databases may have an incomplete v6 table set; ensure the
+            // operation snapshot table exists before backfilling its transition baseline.
+            createOperationTable(db)
             createOperationTransitionTable(db)
             db.execSQL("""
                 INSERT OR IGNORE INTO operation_transitions(
