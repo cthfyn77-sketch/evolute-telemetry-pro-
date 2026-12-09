@@ -121,6 +121,7 @@ class CoreApplicationRuntime(
         val capturedAt = raw.capturedAtUtc
         val online = raw.values["online"] == "true"
         val cableInserted = ChargingCableStateParser.parse(sensors)
+        val batteryTemperatureC = com.evolute.telemetrypro.data.BatteryTemperatureParser.parse(sensors)
         var stateSignalsProcessed = false
 
         if (online) {
@@ -139,7 +140,8 @@ class CoreApplicationRuntime(
             chargingSessions.observeTelemetry(
                 cableInserted,
                 raw.values["soc"]?.toDoubleOrNull(),
-                capturedAt
+                capturedAt,
+                batteryTemperatureC
             )
             stateSignalsProcessed = ignitionOn != null || parked != null || cableInserted != null
         } else {
