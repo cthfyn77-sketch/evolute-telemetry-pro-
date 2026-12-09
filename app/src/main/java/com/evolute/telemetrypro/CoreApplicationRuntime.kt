@@ -81,7 +81,7 @@ class CoreApplicationRuntime(context: Context) {
         val report = diagnosticReport()
         val findings = report.findings.joinToString(" • ") { "${it.severity}: ${it.reasonCode}" }
             .ifBlank { "Замечаний нет" }
-        return "Core ${report.coreLifecycleState} • версия ${report.appVersion} • БД ${report.databaseSchemaVersion}\n$findings"
+        return "Core: ${report.coreLifecycleState} • ${report.findings.size} замечаний\n$findings"
     }
 
     /** Read-only runtime health snapshot; unknown telemetry freshness is reported as unknown. */
