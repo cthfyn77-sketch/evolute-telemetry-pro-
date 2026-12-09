@@ -22,8 +22,10 @@ data class TripStopEvidence(
     val socPercent: Double?
 )
 
-class TripLifecycleTracker {
-    private var active: TripRecord? = null
+class TripLifecycleTracker(
+    private val repository: TripChargingRepository? = null
+) {
+    private var active: TripRecord? = repository?.loadActiveTrip()
 
     @Synchronized
     fun observeStart(evidence: TripStartEvidence, at: Instant): TripRecord? {
@@ -34,10 +36,13 @@ class TripLifecycleTracker {
             evidence.odometerKm < 0.0
         ) return null
 
-        return TripRecord(
+        val started = TripRecord(
             UUID.randomUUID().toString(), at, null, evidence.odometerKm,
             null, evidence.socPercent, null, "ACTIVE"
-        ).also { active = it }
+        )
+        repository?.saveTrip(started)
+        active = started
+        return started
     }
 
     @Synchronized
@@ -48,18 +53,23 @@ class TripLifecycleTracker {
             evidence.odometerKm < current.startOdometerKm
         ) return null
 
-        return current.copy(
+        val completed = current.copy(
             endedAtUtc = at,
             endOdometerKm = evidence.odometerKm,
             endSocPercent = evidence.socPercent,
             status = "COMPLETED"
-        ).also { active = null }
+        )
+        repository?.saveTrip(completed)
+        active = null
+        return completed
     }
 
     @Synchronized
     fun recover(record: TripRecord) {
         require(record.endedAtUtc == null && record.status == "ACTIVE")
-        active = record.copy()
+        val recovered = record.copy()
+        repository?.saveTrip(recovered)
+        active = recovered
     }
 
     @Synchronized
