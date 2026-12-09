@@ -364,16 +364,15 @@ class SnapshotDb private constructor(context: Context) :
     /** Vehicle state samples: movement is verified from consecutive online odometer readings. */
     fun vehicleMovementSamples(limit: Int = 20_000): List<VehicleMovementState.Sample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,online,ready,odometer,charging FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,online,odometer,charging,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) add(VehicleMovementState.Sample(
                     capturedAtMs = cursor.getLong(0),
                     online = cursor.getInt(1) == 1,
-                    ready = cursor.getInt(2).let { if (it < 0) null else it == 1 },
-                    odometerKm = cursor.getDouble(3),
-                    charging = cursor.getInt(4) == 1
+                    ignitionOn = findBooleanSensor(cursor.getString(4), "isIgnitionOn"),
+                    parked = findBooleanSensor(cursor.getString(4), "isParkedOn")
                 ))
             }
         }

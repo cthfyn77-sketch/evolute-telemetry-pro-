@@ -6,14 +6,12 @@ Status: IN PROGRESS. Core migration wave 1 is committed; this branch is still no
 - The Android application now uses the explicitly named EvaAssist gateway module and telemetry source.
 - The gateway's HTTP client targets `https://app.evassist.ru`; it performs SMS authentication, token refresh and read-only telemetry retrieval.
 - The collector writes the complete redacted RAW response before normalized local samples are made available to the presentation layer.
-- No vehicle-control commands, phone GPS, Termux bridge or EVACONNECT server integration are used.
+- No vehicle-control commands, GPS (phone or vehicle), Termux bridge or EVACONNECT server integration are used.
 - Legacy internal Python package naming is retained only as a vendored protocol-client implementation detail; the active Android gateway is `evaassist_android`.
 
-## Python analytics currently wired into the application
-- Range forecast: exactly eight valid real 1-km SOC intervals; until eight are available, the OEM remaining-range value is used. Interpolation and synthetic intervals are not allowed.
-- Dashboard consumption: current-trip consumption uses only accepted SOC/odometer intervals from that trip and returns no value when data is insufficient. Between trips, the result is distance-weighted across the latest 20 valid completed trips.
-- Nominal battery capacity is 52 kWh.
-- Python analytics are pure/local and make no network calls. Unit tests cover the eight-interval rule, OEM fallback, offline/charging exclusions, current-trip missing-data behavior and weighted average.
+## Analytics architecture
+- Range forecast and dashboard consumption are owned by Kotlin Core analytics. Range uses exactly eight valid real 1-km SOC intervals; until eight are available, the OEM remaining-range value is used. Dashboard consumption uses accepted current-trip SOC/odometer intervals or a distance-weighted average across the latest 20 valid completed trips. Nominal battery capacity is 52 kWh.
+- Python remains a transport/authentication implementation detail only; application analytics do not execute in Python.
 
 ## Existing Core collection and local history
 - CollectorService delegates polling and retry policy to Core Collection Manager.
@@ -30,7 +28,7 @@ Status: IN PROGRESS. Core migration wave 1 is committed; this branch is still no
 - Durable Trip/Charging repositories and restart-safe active session state are still pending; charging history is currently reconstructed from persisted cable-state observations.
 - Contract schemas and consumers for all 28 contracts are not complete.
 - Backup/restore, migrations, retention policy, RPO/RTO and numeric NFR remain incomplete.
-- Vehicle signal semantics, freshness and update frequency still require field verification.
+- Trip start is based only on ignition ON plus parking OFF; trip stop is based on ignition OFF or parking ON. READY, a 500 m threshold and GPS are not used for trip boundaries. Vehicle signal semantics, freshness and update frequency still require field verification.
 - Android platform matrix and background-execution behavior require device testing.
 
 No vehicle-control commands are implemented or permitted. The branch must not be treated as production-ready until the remaining migrations, Android verification, and in-vehicle field checks pass.
