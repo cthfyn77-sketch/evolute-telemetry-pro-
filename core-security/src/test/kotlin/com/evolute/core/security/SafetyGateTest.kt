@@ -85,4 +85,28 @@ class SafetyGateTest {
         )
         assertEquals(SafetyDecision.DENY, invalid.decision)
     }
+
+    @Test fun doesNotConsumeSingleUseTokenWhenAuditAlreadyDeniesOperation() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val claims = SafetyTokenClaims(
+            "token-audit", "op", "EXPORT", "1.0.0", "user", "core", "digest",
+            "policy-1", 1, now.minusSeconds(1), now.plusSeconds(60), true
+        )
+        val signature = Signature.getInstance("SHA256withECDSA").run {
+            initSign(pair.private)
+            update(SafetyTokenVerifier.canonicalPayload(claims))
+            sign()
+        }
+        val replay = mutableSetOf<String>()
+        val verifier = SafetyTokenVerifier(
+            pair.public,
+            SafetyTokenReplayStore { tokenId, _ -> replay.add(tokenId) },
+            { now }
+        )
+        val result = gate(tokenVerifier = verifier, audit = AuditAvailability.UNAVAILABLE)
+            .evaluate(request, definition, SafetyTokenEnvelope(claims, signature))
+        assertEquals(SafetyDecision.DENY, result.decision)
+        assertEquals(emptySet<String>(), replay)
+    }
+
 }
