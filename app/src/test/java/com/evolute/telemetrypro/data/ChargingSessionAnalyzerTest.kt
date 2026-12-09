@@ -67,4 +67,14 @@ class ChargingSessionAnalyzerTest {
         assertEquals(1, report.sessions.size)
         assertEquals(1, report.sampleCount)
     }
+    @Test fun pollingGapDoesNotSplitCableSession() {
+        val report = ChargingSessionAnalyzer.analyze(listOf(
+            TripHistorySample(1_000L, 10.0, 40.0, true, true),
+            TripHistorySample(10_000_000L, 10.0, 45.0, true, true),
+            TripHistorySample(10_030_000L, 10.0, 45.0, true, false)
+        ))
+        assertEquals(1, report.sessions.size)
+        assertEquals(ChargingSessionAnalyzer.Status.COMPLETED, report.sessions.single().status)
+        assertEquals(1_000L, report.sessions.single().startedAtMs)
+    }
 }

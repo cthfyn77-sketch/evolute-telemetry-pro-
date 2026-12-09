@@ -11,8 +11,8 @@ android {
         applicationId = "com.evolute.telemetrypro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.4.1-core"
+        versionCode = 18
+        versionName = "0.4.2-core"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     val signingKeystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
