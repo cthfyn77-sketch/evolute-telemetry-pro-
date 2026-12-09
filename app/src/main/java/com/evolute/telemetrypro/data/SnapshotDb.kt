@@ -9,10 +9,11 @@ import com.evolute.core.data.ObservationRepository
 import com.evolute.core.trips.charging.TripChargingRepository
 import com.evolute.core.operations.OperationRepository
 import com.evolute.core.observability.AuditTrail
+import com.evolute.core.configuration.ConfigurationRepository
 import java.time.Instant
 
 class SnapshotDb private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 5), ObservationRepository, TripChargingRepository, OperationRepository, AuditTrail {
+    SQLiteOpenHelper(context.applicationContext, "evolute_telemetry_pro.sqlite", null, 6), ObservationRepository, TripChargingRepository, OperationRepository, AuditTrail, ConfigurationRepository {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE samples(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,12 +34,14 @@ class SnapshotDb private constructor(context: Context) :
         createTripChargingTables(db)
         createOperationTable(db)
         createAuditTable(db)
+        createConfigurationTable(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRawObservationsTable(db)
         if (oldVersion < 3) createTripChargingTables(db)
         if (oldVersion < 4) createOperationTable(db)
         if (oldVersion < 5) createAuditTable(db)
+        if (oldVersion < 6) createConfigurationTable(db)
     }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
@@ -758,6 +761,81 @@ class SnapshotDb private constructor(context: Context) :
                 while (cursor.moveToNext()) add(readAuditRecord(cursor))
             }
         }
+
+
+    private fun createConfigurationTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS configuration_snapshots(
+            configuration_id TEXT PRIMARY KEY NOT NULL,
+            schema_version TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            values_json TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            created_at_utc TEXT NOT NULL,
+            updated_at_utc TEXT NOT NULL
+        )""")
+    }
+
+    @Synchronized
+    override fun current(configurationId: String): ConfigurationSnapshot? =
+        readableDatabase.rawQuery(
+            "SELECT configuration_id,schema_version,version,values_json,digest,created_at_utc,updated_at_utc FROM configuration_snapshots WHERE configuration_id=?",
+            arrayOf(configurationId)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else {
+                val json = org.json.JSONObject(cursor.getString(3))
+                val values = json.keys().asSequence().associateWith { json.getString(it) }
+                ConfigurationSnapshot(
+                    configurationId = cursor.getString(0),
+                    schemaVersion = cursor.getString(1),
+                    version = cursor.getLong(2),
+                    values = values,
+                    digest = cursor.getString(4),
+                    createdAtUtc = Instant.parse(cursor.getString(5)),
+                    updatedAtUtc = Instant.parse(cursor.getString(6))
+                )
+            }
+        }
+
+    @Synchronized
+    override fun replace(expectedVersion: Long, snapshot: ConfigurationSnapshot): CoreResult<ConfigurationSnapshot> {
+        if (snapshot.configurationId.isBlank() || snapshot.schemaVersion.isBlank() || snapshot.digest.isBlank() ||
+            snapshot.version != expectedVersion + 1
+        ) return CoreResult.Rejected(CoreError(CoreErrorCode.VALIDATION_ERROR, "CONFIGURATION_INVALID"))
+        val db = writableDatabase
+        db.beginTransaction()
+        return try {
+            val actual = db.rawQuery(
+                "SELECT version FROM configuration_snapshots WHERE configuration_id=?",
+                arrayOf(snapshot.configurationId)
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
+            if (actual != expectedVersion) {
+                CoreResult.Rejected(CoreError(CoreErrorCode.CONFLICT, "CONFIGURATION_VERSION_CONFLICT"))
+            } else {
+                val updated = snapshot.copy(values = snapshot.values.toMap(), updatedAtUtc = Instant.now())
+                val valuesJson = org.json.JSONObject().apply {
+                    updated.values.toSortedMap().forEach { (key, value) -> put(key, value) }
+                }.toString()
+                val values = ContentValues().apply {
+                    put("configuration_id", updated.configurationId)
+                    put("schema_version", updated.schemaVersion)
+                    put("version", updated.version)
+                    put("values_json", valuesJson)
+                    put("digest", updated.digest)
+                    put("created_at_utc", updated.createdAtUtc.toString())
+                    put("updated_at_utc", updated.updatedAtUtc.toString())
+                }
+                db.insertWithOnConflict(
+                    "configuration_snapshots", null, values, SQLiteDatabase.CONFLICT_REPLACE
+                )
+                db.setTransactionSuccessful()
+                CoreResult.Success(updated)
+            }
+        } catch (_: Exception) {
+            CoreResult.Rejected(CoreError(CoreErrorCode.INTEGRITY_ERROR, "CONFIGURATION_PERSIST_FAILED"))
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     companion object {
         @Volatile private var instance: SnapshotDb? = null
