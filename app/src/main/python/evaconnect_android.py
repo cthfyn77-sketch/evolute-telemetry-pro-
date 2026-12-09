@@ -85,6 +85,8 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
             soc = sensors.get("batteryPercentage")
             odometer = sensors.get("odometer")
             stock_range = sensors.get("remainsBatteryMileage")
+            if stock_range in (None, ""):
+                stock_range = sensors.get("remainsMileage")
             if soc is None or odometer is None:
                 raise ValueError("evaconnect вернул телеметрию без SOC или одометра")
             ready_value = getattr(telemetry, "is_car_state_ready", None)

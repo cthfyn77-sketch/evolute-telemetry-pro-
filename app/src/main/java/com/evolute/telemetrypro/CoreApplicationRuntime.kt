@@ -52,7 +52,7 @@ class CoreApplicationRuntime {
   )
   val architecture=graphValidator.validate(nodes,edges)
   val target=if(architecture.acyclic) CoreLifecycleState.DEGRADED else CoreLifecycleState.BLOCKED
-  val restrictions=if(architecture.acyclic) setOf("DURABLE_CORE_REPOSITORIES_PENDING","CORE_COLLECTION_ADAPTER_MIGRATION_PENDING") else setOf("ARCHITECTURE_GRAPH_INVALID")
+  val restrictions=if(architecture.acyclic) setOf("DURABLE_OPERATION_REGISTRY_PENDING","DURABLE_CONFIGURATION_STORE_PENDING","DURABLE_AUDIT_TRAIL_PENDING","SAFETY_TOKEN_CRYPTOGRAPHY_PENDING","UPDATE_SIGNATURE_ADAPTER_PENDING","TRIP_AND_PRESENTATION_PERSISTENCE_PENDING") else setOf("ARCHITECTURE_GRAPH_INVALID")
   lifecycle.transition(LifecycleTransitionRequest(1,target,if(architecture.acyclic) "CORE_FOUNDATION_LOADED" else "ARCHITECTURE_VALIDATION_FAILED",activeRestrictions=restrictions))
   return lifecycle.snapshot()
  }
