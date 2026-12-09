@@ -1,7 +1,8 @@
 import json
 import unittest
 
-from evaassist_analytics import estimate_range, analyze_dashboard_consumption
+from evaassist_analytics import (estimate_range, analyze_dashboard_consumption,
+                                  analyze_driving_efficiency, analyze_battery_consumption)
 
 
 class EvaAssistAnalyticsTests(unittest.TestCase):
@@ -57,6 +58,43 @@ class EvaAssistAnalyticsTests(unittest.TestCase):
         self.assertAlmostEqual(result["total_distance_km"], 20.0)
         self.assertAlmostEqual(result["total_energy_kwh"], 10.4)
         self.assertAlmostEqual(result["value_kwh_per_100km"], 52.0)
+
+    def test_driving_efficiency_uses_shared_soc_events(self):
+        samples = self.samples(5)
+        for i, sample in enumerate(samples):
+            sample["captured_at_ms"] = 1000 + i * 15000
+        result = json.loads(analyze_driving_efficiency(json.dumps(samples)))
+        self.assertEqual(result["interval_count"], 4)
+        self.assertAlmostEqual(result["distance_km"], 4.0)
+        self.assertAlmostEqual(result["soc_consumed_percent"], 4.0)
+        self.assertAlmostEqual(result["km_per_soc_percent"], 1.0)
+
+    def test_battery_consumption_returns_shared_chart_series(self):
+        samples = self.samples(5)
+        for i, sample in enumerate(samples):
+            sample["captured_at_ms"] = 1000 + i * 15000
+        trip_report = {
+            "trips": [{
+                "started_at_ms": 1000, "ended_at_ms": 61000,
+                "distance_km": 4.0, "completed": True,
+            }],
+            "odometer_intervals": [
+                {"from_at_ms": 1000 + i * 15000, "to_at_ms": 1000 + (i + 1) * 15000,
+                 "distance_km": 1.0}
+                for i in range(4)
+            ],
+            "distance_today_km": 4.0,
+            "distance_since_last_charge_km": None,
+        }
+        result = json.loads(analyze_battery_consumption(
+            json.dumps(samples), json.dumps(trip_report), 61000, 0
+        ))
+        self.assertAlmostEqual(result["average_kwh_per_100km"], 52.0)
+        self.assertAlmostEqual(result["today_kwh_per_100km"], 52.0)
+        self.assertEqual(len(result["history_points"]), 4)
+        self.assertEqual(len(result["current_trip_points"]), 5)
+        self.assertTrue(result["current_trip_points"][0]["estimated"])
+        self.assertFalse(result["current_trip_points"][1]["estimated"])
 
     def test_current_trip_does_not_fall_back_to_historical_average(self):
         trips = [
