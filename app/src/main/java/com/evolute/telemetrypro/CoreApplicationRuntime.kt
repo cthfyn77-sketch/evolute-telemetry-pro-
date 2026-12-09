@@ -222,6 +222,24 @@ class CoreApplicationRuntime(
     ) = com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.analyze(samples, nowMs)
 
 
+
+    fun resolveRangeSoc(
+        latest: TelemetrySnapshot?,
+        samples: List<com.evolute.telemetrypro.data.RangeEstimator.Sample>
+    ) = com.evolute.telemetrypro.data.RangeSocResolver.resolve(latest, samples)
+
+    fun chargingTimeline(samples: List<com.evolute.telemetrypro.data.SocSample>) =
+        com.evolute.telemetrypro.data.ChargingTimelineAnalyzer.analyze(samples)
+
+    fun tripConsumptionReport(
+        tripReport: com.evolute.telemetrypro.data.TripHistoryAnalyzer.Report,
+        batteryGraphPoints: List<com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.Point>,
+        zoneId: java.time.ZoneId = java.time.ZoneId.of("Europe/Moscow"),
+        currentTripGraphPoints: List<com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.Point> = emptyList()
+    ) = com.evolute.telemetrypro.data.TripConsumptionAnalyzer.analyze(
+        tripReport, batteryGraphPoints, zoneId, currentTripGraphPoints
+    )
+
     fun telemetryGapReport(
         nowMs: Long = System.currentTimeMillis(),
         windowMs: Long = com.evolute.telemetrypro.data.TelemetryGapAnalyzer.WINDOW_MS
