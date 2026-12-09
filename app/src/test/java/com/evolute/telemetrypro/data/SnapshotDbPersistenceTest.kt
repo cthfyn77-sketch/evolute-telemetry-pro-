@@ -308,4 +308,45 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun activeTripAndChargingSessionRecoverAfterDatabaseReopen() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        val trip = com.evolute.core.contracts.TripRecord(
+            tripId = "trip-recovery",
+            startedAtUtc = java.time.Instant.parse("2026-12-09T10:00:00Z"),
+            endedAtUtc = null,
+            startOdometerKm = 123.4,
+            endOdometerKm = null,
+            startSocPercent = 78.0,
+            endSocPercent = null,
+            status = "ACTIVE"
+        )
+        val charging = com.evolute.core.contracts.ChargingSessionRecord(
+            sessionId = "charging-recovery",
+            cableConnectedAtUtc = java.time.Instant.parse("2026-12-09T11:00:00Z"),
+            cableDisconnectedAtUtc = null,
+            firstEnergyAtUtc = java.time.Instant.parse("2026-12-09T11:03:00Z"),
+            lastEnergyAtUtc = java.time.Instant.parse("2026-12-09T11:20:00Z"),
+            status = "ENERGY_ACTIVE"
+        )
+        try {
+            db.saveTrip(trip)
+            db.saveChargingSession(charging)
+            SnapshotDb.resetForTests()
+
+            val reopened = SnapshotDb.get(context)
+            assertEquals(trip, reopened.loadActiveTrip())
+            assertEquals(charging, reopened.loadActiveChargingSession())
+            assertEquals(trip, com.evolute.core.trips.charging.TripLifecycleTracker(reopened).current())
+            assertEquals(charging, com.evolute.core.trips.charging.ChargingSessionTracker(reopened).current())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
