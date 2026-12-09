@@ -391,4 +391,43 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun auditTrailIsDurableAppendOnlyAndIntegrityChecked() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        val audit = com.evolute.core.contracts.AuditRecord(
+            auditId = "audit-recovery",
+            operationId = "operation-1",
+            action = "ANALYSIS_COMPLETED",
+            actorId = "core-analytics",
+            occurredAtUtc = java.time.Instant.parse("2026-12-09T12:00:00Z"),
+            outcome = "SUCCESS",
+            details = mapOf("metric" to "range", "version" to "3")
+        )
+        try {
+            assertTrue(db.append(audit) is com.evolute.core.contracts.CoreResult.Success)
+            assertTrue(db.verifyAuditIntegrity())
+            SnapshotDb.resetForTests()
+
+            val reopened = SnapshotDb.get(context)
+            assertEquals(listOf(audit), reopened.recordsForOperation("operation-1"))
+            assertTrue(reopened.verifyAuditIntegrity())
+            assertTrue(reopened.append(audit) is com.evolute.core.contracts.CoreResult.Rejected)
+            assertTrue(
+                runCatching {
+                    reopened.writableDatabase.execSQL(
+                        "UPDATE audit_records SET outcome='TAMPERED' WHERE audit_id='audit-recovery'"
+                    )
+                }.isFailure
+            )
+            assertTrue(reopened.verifyAuditIntegrity())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
