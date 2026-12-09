@@ -2,7 +2,11 @@ package com.evolute.telemetrypro
 
 import android.Manifest
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -39,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Image
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
@@ -331,8 +336,10 @@ private fun TelemetryProApp(
     ) -> TripConsumptionAnalyzer.Report,
     backupStatus: String,
     onCreateBackup: () -> Unit,
-    onRestoreBackup: () -> Unit
+    onRestoreBackup: () -> Unit,
+    onExportDiagnostics: () -> String
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var phone by rememberSaveable { mutableStateOf("") }
     var smsCode by rememberSaveable { mutableStateOf("") }
@@ -981,6 +988,18 @@ private fun TelemetryProApp(
                             OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
                                 Text("Восстановить")
                             }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText("Evolute Telemetry Pro diagnostics", onExportDiagnostics())
+                                )
+                                Toast.makeText(context, "Диагностика скопирована", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Скопировать диагностику")
                         }
                         Text(backupStatus, color = Muted, fontSize = 11.sp)
                         Text(
