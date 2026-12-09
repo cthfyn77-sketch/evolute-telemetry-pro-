@@ -8,7 +8,7 @@ package com.evolute.telemetrypro.data
  * There is deliberately no multi-kilometre minimum allowance: short intervals
  * must not make large jumps look valid.
  */
-internal object OdometerDistanceValidator {
+object OdometerDistanceValidator {
     const val MAX_PLAUSIBLE_SPEED_KMH = 180.0
     private const val ODOMETER_RESOLUTION_KM = 0.1
 
