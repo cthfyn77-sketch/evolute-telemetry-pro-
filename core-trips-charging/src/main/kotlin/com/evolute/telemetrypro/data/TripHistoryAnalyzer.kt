@@ -322,6 +322,10 @@ object TripHistoryAnalyzer {
         for (record in persisted.sortedBy { it.startedAtUtc }) {
             val startedAtMs = record.startedAtUtc.toEpochMilli()
             val endedAtMs = record.endedAtUtc?.toEpochMilli() ?: nowMs
+            val recordStartOdometer = record.startOdometerKm
+            val recordEndOdometer = record.endOdometerKm
+            val recordStartSoc = record.startSocPercent
+            val recordEndSoc = record.endSocPercent
             val lifecycleEndMs = record.endedAtUtc?.toEpochMilli() ?: nowMs
             val index = merged.indexOfFirst {
                 kotlin.math.abs(it.startedAtMs - startedAtMs) <= STATE_CONFIRMATION_GAP_MS ||
@@ -330,40 +334,40 @@ object TripHistoryAnalyzer {
             if (index >= 0) {
                 val existing = merged[index]
                 val persistedDistance = if (
-                    record.startOdometerKm != null && record.endOdometerKm != null
-                ) (record.endOdometerKm - record.startOdometerKm).coerceAtLeast(0.0) else null
+                    recordStartOdometer != null && recordEndOdometer != null
+                ) (recordEndOdometer - recordStartOdometer).coerceAtLeast(0.0) else null
                 merged[index] = existing.copy(
                     startedAtMs = startedAtMs,
                     endedAtMs = endedAtMs,
-                    startOdometerKm = record.startOdometerKm ?: existing.startOdometerKm,
-                    endOdometerKm = record.endOdometerKm ?: existing.endOdometerKm,
+                    startOdometerKm = recordStartOdometer ?: existing.startOdometerKm,
+                    endOdometerKm = recordEndOdometer ?: existing.endOdometerKm,
                     distanceKm = persistedDistance ?: existing.distanceKm,
-                    startSocPercent = record.startSocPercent ?: existing.startSocPercent,
-                    endSocPercent = record.endSocPercent ?: existing.endSocPercent,
+                    startSocPercent = recordStartSoc ?: existing.startSocPercent,
+                    endSocPercent = recordEndSoc ?: existing.endSocPercent,
                     efficiencySocConsumedPercent = if (
                         existing.efficiencySocConsumedPercent > 0.0 ||
-                        record.startSocPercent == null || record.endSocPercent == null
+                        recordStartSoc == null || recordEndSoc == null
                     ) existing.efficiencySocConsumedPercent else
-                        (record.startSocPercent - record.endSocPercent).coerceAtLeast(0.0),
+                        (recordStartSoc - recordEndSoc).coerceAtLeast(0.0),
                     completed = record.endedAtUtc != null,
                     distanceAvailable = persistedDistance != null || existing.distanceAvailable
                 )
             } else {
-                val distanceAvailable = record.startOdometerKm != null && record.endOdometerKm != null
+                val distanceAvailable = recordStartOdometer != null && recordEndOdometer != null
                 val distance = if (distanceAvailable) {
-                    (record.endOdometerKm!! - record.startOdometerKm!!).coerceAtLeast(0.0)
+                    (recordEndOdometer!! - recordStartOdometer!!).coerceAtLeast(0.0)
                 } else 0.0
-                val socUsed = if (record.startSocPercent != null && record.endSocPercent != null) {
-                    (record.startSocPercent - record.endSocPercent).coerceAtLeast(0.0)
+                val socUsed = if (recordStartSoc != null && recordEndSoc != null) {
+                    (recordStartSoc - recordEndSoc).coerceAtLeast(0.0)
                 } else 0.0
                 merged += Trip(
                     startedAtMs = startedAtMs,
                     endedAtMs = endedAtMs,
-                    startOdometerKm = record.startOdometerKm ?: 0.0,
-                    endOdometerKm = record.endOdometerKm ?: record.startOdometerKm ?: 0.0,
+                    startOdometerKm = recordStartOdometer ?: 0.0,
+                    endOdometerKm = recordEndOdometer ?: recordStartOdometer ?: 0.0,
                     distanceKm = distance,
-                    startSocPercent = record.startSocPercent,
-                    endSocPercent = record.endSocPercent,
+                    startSocPercent = recordStartSoc,
+                    endSocPercent = recordEndSoc,
                     efficiencySocConsumedPercent = socUsed,
                     completed = record.endedAtUtc != null,
                     distanceAvailable = distanceAvailable
