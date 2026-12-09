@@ -388,6 +388,9 @@ class SnapshotDbPersistenceTest {
             )
             assertTrue(authorized is com.evolute.core.contracts.CoreResult.Success)
             assertEquals(2L, recovered.get(operationId)!!.stateVersion)
+            assertEquals("Every durable operation version must have an audit event", 3,
+                reopened.recordsForOperation(operationId).size)
+            assertTrue(reopened.verifyAuditIntegrity())
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
