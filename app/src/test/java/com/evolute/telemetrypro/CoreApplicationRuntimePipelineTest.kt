@@ -217,7 +217,8 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(1L, restoredOperation.stateVersion)
         val appendOnlyHistory = runCatching {
             restored.snapshotDb.writableDatabase.execSQL(
-                "UPDATE operation_transitions SET state='FAILED' WHERE operation_id='\${operation.operationId}' AND state_version=1"
+                "UPDATE operation_transitions SET state='FAILED' WHERE operation_id=? AND state_version=1",
+                arrayOf(operation.operationId)
             )
         }.isFailure
         assertTrue(appendOnlyHistory)
