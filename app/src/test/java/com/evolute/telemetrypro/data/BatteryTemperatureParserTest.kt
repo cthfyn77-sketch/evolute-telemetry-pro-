@@ -3,7 +3,12 @@ package com.evolute.telemetrypro.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class BatteryTemperatureParserTest {
     @Test fun resolvesOnlyExplicitTractionBatteryTemperatureNames() {
         assertEquals(
@@ -16,6 +21,11 @@ class BatteryTemperatureParserTest {
             BatteryTemperatureParser.parseJson(
                 """{"sensors":{"climate":{"outsideTemp":5},"battery":{"tractionBatteryTemp":"29.0"}}}"""
             )!!,
+            0.001
+        )
+        assertEquals(
+            30.0,
+            BatteryTemperatureParser.parseJson("""{"battery":{"batteryTemperature":30}}")!!,
             0.001
         )
     }
