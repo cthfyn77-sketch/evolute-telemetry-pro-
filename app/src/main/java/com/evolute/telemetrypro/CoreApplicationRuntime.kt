@@ -28,7 +28,9 @@ class CoreApplicationRuntime(context: Context) {
     private val processSessionId = UUID.randomUUID().toString()
 
     val lifecycle = LifecycleCoordinator(coreInstanceId, processSessionId)
-    val operations = OperationRegistry()
+    val operations: OperationRegistry by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        OperationRegistry(repository = snapshotDb)
+    }
     val configuration = InMemoryConfigurationRepository()
     val compatibility = CompatibilityChecker()
     val auditTrail = InMemoryAuditTrail()
