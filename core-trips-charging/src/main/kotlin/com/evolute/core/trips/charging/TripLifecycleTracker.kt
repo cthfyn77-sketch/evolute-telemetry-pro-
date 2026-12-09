@@ -36,7 +36,7 @@ class TripLifecycleTracker(
 
         val started = TripRecord(
             UUID.randomUUID().toString(), at, null, evidence.odometerKm?.takeIf { it.isFinite() && it >= 0.0 },
-            null, evidence.socPercent, null, "ACTIVE"
+            null, evidence.socPercent?.takeIf { it.isFinite() && it in 0.0..100.0 }, null, "ACTIVE"
         )
         repository?.saveTrip(started)
         active = started
@@ -51,7 +51,7 @@ class TripLifecycleTracker(
         val completed = current.copy(
             endedAtUtc = at,
             endOdometerKm = evidence.odometerKm?.takeIf { it.isFinite() && it >= 0.0 },
-            endSocPercent = evidence.socPercent,
+            endSocPercent = evidence.socPercent?.takeIf { it.isFinite() && it in 0.0..100.0 },
             status = "COMPLETED"
         )
         repository?.saveTrip(completed)
