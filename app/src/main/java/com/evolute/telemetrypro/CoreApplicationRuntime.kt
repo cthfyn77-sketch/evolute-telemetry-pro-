@@ -25,6 +25,7 @@ import com.evolute.core.trips.charging.ChargingSessionTracker
 import com.evolute.core.trips.charging.TripLifecycleTracker
 import com.evolute.telemetrypro.data.KeystoreTokenStore
 import com.evolute.telemetrypro.data.KeystoreSafetyTokenReplayStore
+import com.evolute.telemetrypro.data.SnapshotBackupManager
 import com.evolute.telemetrypro.data.SnapshotDb
 import java.util.UUID
 
@@ -53,6 +54,9 @@ class CoreApplicationRuntime(context: Context) {
         JcaUpdateSignatureVerifier(null)
     )
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
+    val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SnapshotBackupManager(appContext)
+    }
     val freshness = FreshnessEvaluator()
     val rangeEstimator = RangeEstimator()
     val trips: TripLifecycleTracker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
