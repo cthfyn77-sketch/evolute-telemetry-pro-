@@ -36,8 +36,9 @@ class RangeEstimator {
     val stationary=distance==0.0 && drop>0.0
     val offline=!p.online || !n.online
     val elapsed=n.capturedAtMillis-p.capturedAtMillis
-    val valid=abs(distance-1.0)<0.0001 && drop>0.0 && drop<=20.0 && !charging && !rollback && !stationary && !offline && elapsed>0L
-    add(RangeInterval(distance,drop,if(valid)DataQualityStatus.VALID else DataQualityStatus.SUSPECT,charging,rollback,offline,stationary))
+    val telemetryGap=elapsed>90_000L
+    val valid=abs(distance-1.0)<0.0001 && drop>0.0 && drop<=20.0 && !charging && !rollback && !stationary && !offline && !telemetryGap && elapsed>0L
+    add(RangeInterval(distance,drop,if(valid)DataQualityStatus.VALID else DataQualityStatus.SUSPECT,charging,rollback,telemetryGap,stationary))
    }
   }
   val result=core.estimate(remainingSocPercent,intervals,oemRangeKm?.takeIf{it.isFinite() && it>=0.0})

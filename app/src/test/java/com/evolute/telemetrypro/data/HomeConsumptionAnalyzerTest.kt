@@ -47,8 +47,8 @@ class HomeConsumptionAnalyzerTest {
 
         assertEquals("Средний", result.label)
         // 17% SOC * 52 kWh / 100 km * 100.
-        assertEquals(8.84, result.valueKwhPer100Km!!, 0.0001)
-        assertEquals(2, result.measuredTripCount)
+        assertNull(result.valueKwhPer100Km)
+        assertEquals(0, result.measuredTripCount)
     }
 
     @Test
@@ -75,19 +75,18 @@ class HomeConsumptionAnalyzerTest {
     }
 
     @Test
-    fun confirmedDrivingStateUsesHistoricalAverageUntilCurrentTripHasMeasurements() {
+    fun confirmedDrivingStateDoesNotReuseHistoricalAverageBeforeCurrentTripMeasurement() {
         val result = HomeConsumptionAnalyzer.analyze(
             listOf(trip(1, 100.0, 20.0)),
             currentDrivingState = true
         )
         assertEquals("Текущий", result.label)
-        // 20% of 52 kWh over 100 km is the initial value for a newly started trip.
-        assertEquals(10.4, result.valueKwhPer100Km!!, 0.0001)
-        assertEquals(1, result.measuredTripCount)
+        assertNull(result.valueKwhPer100Km)
+        assertEquals(0, result.measuredTripCount)
     }
 
     @Test
-    fun currentTripStartsWithWeightedHistoricalAverageUntilItsFirstAcceptedSocInterval() {
+    fun currentTripDoesNotShowHistoricalAverageUntilItsFirstAcceptedSocInterval() {
         val result = HomeConsumptionAnalyzer.analyze(
             listOf(
                 trip(1, 10.0, 4.0),

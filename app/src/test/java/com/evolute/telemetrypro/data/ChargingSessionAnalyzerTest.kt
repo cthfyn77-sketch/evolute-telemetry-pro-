@@ -31,24 +31,23 @@ class ChargingSessionAnalyzerTest {
         assertEquals(ChargingSessionAnalyzer.Status.CONNECTED, report.sessions.single().status)
     }
 
-    @Test fun telemetryGapClosesSessionAsInterrupted() {
+    @Test fun telemetryGapDoesNotCloseSessionWhileCableRemainsInserted() {
         val report = ChargingSessionAnalyzer.analyze(listOf(
             sample(1_000, 40.0, true),
             sample(31_000, 41.0, true),
             sample(200_000, 45.0, true)
         ))
-        assertEquals(2, report.sessions.size)
-        assertEquals(ChargingSessionAnalyzer.Status.INTERRUPTED, report.sessions[1].status)
-        assertEquals(ChargingSessionAnalyzer.Status.CONNECTED, report.sessions[0].status)
+        assertEquals(1, report.sessions.size)
+        assertEquals(ChargingSessionAnalyzer.Status.CONNECTED, report.sessions.single().status)
     }
 
-    @Test fun offlineSampleBreaksSessionWithoutPretendingItCompleted() {
+    @Test fun offlineSampleDoesNotProveCableRemoval() {
         val report = ChargingSessionAnalyzer.analyze(listOf(
             sample(1_000, 40.0, true),
             sample(31_000, 41.0, true),
             sample(61_000, 41.0, false, online = false)
         ))
-        assertEquals(ChargingSessionAnalyzer.Status.INTERRUPTED, report.sessions.single().status)
+        assertEquals(ChargingSessionAnalyzer.Status.CONNECTED, report.sessions.single().status)
     }
 
     @Test fun noCableInsertionDoesNotCreateSession() {

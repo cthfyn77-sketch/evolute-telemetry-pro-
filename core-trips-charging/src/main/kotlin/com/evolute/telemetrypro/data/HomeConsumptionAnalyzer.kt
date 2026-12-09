@@ -33,8 +33,7 @@ object HomeConsumptionAnalyzer {
 
         val isCurrent = currentDrivingState ?: (currentTrip != null)
 
-        // Keep a stable initial value at trip start: use the weighted average of the
-        // latest completed trips until the current trip has its first accepted SOC interval.
+        // Completed-trip history is used only while the vehicle is not driving.
         val latestTrips = trips.asSequence()
             .filter { it.completed }
             .sortedByDescending { it.endedAtMs }
@@ -51,9 +50,10 @@ object HomeConsumptionAnalyzer {
         if (isCurrent) {
             val measured = currentTrip?.let(::measuredTrip)
             return Result(
-                valueKwhPer100Km = measured?.let { it.energyKwh / it.distanceKm * 100.0 } ?: average,
+                // Never substitute a stale completed-trip average while a trip is active.
+                valueKwhPer100Km = measured?.let { it.energyKwh / it.distanceKm * 100.0 },
                 label = "Текущий",
-                measuredTripCount = if (measured == null) latestTrips.size else 1
+                measuredTripCount = if (measured == null) 0 else 1
             )
         }
 
