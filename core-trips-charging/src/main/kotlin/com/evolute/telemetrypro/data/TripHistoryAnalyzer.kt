@@ -430,15 +430,19 @@ object TripHistoryAnalyzer {
                 merged += next
                 continue
             }
-            val matchingCharge = completedSessions.firstOrNull { session ->
+            val sessionsBetweenTrips = completedSessions.filter { session ->
                 val connectedAt = session.cableConnectedAtUtc.toEpochMilli()
                 val disconnectedAt = session.cableDisconnectedAtUtc!!.toEpochMilli()
-                connectedAt >= previous.endedAtMs &&
-                    connectedAt - previous.endedAtMs in 0..CHARGE_START_AFTER_TRIP_MS.toLong() &&
-                    next.startedAtMs >= disconnectedAt &&
-                    next.startedAtMs - disconnectedAt in 0..CHARGE_RESUME_WINDOW_MS.toLong()
+                connectedAt >= previous.endedAtMs && disconnectedAt <= next.startedAtMs
             }
-            if (matchingCharge == null) {
+            val firstCharge = sessionsBetweenTrips.firstOrNull()
+            val lastCharge = sessionsBetweenTrips.lastOrNull()
+            val chargePauseQualifies = firstCharge != null && lastCharge != null &&
+                firstCharge.cableConnectedAtUtc.toEpochMilli() - previous.endedAtMs in
+                    0..CHARGE_START_AFTER_TRIP_MS.toLong() &&
+                next.startedAtMs - lastCharge.cableDisconnectedAtUtc!!.toEpochMilli() in
+                    0..CHARGE_RESUME_WINDOW_MS.toLong()
+            if (!chargePauseQualifies) {
                 merged += next
                 continue
             }
