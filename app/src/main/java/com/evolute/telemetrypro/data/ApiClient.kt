@@ -76,13 +76,28 @@ class ApiClient(private val tokens: TokenStore) {
         method: String = "GET",
         body: JSONObject? = null,
         auth: Boolean = true,
-        retry: Boolean = true
+        refreshAttempts: Int = 0
     ): JSONObject {
-        val current = if (auth) tokens.get() ?: throw IOException("Требуется авторизация") else null
+        val current = if (auth) tokens.get() ?: throw AuthenticationRequiredException("Требуется повторная авторизация EvaAssist") else null
         val response = execute(path, method, body, current?.access)
-        if (response.code == 401 && auth && retry) {
+        if (response.code == 401 && auth && refreshAttempts == 0) {
             refresh(current!!)
-            return request(path, method, body, auth, false)
+            return request(path, method, body, auth, 1)
+        }
+        if (response.code == 401 && auth) {
+            // A second 401 means the refreshed credentials were also rejected.
+            // Invalidate the local session so the UI can request SMS sign-in instead
+            // of remaining in a false "connected" state with unusable credentials.
+            synchronized(REFRESH_LOCK) {
+                val latest = tokens.get()
+                if (latest != null && latest != current && refreshAttempts < 2) {
+                    return request(path, method, body, auth, refreshAttempts + 1)
+                }
+                if (latest != null) tokens.clear()
+            }
+            throw AuthenticationRequiredException(
+                "Eva Assist отклонил обновлённую сессию; требуется повторный вход по SMS"
+            )
         }
         if (response.code !in 200..299) {
             val detail = try {
