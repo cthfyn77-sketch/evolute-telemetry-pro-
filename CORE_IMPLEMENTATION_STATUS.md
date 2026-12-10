@@ -48,3 +48,11 @@ Status: IN PROGRESS. Current branch `work/0.4.2-evaassist-single-core`, HEAD `fa
 - Do not modify `main` or the 0.4.1 baseline.
 - Do not build APKs until explicitly requested.
 - Do not mark 0.4.2 ready until every requirement is traced to implementation and tests, no-APK CI is green, and required real-car checks pass.
+
+
+## Follow-up work — 2026-12-10
+
+- Hardened Safety Token replay handling: the encrypted persistent replay ledger now uses one process-wide critical section for every store instance, preventing same-process read/check/write races between verifier instances. Cross-process atomicity and real-device Keystore persistence remain unverified.
+- Change committed as `b69846b7fd2f828eadf8ca9bf261fd9c9e413674`. The last green CI results belong to the parent commit; no CI run is currently associated with this follow-up commit, so do not treat it as verified yet.
+- The Safety Token issuer certificate remains externally provisioned and absent. The protected-operation production flow remains fail-closed until issuer trust and operation-gate integration are completed.
+- No APK build, merge, or changes to `main` were performed.
