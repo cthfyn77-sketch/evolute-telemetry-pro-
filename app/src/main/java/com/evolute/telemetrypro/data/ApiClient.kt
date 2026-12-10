@@ -147,7 +147,7 @@ class ApiClient(private val tokens: TokenStore) {
             "POST",
             JSONObject()
                 .put("phone", normalizedPhone)
-                .put("phoneCountry", country.uppercase())
+                .put("phoneCountry", country.lowercase())
                 .put("capchaToken", ""),
             auth = false
         )
@@ -294,7 +294,7 @@ class ApiClient(private val tokens: TokenStore) {
 
     companion object {
         private val REFRESH_LOCK = Any()
-        internal val TERMINAL_REFRESH_CODES = setOf(400, 401, 403)
+        // Only an explicit unauthorized response revokes refresh credentials.\n        // 400/403 may represent API policy or request-shape failures and must not\n        // erase a session that was successfully stored after SMS sign-in.\n        internal val TERMINAL_REFRESH_CODES = setOf(401)
         private val SENSITIVE_FIELD = Regex(
             "(?i)(access.?token|refresh.?token|authorization|password|secret|imei|vin|phone|" +
                 "user.?id|car.?id|vehicle.?id|(^|_)id$|latitude|longitude|gps|coordinate|" +
