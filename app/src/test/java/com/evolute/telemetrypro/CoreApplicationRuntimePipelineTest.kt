@@ -461,4 +461,26 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(300.0, runtime.snapshotDb.latest()!!.odometer, 0.001)
     }
 
+
+    @Test
+    fun invalidOptionalMetricIsUnavailableEvenWhenRawValueExists() {
+        val valid = observation(
+            "invalid-range-metric", "2026-12-10T12:20:00Z",
+            soc = "82", odometer = "300",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val invalidRange = valid.copy(
+            values = valid.values + ("stock_range" to "1200")
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(invalidRange)))
+
+        runtime.collectAndProcessOnce()
+        val rangeMetric = runtime.analyticsSnapshot().metricPresentations
+            .single { it.metricId == "vehicle.oem_range" }
+
+        assertEquals(1200.0, rangeMetric.value!!, 0.001)
+        assertEquals(DataQualityStatus.INVALID, rangeMetric.quality)
+        assertEquals(PresentationStatus.UNAVAILABLE, rangeMetric.status)
+    }
+
 }
