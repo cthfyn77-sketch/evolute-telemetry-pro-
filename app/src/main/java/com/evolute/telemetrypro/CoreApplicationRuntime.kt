@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import android.os.Build
 import android.net.Uri
 import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
@@ -130,7 +131,8 @@ class CoreApplicationRuntime(
             appContext,
             0,
             callbackIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         ).intentSender
     }
 
