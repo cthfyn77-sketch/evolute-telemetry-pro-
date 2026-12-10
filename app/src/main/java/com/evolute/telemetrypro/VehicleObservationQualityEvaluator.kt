@@ -41,13 +41,13 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
                 }
             }
         }.getOrDefault(emptyMap())
-        val batteryTemperature = BatteryTemperatureParser.parse(sensors)
+        val batteryTemperature = BatteryTemperatureParser.parseUnbounded(sensors)
         val batteryTemperatureStatus = when {
             batteryTemperature == null -> DataQualityStatus.MISSING
             batteryTemperature in -50.0..100.0 -> DataQualityStatus.VALID
             else -> DataQualityStatus.INVALID
         }
-        val outsideTemperature = OutsideTemperatureParser.parse(observation.payloadJson)
+        val outsideTemperature = OutsideTemperatureParser.parseUnbounded(observation.payloadJson)
         val outsideTemperatureStatus = when {
             outsideTemperature == null -> DataQualityStatus.MISSING
             outsideTemperature.isFinite() && outsideTemperature in -80.0..80.0 -> DataQualityStatus.VALID
