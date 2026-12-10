@@ -680,15 +680,15 @@ class CoreApplicationRuntimePipelineTest {
             com.evolute.core.contracts.FreshnessStatus.STALE,
             stale.dashboard.dashboard.freshnessStatus
         )
-        assertNull(stale.dashboard.metricValue("vehicle.soc"))
-        assertNull(stale.dashboard.metricValue("vehicle.odometer"))
-        assertNull(stale.dashboard.metricValue("vehicle.oem_range"))
-        assertNull(stale.dashboard.metricValue("battery.temperature"))
-        assertNull(stale.dashboard.dashboard.rangeEstimate)
-        assertNull(stale.dashboard.dashboard.dailyMileageKm)
-        assertNull(stale.dashboard.dashboard.distanceSinceLastChargeKm)
-        assertNull(stale.dashboard.dashboard.batteryTempC)
-        assertNull(stale.dashboard.dashboard.outsideTempC)
+        assertEquals(82.0, stale.dashboard.metricValue("vehicle.soc")!!, 0.001)
+        assertEquals(250.0, stale.dashboard.metricValue("vehicle.odometer")!!, 0.001)
+        assertEquals(PresentationStatus.STALE, stale.dashboard.metrics.single { it.metricId == "vehicle.soc" }.status)
+        assertEquals(PresentationStatus.STALE, stale.dashboard.metrics.single { it.metricId == "vehicle.odometer" }.status)
+        assertNotNull(stale.dashboard.dashboard.rangeEstimate)
+        assertNotNull(stale.dashboard.dashboard.dailyMileageKm)
+        assertNotNull(stale.dashboard.dashboard.distanceSinceLastChargeKm)
+        assertNotNull(stale.dashboard.dashboard.batteryTempC)
+        assertNotNull(stale.dashboard.dashboard.outsideTempC)
     }
 
     @Test
@@ -717,8 +717,10 @@ class CoreApplicationRuntimePipelineTest {
         val analytics = runtime.refreshAnalyticsSnapshot(measuredAt.plusSeconds(10).toEpochMilli())
         val screen = analytics.screenModelsAt(measuredAt.plusSeconds(10).toEpochMilli())
 
-        assertNull(screen.dashboard.metricValue("vehicle.soc"))
-        assertNull(screen.dashboard.metricValue("vehicle.odometer"))
+        assertEquals(81.0, screen.dashboard.metricValue("vehicle.soc")!!, 0.001)
+        assertEquals(251.0, screen.dashboard.metricValue("vehicle.odometer")!!, 0.001)
+        assertEquals(PresentationStatus.STALE, screen.dashboard.metrics.single { it.metricId == "vehicle.soc" }.status)
+        assertEquals(PresentationStatus.STALE, screen.dashboard.metrics.single { it.metricId == "vehicle.odometer" }.status)
         assertEquals(
             com.evolute.core.contracts.FreshnessStatus.STALE,
             screen.dashboard.dashboard.freshnessStatus
