@@ -1,6 +1,7 @@
 package com.evolute.telemetrypro
 
 import android.content.Context
+import android.content.IntentSender
 import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
@@ -20,6 +21,7 @@ import com.evolute.core.observability.AuditTrail
 import com.evolute.core.security.SafetyTokenVerifier
 import com.evolute.core.update.JcaUpdateSignatureVerifier
 import com.evolute.core.update.UpdateCoordinator
+import com.evolute.core.update.UpdateCandidate
 import com.evolute.core.operations.OperationRegistry
 import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
@@ -36,6 +38,7 @@ import com.evolute.telemetrypro.data.KeystoreSafetyTokenReplayStore
 import com.evolute.telemetrypro.data.PinnedSignerKeyLoader
 import com.evolute.telemetrypro.data.SnapshotBackupManager
 import com.evolute.telemetrypro.data.SnapshotDb
+import java.io.File
 import java.util.UUID
 
 /**
@@ -91,6 +94,23 @@ class CoreApplicationRuntime(
         JcaUpdateSignatureVerifier(updateSignerKey)
     }
     val updateCoordinator = UpdateCoordinator(compatibility, updateSignatureVerifier)
+
+    /**
+     * Submit an update only after hashing the exact APK bytes streamed into
+     * PackageInstaller, then verifying the pinned release signature and compatibility.
+     * Android reports the final install result asynchronously through statusReceiver.
+     */
+    fun submitVerifiedUpdate(
+        candidate: UpdateCandidate,
+        packageFile: File,
+        componentVersions: Map<String, String>,
+        contractVersions: Map<String, String>,
+        statusReceiver: IntentSender
+    ): CoreResult<String> = VerifiedUpdatePackageInstaller(
+        packageName = appContext.packageName,
+        coordinator = updateCoordinator,
+        sessionFactory = AndroidUpdatePackageInstallSessionFactory(appContext, statusReceiver)
+    ).submit(candidate, packageFile, componentVersions, contractVersions)
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SnapshotBackupManager(appContext)
