@@ -317,13 +317,16 @@ private fun TelemetryProApp(
     var analyticsSnapshot by remember { mutableStateOf<CoreApplicationRuntime.AnalyticsSnapshot?>(null) }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val dashboard = analyticsSnapshot?.dashboardAt(clockNowMs)
-    val snapshot = dashboard?.snapshot
+    val screenModels = analyticsSnapshot?.screenModelsAt(clockNowMs)
+    val dashboard = screenModels?.dashboard?.dashboard
+    val snapshot = screenModels?.technical?.latestTelemetry
     val vehicleStatus = dashboard?.vehicleStatus ?: VehicleStatusResolver.State.UNKNOWN
     val count = dashboard?.count ?: 0L
     val capturedAtMs = dashboard?.capturedAtMs
-    val telemetryGaps = dashboard?.telemetryGaps ?: TelemetryGapAnalyzer.Report.empty()
-    val metricPresentations = analyticsSnapshot?.metricPresentations.orEmpty()
+    val telemetryGaps = screenModels?.technical?.let {
+        dashboard?.telemetryGaps
+    } ?: TelemetryGapAnalyzer.Report.empty()
+    val metricPresentations = screenModels?.dashboard?.metrics.orEmpty()
     val estimate = dashboard?.rangeEstimate
     val homeConsumption = dashboard?.homeConsumption ?: HomeConsumptionAnalyzer.Result.empty()
     val batteryTempC = dashboard?.batteryTempC
@@ -335,10 +338,10 @@ private fun TelemetryProApp(
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
     var selectedVoltageIndex by rememberSaveable { mutableIntStateOf(0) }
-    val tripBatteryReport = analyticsSnapshot?.tripBatteryComparison
-    val chargingReport = analyticsSnapshot?.chargingHistory
-    val efficiencyReport = analyticsSnapshot?.drivingEfficiency
-    val batteryConsumptionReport = analyticsSnapshot?.batteryConsumption
+    val tripBatteryReport = screenModels?.trips?.batteryComparison
+    val chargingReport = screenModels?.charging?.history
+    val efficiencyReport = screenModels?.analytics?.drivingEfficiency
+    val batteryConsumptionReport = screenModels?.battery?.consumption
     var completedTripsPeriod by rememberSaveable { mutableStateOf(TripHistoryPeriod.Filter.TODAY) }
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
@@ -570,7 +573,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
-                            chargingTimeline = analyticsSnapshot?.chargingTimeline ?: ChargingTimelineAnalyzer.Timeline.empty(),
+                            chargingTimeline = screenModels?.battery?.chargingTimeline ?: ChargingTimelineAnalyzer.Timeline.empty(),
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
@@ -601,7 +604,7 @@ private fun TelemetryProApp(
                     "Поездки" -> {
                         val zone = remember { java.time.ZoneId.of("Europe/Moscow") }
                         val today = java.time.LocalDate.now(zone)
-                        val report = analyticsSnapshot?.tripConsumption
+                        val report = screenModels?.trips?.consumption
                         val todaySummary = remember(report, today) {
                             report?.let { TripConsumptionAnalyzer.dailySummaryForDate(it, today) }
                         }
