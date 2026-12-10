@@ -230,7 +230,8 @@ class CoreApplicationRuntime(
         val batteryHistorySamples: List<com.evolute.telemetrypro.data.BatteryHistorySample>,
         val telemetryCaptureTimes: List<Long>,
         val socSamples: List<com.evolute.telemetrypro.data.SocSample>,
-        val currentDriving: Boolean?
+        val currentDriving: Boolean?,
+        val metricPresentations: List<MetricPresentation>
     )
 
     @Volatile
@@ -292,6 +293,9 @@ class CoreApplicationRuntime(
                     capturedAtMs = capturedAtMs,
                     telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
                 )
+                val metricPresentations = buildMetricPresentations(
+                    latest, capturedAtMs, nowMs, dashboard.batteryTempC, dashboard.outsideTempC
+                )
                 val result = AnalyticsSnapshot(
                     revision = analyticsRevision + 1L,
                     generatedAtMs = nowMs,
@@ -311,7 +315,8 @@ class CoreApplicationRuntime(
                     batteryHistorySamples = batteryHistorySamples.toList(),
                     telemetryCaptureTimes = telemetryCaptureTimes.toList(),
                     socSamples = socSamples.toList(),
-                    currentDriving = currentDriving
+                    currentDriving = currentDriving,
+                    metricPresentations = metricPresentations
                 )
                 db.setTransactionSuccessful()
                 analyticsRevision = result.revision
@@ -321,6 +326,61 @@ class CoreApplicationRuntime(
                 db.endTransaction()
             }
         }
+
+
+    /**
+     * Canonical presentation projection for dashboard and metric screens.
+     * Raw source quality is not currently persisted with normalized samples, so
+     * available values deliberately carry UNKNOWN quality rather than inventing VALID.
+     */
+    private fun buildMetricPresentations(
+        snapshot: TelemetrySnapshot?,
+        capturedAtMs: Long?,
+        nowMs: Long,
+        batteryTempC: Double?,
+        outsideTempC: Double?
+    ): List<MetricPresentation> {
+        val capturedAt = capturedAtMs?.let(java.time.Instant::ofEpochMilli)
+            ?: java.time.Instant.ofEpochMilli(nowMs)
+        val measuredAt = snapshot?.updatedAt?.let {
+            runCatching { java.time.Instant.parse(it) }.getOrNull()
+        }
+        val freshnessStatus = freshness.evaluate(measuredAt, java.time.Instant.ofEpochMilli(nowMs))
+        val ageSeconds = measuredAt?.let {
+            java.time.Duration.between(it, java.time.Instant.ofEpochMilli(nowMs)).seconds
+                .takeIf { age -> age >= 0L }
+        }
+        fun metric(id: String, value: Double?, unit: String): MetricPresentation {
+            val present = value?.takeIf { it.isFinite() }
+            val missing = present == null
+            val presentationStatus = when {
+                missing -> PresentationStatus.UNAVAILABLE
+                freshnessStatus == FreshnessStatus.STALE ||
+                    freshnessStatus == FreshnessStatus.TOO_OLD -> PresentationStatus.STALE
+                else -> PresentationStatus.AVAILABLE
+            }
+            return MetricPresentation(
+                metricId = id,
+                value = present,
+                unit = unit,
+                measuredAtUtc = measuredAt,
+                capturedAtUtc = capturedAt,
+                ageSeconds = ageSeconds,
+                quality = if (missing) DataQualityStatus.MISSING else DataQualityStatus.UNKNOWN,
+                freshness = if (missing) FreshnessStatus.UNKNOWN else freshnessStatus,
+                status = presentationStatus,
+                unavailableReason = if (missing) "METRIC_VALUE_UNAVAILABLE" else null,
+                definitionVersion = "evolute.metric.v1"
+            )
+        }
+        return listOf(
+            metric("vehicle.soc", snapshot?.soc, "%"),
+            metric("vehicle.odometer", snapshot?.odometer, "km"),
+            metric("vehicle.oem_range", snapshot?.stockRange, "km"),
+            metric("battery.temperature", batteryTempC, "°C"),
+            metric("vehicle.outside_temperature", outsideTempC, "°C")
+        )
+    }
 
     /** Return the last coherent read model; load one if the app has not refreshed yet. */
     fun analyticsSnapshot(): AnalyticsSnapshot =
