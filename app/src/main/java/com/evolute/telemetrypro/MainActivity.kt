@@ -159,16 +159,21 @@ class MainActivity : ComponentActivity() {
             }.onSuccess {
                 lifecycleScope.launch {
                     backupStatus = "Папка выбрана • создаём первую копию…"
-                    val result = withContext(Dispatchers.IO) {
-                        ExternalHistoryBackupStore.createNow(
-                            this@MainActivity,
-                            (application as EvoluteTelemetryApplication).coreRuntime.backupManager
-                        )
+                    val runtime = (application as EvoluteTelemetryApplication).coreRuntime
+                    val restored = withContext(Dispatchers.IO) {
+                        ExternalHistoryBackupStore.restoreLatestIfDatabaseEmpty(this@MainActivity, runtime.backupManager)
                     }
-                    backupStatus = if (result.success) {
-                        "Автокопирование включено • ${result.fileName}"
+                    if (restored?.success == true) {
+                        backupStatus = "История восстановлена • ${restored.fileName}"
                     } else {
-                        "Папка выбрана, но копия не создана: ${result.reasonCode}"
+                        val created = withContext(Dispatchers.IO) {
+                            ExternalHistoryBackupStore.createNow(this@MainActivity, runtime.backupManager)
+                        }
+                        backupStatus = if (created.success) {
+                            "Автокопирование включено • ${created.fileName}"
+                        } else {
+                            "Папка выбрана, но копия не создана: ${created.reasonCode}"
+                        }
                     }
                 }
             }.onFailure { error ->
