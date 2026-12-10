@@ -658,7 +658,7 @@ class SnapshotDbPersistenceTest {
         context.deleteDatabase("evolute_telemetry_pro.sqlite")
         val db = SnapshotDb.get(context)
         try {
-            val newerAt = Instant.parse("2026-12-10T08:10:00.100Z")
+            val newerAt = Instant.parse("2026-12-10T08:10:00.000100Z")
             val olderAt = Instant.parse("2026-12-10T08:10:00Z")
             fun raw(id: String, at: Instant) = RawObservation(
                 observationId = id,
