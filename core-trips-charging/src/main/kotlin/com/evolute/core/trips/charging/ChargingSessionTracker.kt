@@ -86,15 +86,6 @@ class ChargingSessionTracker(
     }
 
     @Synchronized
-    fun energyStopped(at: Instant): ChargingSessionRecord? {
-        val current = active ?: return null
-        val updated = current.copy(lastEnergyAtUtc = at, status = "CONNECTED")
-        repository?.saveChargingSession(updated)
-        active = updated
-        return updated
-    }
-
-    @Synchronized
     fun cableDisconnected(at: Instant): ChargingSessionRecord? {
         val current = active ?: return null
         val completed = current.copy(cableDisconnectedAtUtc = at, status = "COMPLETED")
