@@ -21,7 +21,12 @@ class JcaUpdateSignatureVerifier(
         val key = trustedSigner ?: return UpdateSignatureStatus.UNAVAILABLE
         if (candidate.signature.isEmpty()) return UpdateSignatureStatus.INVALID
         return try {
-            val verifier = Signature.getInstance("SHA256withECDSA")
+            val algorithm = when (key.algorithm.uppercase()) {
+                "EC", "ECDSA" -> "SHA256withECDSA"
+                "RSA" -> "SHA256withRSA"
+                else -> return UpdateSignatureStatus.INVALID
+            }
+            val verifier = Signature.getInstance(algorithm)
             verifier.initVerify(key)
             verifier.update(canonicalPayload(candidate))
             if (verifier.verify(candidate.signature)) UpdateSignatureStatus.VERIFIED
