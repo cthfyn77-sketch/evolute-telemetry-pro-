@@ -33,6 +33,7 @@ class SnapshotDb private constructor(context: Context) :
         db.execSQL("CREATE UNIQUE INDEX idx_samples_observation_id ON samples(observation_id) WHERE observation_id IS NOT NULL")
         db.execSQL("CREATE INDEX idx_samples_odo ON samples(odometer)")
         createRawObservationsTable(db)
+        ensureRawCaptureTimeColumn(db)
         createTripChargingTables(db)
         createOperationTable(db)
         createAuditTable(db)
@@ -137,7 +138,6 @@ class SnapshotDb private constructor(context: Context) :
             payload_json TEXT NOT NULL
         )""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_observations_source_time ON raw_observations(source_id, captured_at_utc)")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_observations_source_capture_ms ON raw_observations(source_id, captured_at_ms, observation_id)")
     }
 
     override fun append(observation: RawObservation): CoreResult<RawObservation> = synchronized(this) {
