@@ -324,13 +324,14 @@ class CoreApplicationRuntime(
         private fun metricPresentationsAt(nowMs: Long): List<MetricPresentation> {
             val now = java.time.Instant.ofEpochMilli(nowMs)
             val evaluator = FreshnessEvaluator()
+            val sourceOnline = dashboard.snapshot?.online == true
             return metricPresentations.map { metric ->
                 val currentFreshness = evaluator.evaluate(metric.measuredAtUtc, now)
                 val ageSeconds = metric.measuredAtUtc?.let {
                     java.time.Duration.between(it, now).seconds.takeIf { age -> age >= 0L }
                 }
                 val status = when {
-                    metric.value == null ||
+                    !sourceOnline || metric.value == null ||
                         metric.quality != DataQualityStatus.VALID -> PresentationStatus.UNAVAILABLE
                     currentFreshness == FreshnessStatus.FRESH -> PresentationStatus.AVAILABLE
                     currentFreshness == FreshnessStatus.STALE ||
@@ -342,6 +343,7 @@ class CoreApplicationRuntime(
                     freshness = currentFreshness,
                     status = status,
                     unavailableReason = when {
+                        !sourceOnline -> "TELEMETRY_SOURCE_OFFLINE"
                         metric.value == null -> "METRIC_VALUE_UNAVAILABLE"
                         metric.quality != DataQualityStatus.VALID -> "METRIC_QUALITY_NOT_VALID"
                         currentFreshness == FreshnessStatus.UNKNOWN -> "METRIC_TIMESTAMP_UNKNOWN"
