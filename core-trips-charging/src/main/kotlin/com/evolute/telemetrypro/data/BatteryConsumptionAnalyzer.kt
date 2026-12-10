@@ -30,6 +30,10 @@ object BatteryConsumptionAnalyzer {
         val currentTripPoints: List<Point> = emptyList()
     )
 
+    /** Filter a Core-owned series for the selected history window. */
+    fun sinceChargePoints(report: Report, cutoffAtMs: Long): List<Point> =
+        report.sinceChargePoints.filter { it.capturedAtMs >= cutoffAtMs }
+
     fun analyze(
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),
