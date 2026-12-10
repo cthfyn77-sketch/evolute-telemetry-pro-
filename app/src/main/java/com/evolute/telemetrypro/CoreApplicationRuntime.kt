@@ -243,6 +243,75 @@ class CoreApplicationRuntime(
         val currentDriving: Boolean?,
         val metricPresentations: List<MetricPresentation>
     ) {
+        /**
+         * Stable, revision-tagged contracts consumed by each application screen.
+         * All screen models are projections of this one immutable snapshot.
+         */
+        data class DashboardScreenModel(
+            val revision: Long,
+            val dashboard: DashboardSnapshot,
+            val metrics: List<MetricPresentation>
+        )
+
+        data class BatteryScreenModel(
+            val revision: Long,
+            val history: com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report,
+            val historySamples: List<com.evolute.telemetrypro.data.BatteryHistorySample>,
+            val socSamples: List<com.evolute.telemetrypro.data.SocSample>,
+            val chargingTimeline: com.evolute.telemetrypro.data.ChargingTimelineAnalyzer.Timeline,
+            val consumption: com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.Report
+        )
+
+        data class TripsScreenModel(
+            val revision: Long,
+            val history: com.evolute.telemetrypro.data.TripHistoryAnalyzer.Report,
+            val consumption: com.evolute.telemetrypro.data.TripConsumptionAnalyzer.Report,
+            val batteryComparison: com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.Report
+        )
+
+        data class ChargingScreenModel(
+            val revision: Long,
+            val history: com.evolute.telemetrypro.data.ChargingSessionAnalyzer.Report,
+            val timeline: com.evolute.telemetrypro.data.ChargingTimelineAnalyzer.Timeline
+        )
+
+        data class AnalyticsScreenModel(
+            val revision: Long,
+            val drivingEfficiency: com.evolute.telemetrypro.data.DrivingEfficiencyAnalyzer.Report,
+            val batteryConsumption: com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.Report,
+            val tripBatteryComparison: com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.Report
+        )
+
+        data class TechnicalScreenModel(
+            val revision: Long,
+            val latestTelemetry: TelemetrySnapshot?,
+            val metricPresentations: List<MetricPresentation>,
+            val telemetryCaptureTimes: List<Long>
+        )
+
+        data class ScreenModels(
+            val revision: Long,
+            val dashboard: DashboardScreenModel,
+            val battery: BatteryScreenModel,
+            val trips: TripsScreenModel,
+            val charging: ChargingScreenModel,
+            val analytics: AnalyticsScreenModel,
+            val technical: TechnicalScreenModel
+        )
+
+        fun screenModelsAt(nowMs: Long = System.currentTimeMillis()): ScreenModels = ScreenModels(
+            revision = revision,
+            dashboard = DashboardScreenModel(revision, dashboardAt(nowMs), metricPresentations),
+            battery = BatteryScreenModel(
+                revision, batteryHistory, batteryHistorySamples, socSamples,
+                chargingTimeline, batteryConsumption
+            ),
+            trips = TripsScreenModel(revision, tripHistory, tripConsumption, tripBatteryComparison),
+            charging = ChargingScreenModel(revision, chargingHistory, chargingTimeline),
+            analytics = AnalyticsScreenModel(revision, drivingEfficiency, batteryConsumption, tripBatteryComparison),
+            technical = TechnicalScreenModel(revision, dashboard.snapshot, metricPresentations, telemetryCaptureTimes)
+        )
+
         fun metricValue(metricId: String): Double? =
             metricPresentations.singleOrNull { it.metricId == metricId }
                 ?.takeIf {
