@@ -47,6 +47,7 @@ class ApiClient(private val tokens: TokenStore) {
             connectTimeout = 20_000
             readTimeout = 30_000
             instanceFollowRedirects = false
+            useCaches = false
             setRequestProperty("accept", "application/json")
             setRequestProperty("cache-control", "no-cache")
             setRequestProperty("x-device", "android")
@@ -80,9 +81,16 @@ class ApiClient(private val tokens: TokenStore) {
     ): JSONObject {
         val current = if (auth) tokens.get() ?: throw IOException("Требуется авторизация") else null
         val response = execute(path, method, body, current?.access)
-        if (response.code in PROTECTED_SESSION_RETRY_CODES && auth && retry) {
+        if (response.code == 401 && auth && retry) {
+            // 0.4.1 behavior: refresh only on unauthorized, never on a generic 403.
             refresh(current!!)
             return request(path, method, body, auth, false)
+        }
+        if (response.code == 401 && auth && !retry) {
+            tokens.clear()
+            throw AuthenticationRequiredException(
+                "Eva Assist отклонил запрос и после обновления сессии; требуется повторный вход"
+            )
         }
         if (response.code !in 200..299) {
             val detail = try {
@@ -115,11 +123,19 @@ class ApiClient(private val tokens: TokenStore) {
         else -> path.substringBeforeLast('/').ifBlank { "/" }
     }
 
-    /** Same SMS flow and endpoints as the working 0.4.1 implementation. */
-    fun requestOtp(phone: String, country: String = "RU") {
-        require(phone.matches(Regex("[0-9]{8,15}"))) {
+    /** Normalize Russian mobile numbers exactly as the working 0.4.1 login flow expects. */
+    private fun normalizePhone(value: String): String {
+        val digits = value.filter(Char::isDigit)
+        val normalized = if (digits.length == 11 && digits.startsWith("8")) "7" + digits.drop(1) else digits
+        require(normalized.matches(Regex("[0-9]{8,15}"))) {
             "Проверьте номер телефона: только цифры с кодом страны"
         }
+        return normalized
+    }
+
+    /** Same SMS flow and endpoints as the working 0.4.1 implementation. */
+    fun requestOtp(phone: String, country: String = "RU") {
+        val normalizedPhone = normalizePhone(phone)
         require(country.matches(Regex("[A-Za-z]{2}"))) {
             "Код страны должен состоять из двух букв"
         }
@@ -130,22 +146,20 @@ class ApiClient(private val tokens: TokenStore) {
             "/id-service/auth/sign-up",
             "POST",
             JSONObject()
-                .put("phone", phone)
-                .put("phoneCountry", country.lowercase())
+                .put("phone", normalizedPhone)
+                .put("phoneCountry", country.uppercase())
                 .put("capchaToken", ""),
             auth = false
         )
     }
 
     fun signIn(phone: String, code: String) {
-        require(phone.matches(Regex("[0-9]{8,15}"))) {
-            "Проверьте номер телефона: только цифры с кодом страны"
-        }
+        val normalizedPhone = normalizePhone(phone)
         require(code.matches(Regex("[0-9]{4,8}"))) { "Проверьте SMS-код" }
         val json = request(
             "/id-service/auth/sign-in",
             "POST",
-            JSONObject().put("phone", phone).put("code", code),
+            JSONObject().put("phone", normalizedPhone).put("code", code),
             auth = false
         )
         val access = json.optString("accessToken")
@@ -280,7 +294,6 @@ class ApiClient(private val tokens: TokenStore) {
 
     companion object {
         private val REFRESH_LOCK = Any()
-        private val PROTECTED_SESSION_RETRY_CODES = setOf(401, 403)
         internal val TERMINAL_REFRESH_CODES = setOf(400, 401, 403)
         private val SENSITIVE_FIELD = Regex(
             "(?i)(access.?token|refresh.?token|authorization|password|secret|imei|vin|phone|" +
