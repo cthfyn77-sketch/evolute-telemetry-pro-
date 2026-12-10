@@ -4,7 +4,6 @@ import com.evolute.core.collection.ObservationQualityEvaluator
 import com.evolute.core.contracts.*
 import com.evolute.telemetrypro.data.VehicleStatusResolver
 import com.evolute.telemetrypro.data.BatteryTemperatureParser
-import com.evolute.telemetrypro.data.OutsideTemperatureParser
 import org.json.JSONObject
 import java.time.Instant
 
