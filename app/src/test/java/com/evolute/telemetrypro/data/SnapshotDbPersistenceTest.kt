@@ -678,6 +678,7 @@ class SnapshotDbPersistenceTest {
             assertTrue(db.append(raw("older", olderAt)) is com.evolute.core.contracts.CoreResult.Success)
             assertFalse(db.isLatestRawObservation("older"))
             assertTrue(db.isLatestRawObservation("newer"))
+            assertEquals("newer", db.latest("evaassist-vehicle")?.observationId)
             assertFalse(db.isLatestRawObservation("unknown"))
         } finally {
             SnapshotDb.resetForTests()
