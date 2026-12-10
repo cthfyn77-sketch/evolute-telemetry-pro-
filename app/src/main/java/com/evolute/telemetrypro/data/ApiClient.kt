@@ -279,7 +279,8 @@ class ApiClient(private val tokens: TokenStore) {
     }
 
     companion object {
-        private val REFRESH_LOCK = Any()\n        private val PROTECTED_SESSION_RETRY_CODES = setOf(401, 403)
+        private val REFRESH_LOCK = Any()
+        private val PROTECTED_SESSION_RETRY_CODES = setOf(401, 403)
         internal val TERMINAL_REFRESH_CODES = setOf(400, 401, 403)
         private val SENSITIVE_FIELD = Regex(
             "(?i)(access.?token|refresh.?token|authorization|password|secret|imei|vin|phone|" +
