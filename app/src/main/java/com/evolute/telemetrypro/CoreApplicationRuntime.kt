@@ -217,6 +217,7 @@ class CoreApplicationRuntime(
      */
     data class AnalyticsSnapshot(
         val revision: Long,
+        val generatedAtMs: Long,
         val sampleCount: Long,
         val latestCapturedAtMs: Long?,
         val dashboard: DashboardSnapshot,
@@ -227,6 +228,7 @@ class CoreApplicationRuntime(
         val tripBatteryComparison: com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.Report,
         val batteryHistory: com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report,
         val batteryHistorySamples: List<com.evolute.telemetrypro.data.BatteryHistorySample>,
+        val telemetryCaptureTimes: List<Long>,
         val socSamples: List<com.evolute.telemetrypro.data.SocSample>,
         val currentDriving: Boolean?
     )
@@ -272,6 +274,7 @@ class CoreApplicationRuntime(
                 val count = snapshotDb.count()
                 val capturedAtMs = snapshotDb.latestCapturedAtMs()
                 val batteryHistorySamples = snapshotDb.batteryHistory()
+                val telemetryCaptureTimes = snapshotDb.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS)
                 val socSamples = snapshotDb.recentSocSamples(0L)
                 val tripBatterySamples = snapshotDb.tripBatterySamples()
                 val dashboard = DashboardSnapshot(
@@ -285,13 +288,11 @@ class CoreApplicationRuntime(
                     dailyMileageKm = homeMileage.dailyMileageKm,
                     distanceSinceLastChargeKm = homeMileage.distanceSinceLastChargeKm,
                     capturedAtMs = capturedAtMs,
-                    telemetryGaps = TelemetryGapAnalyzer.analyze(
-                        snapshotDb.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS),
-                        nowMs
-                    )
+                    telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
                 )
                 val result = AnalyticsSnapshot(
                     revision = analyticsRevision + 1L,
+                    generatedAtMs = nowMs,
                     sampleCount = count,
                     latestCapturedAtMs = capturedAtMs,
                     dashboard = dashboard,
@@ -306,6 +307,7 @@ class CoreApplicationRuntime(
                     ),
                     batteryHistory = com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(batteryHistorySamples),
                     batteryHistorySamples = batteryHistorySamples.toList(),
+                    telemetryCaptureTimes = telemetryCaptureTimes.toList(),
                     socSamples = socSamples.toList(),
                     currentDriving = currentDriving
                 )
@@ -323,8 +325,22 @@ class CoreApplicationRuntime(
         cachedAnalyticsSnapshot ?: refreshAnalyticsSnapshot()
 
     /** Home and all report tabs are now projections of the same Core analytics snapshot. */
-    fun dashboardSnapshot(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot =
-        refreshAnalyticsSnapshot(nowMs).dashboard
+    fun dashboardSnapshot(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
+        val cached = cachedAnalyticsSnapshot
+        if (cached != null && nowMs >= cached.generatedAtMs &&
+            nowMs - cached.generatedAtMs < ANALYTICS_SNAPSHOT_TTL_MS
+        ) {
+            val stillCharging = cached.dashboard.charging &&
+                cached.latestCapturedAtMs?.let {
+                    nowMs - it <= com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                } == true
+            return cached.dashboard.copy(
+                charging = stillCharging,
+                telemetryGaps = TelemetryGapAnalyzer.analyze(cached.telemetryCaptureTimes, nowMs)
+            )
+        }
+        return refreshAnalyticsSnapshot(nowMs).dashboard
+    }
 
     fun tripHistoryReport(nowMs: Long = System.currentTimeMillis()) =
         analyticsSnapshot().tripHistory
