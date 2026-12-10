@@ -138,7 +138,7 @@ class KeystoreSafetyTokenReplayStore(context: Context) : SafetyTokenReplayStore 
     }
 
     private fun <T> withLedgerLock(block: () -> T): T = synchronized(processLock) {
-        if (!lockFile.exists() && !lockFile.createNewFile()) {
+        if (!lockFile.exists() && !lockFile.createNewFile() && !lockFile.exists()) {
             throw IOException("Не удалось создать блокировку реестра Safety Token")
         }
         RandomAccessFile(lockFile, "rw").use { lockHandle ->
