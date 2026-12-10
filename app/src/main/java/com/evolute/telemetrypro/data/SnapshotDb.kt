@@ -202,7 +202,7 @@ class SnapshotDb private constructor(context: Context) :
 
     override fun latest(sourceId: String): RawObservation? =
         readableDatabase.rawQuery(
-            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=? ORDER BY captured_at_ms DESC,rowid DESC LIMIT 1",
+            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=? ORDER BY captured_at_ms DESC,captured_at_utc DESC,observation_id DESC LIMIT 1",
             arrayOf(sourceId)
         ).use { cursor -> if (cursor.moveToFirst()) readRawObservation(cursor) else null }
 
