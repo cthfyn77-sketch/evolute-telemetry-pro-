@@ -244,6 +244,7 @@ class CoreApplicationRuntime(
      */
     fun refreshAnalyticsSnapshot(nowMs: Long = System.currentTimeMillis()): AnalyticsSnapshot =
         synchronized(this) {
+            cachedAnalyticsSnapshot = null
             val db = snapshotDb.writableDatabase
             db.beginTransactionNonExclusive()
             try {
@@ -333,7 +334,7 @@ class CoreApplicationRuntime(
         ) {
             val stillCharging = cached.dashboard.charging &&
                 cached.latestCapturedAtMs?.let {
-                    nowMs - it <= com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                    (nowMs - it) in 0L..com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                 } == true
             return cached.dashboard.copy(
                 charging = stillCharging,
