@@ -251,7 +251,15 @@ class CoreApplicationRuntime(
             val revision: Long,
             val dashboard: DashboardSnapshot,
             val metrics: List<MetricPresentation>
-        )
+        ) {
+            fun metricValue(metricId: String): Double? =
+                metrics.singleOrNull { it.metricId == metricId }
+                    ?.takeIf {
+                        it.status == com.evolute.core.contracts.PresentationStatus.AVAILABLE ||
+                            it.status == com.evolute.core.contracts.PresentationStatus.STALE
+                    }
+                    ?.value
+        }
 
         data class BatteryScreenModel(
             val revision: Long,
@@ -260,7 +268,23 @@ class CoreApplicationRuntime(
             val socSamples: List<com.evolute.telemetrypro.data.SocSample>,
             val chargingTimeline: com.evolute.telemetrypro.data.ChargingTimelineAnalyzer.Timeline,
             val consumption: com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.Report
-        )
+        ) {
+            fun historyForPeriod(
+                periodMs: Long?,
+                nowMs: Long = System.currentTimeMillis()
+            ): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report {
+                if (periodMs == null) return history
+                val cutoff = nowMs - periodMs
+                val filtered = historySamples.filter { sample ->
+                    runCatching { java.time.Instant.parse(sample.capturedAt).toEpochMilli() >= cutoff }
+                        .getOrDefault(false)
+                }
+                return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(filtered)
+            }
+
+            fun socSamplesSince(sinceMs: Long): List<com.evolute.telemetrypro.data.SocSample> =
+                socSamples.filter { it.capturedAtMs >= sinceMs }
+        }
 
         data class TripsScreenModel(
             val revision: Long,
