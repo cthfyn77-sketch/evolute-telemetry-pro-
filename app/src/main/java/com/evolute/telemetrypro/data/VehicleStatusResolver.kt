@@ -15,7 +15,6 @@ object VehicleStatusResolver {
         DRIVING,
         CHARGING_WAIT,
         CHARGING,
-        CHARGING_PAUSED
     }
 
     fun ignitionOn(sensors: Map<String, String>): Boolean? = readBoolean(sensors, "isIgnitionOn")
@@ -26,11 +25,9 @@ object VehicleStatusResolver {
         sensors: Map<String, String>,
         energyActive: Boolean,
         cableConnected: Boolean = false,
-        energyPaused: Boolean = false
     ): State {
         // Charging state takes precedence over ignition and parking flags.
         if (energyActive) return State.CHARGING
-        if (cableConnected && energyPaused) return State.CHARGING_PAUSED
         if (cableConnected) return State.CHARGING_WAIT
 
         val ignitionOn = readBoolean(sensors, "isIgnitionOn") ?: return State.UNKNOWN
