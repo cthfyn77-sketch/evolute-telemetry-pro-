@@ -8,7 +8,7 @@ Android-приложение для мониторинга Evolute i-JOY. Packag
 
 - Вход в EvaAssist выполняется непосредственно в приложении по номеру телефона и SMS-коду.
 - Регион SMS-запроса зафиксирован как `RU`; поле выбора региона отсутствует.
-- Авторизация и запросы к EvaAssist выполняются встроенным Python-клиентом через Chaquopy; пакет `evaconnect` содержит реализацию протокола и обращается к `app.evassist.ru`. Termux, локальный bridge и ручной bridge-token не используются.
+- Авторизация и запросы к EvaAssist выполняются нативным Android-клиентом `HttpURLConnection` — тем же транспортом, что использовался в проверенной 0.4.1. Python/httpx/Chaquopy, Termux, локальный bridge и ручной bridge-token не используются.
 - Android-адаптер `EvaAssistTelemetrySource` получает телеметрию через `evaassist_android.fetch_telemetry`; токены обновляются через клиент и сохраняются в Android Keystore.
 - Access/refresh token хранятся зашифрованно AES-GCM в Android Keystore.
 - При HTTP 401 клиент один раз обновляет токены; новая пара refresh/access сохраняется в Android Keystore.
@@ -24,7 +24,7 @@ Android-приложение для мониторинга Evolute i-JOY. Packag
 
 ## Проверки и сборка
 
-Для ветки `work/0.4.2-evaassist-single-core` CI выполняет только проверки Python, Android и Core без сборки APK. APK не собирается до отдельного прямого запроса пользователя.
+Для ветки `work/0.4.2-evaassist-single-core` CI выполняет проверки Android и Core без сборки APK. APK не собирается до отдельного прямого запроса пользователя.
 
 
 ## Единый алгоритм запаса хода
