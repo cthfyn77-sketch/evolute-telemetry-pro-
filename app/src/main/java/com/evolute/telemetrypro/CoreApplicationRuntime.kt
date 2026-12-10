@@ -559,12 +559,12 @@ class CoreApplicationRuntime(
         analyticsSnapshot(nowMs).dashboardAt(nowMs)
 
     fun tripHistoryReport(nowMs: Long = System.currentTimeMillis()) =
-        analyticsSnapshot().tripHistory
+        analyticsSnapshot(nowMs).tripHistory
 
     fun currentDrivingState(): Boolean? = analyticsSnapshot().currentDriving
 
     fun homeMileageReport(nowMs: Long = System.currentTimeMillis()) =
-        analyticsSnapshot().dashboard.let { dashboard ->
+        analyticsSnapshot(nowMs).dashboardAt(nowMs).let { dashboard ->
             com.evolute.telemetrypro.data.HomeMileageAnalyzer.Result(
                 dailyMileageKm = dashboard.dailyMileageKm,
                 distanceSinceLastChargeKm = dashboard.distanceSinceLastChargeKm
@@ -581,7 +581,7 @@ class CoreApplicationRuntime(
     fun drivingEfficiencyReport() = analyticsSnapshot().drivingEfficiency
 
     fun batteryConsumptionReport(nowMs: Long = System.currentTimeMillis()) =
-        analyticsSnapshot().batteryConsumption
+        analyticsSnapshot(nowMs).batteryConsumption
 
     private fun resolveRangeSoc(
         latest: TelemetrySnapshot?,
