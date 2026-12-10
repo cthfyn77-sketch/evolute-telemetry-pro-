@@ -20,6 +20,7 @@ class VerifiedUpdatePackageInstallerTest {
     private class FakeSession(override val sessionId: Int = 42) : UpdatePackageInstallSession {
         val stagedBytes = ByteArrayOutputStream()
         var committed = false
+        var failCommit = false
         var abandoned = false
         var closed = false
 
@@ -31,7 +32,10 @@ class VerifiedUpdatePackageInstallerTest {
         }
 
         override fun fsync(output: OutputStream) = Unit
-        override fun commit() { committed = true }
+        override fun commit() {
+            if (failCommit) error("test commit failure")
+            committed = true
+        }
         override fun abandon() { abandoned = true }
         override fun close() { closed = true }
     }
@@ -86,6 +90,10 @@ class VerifiedUpdatePackageInstallerTest {
             assertFalse(factory.session.abandoned)
             assertTrue(factory.session.closed)
             assertEquals(com.evolute.core.update.UpdateState.APPLYING, coordinator.snapshot().state)
+            assertEquals(
+                com.evolute.core.update.UpdateState.APPLIED,
+                coordinator.completeInstallation(candidate.version, applied = true).state
+            )
         } finally {
             file.delete()
         }
@@ -139,4 +147,30 @@ class VerifiedUpdatePackageInstallerTest {
             file.delete()
         }
     }
+
+    @Test
+    fun failedPackageInstallerCommitMovesCoordinatorToRejected() {
+        val bytes = "test apk bytes".toByteArray()
+        val candidate = candidate(bytes)
+        val file = writePackage(bytes)
+        val factory = FakeSessionFactory().apply { session.failCommit = true }
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            UpdateSignatureVerifier { UpdateSignatureStatus.VERIFIED }
+        )
+
+        try {
+            val result = VerifiedUpdatePackageInstaller("com.example.app", coordinator, factory)
+                .submit(candidate, file, emptyMap(), emptyMap())
+
+            assertTrue(result is CoreResult.Failure)
+            assertEquals(com.evolute.core.update.UpdateState.REJECTED, coordinator.snapshot().state)
+            assertEquals("UPDATE_INSTALL_HANDOFF_FAILED", coordinator.snapshot().reasonCode)
+            assertTrue(factory.session.abandoned)
+        } finally {
+            file.delete()
+        }
+    }
+
+
 }
