@@ -22,7 +22,6 @@ import com.evolute.core.diagnostics.DiagnosticInput
 import com.evolute.core.diagnostics.DiagnosticReport
 import com.evolute.core.diagnostics.TelemetryHealth
 import com.evolute.core.observability.AuditTrail
-import com.evolute.core.security.SafetyTokenVerifier
 import com.evolute.core.update.JcaUpdateSignatureVerifier
 import com.evolute.core.update.UpdateCoordinator
 import com.evolute.core.update.UpdateCandidate
@@ -40,7 +39,6 @@ import com.evolute.telemetrypro.data.TelemetrySnapshot
 import com.evolute.telemetrypro.data.ChargingCableStateParser
 import com.evolute.telemetrypro.data.VehicleStatusResolver
 import org.json.JSONObject
-import com.evolute.telemetrypro.data.KeystoreSafetyTokenReplayStore
 import com.evolute.telemetrypro.data.PinnedSignerKeyLoader
 import com.evolute.telemetrypro.data.SnapshotBackupManager
 import com.evolute.telemetrypro.data.SnapshotDb
@@ -85,19 +83,12 @@ class CoreApplicationRuntime(
     }
     val configuration: ConfigurationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val compatibility = CompatibilityChecker()
-    /** Public verification material is release-controlled; missing certificates keep gates closed. */
-    private val safetyTokenSignerKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "safety_token_signer_cert")
-    }
     private val updateSignerKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         PinnedSignerKeyLoader.loadCertificatePublicKey(
             appContext,
             "update_signer_cert",
             PinnedSignerKeyLoader.PERMANENT_UPDATE_SIGNER_SHA256
         )
-    }
-    val safetyTokenVerifier: SafetyTokenVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        SafetyTokenVerifier(safetyTokenSignerKey, KeystoreSafetyTokenReplayStore(appContext))
     }
     val updateSignatureVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         JcaUpdateSignatureVerifier(updateSignerKey)
@@ -743,11 +734,6 @@ class CoreApplicationRuntime(
                 activeRestrictions = state.activeRestrictions,
                 components = listOf(
                     DiagnosticComponentStatus(
-                        "core-security",
-                        if (safetyTokenVerifier.signerKeyAvailable) ComponentHealth.READY else ComponentHealth.DEGRADED,
-                        if (safetyTokenVerifier.signerKeyAvailable) null else "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
-                    ),
-                    DiagnosticComponentStatus(
                         "core-operations",
                         when {
                             operationRecoveryVerified -> ComponentHealth.READY
@@ -821,7 +807,6 @@ class CoreApplicationRuntime(
         val architecture = graphValidator.validate(nodes, edges)
         val restrictions = if (architecture.acyclic) buildSet {
             if (!operationRecoverySucceeded) add("OPERATION_RECOVERY_FAILED")
-            if (!safetyTokenVerifier.signerKeyAvailable) add("SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED")
             if (!updateSignatureVerifier.signerKeyAvailable) add("UPDATE_SIGNER_KEY_NOT_PROVISIONED")
             if (!runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)) add("AUDIT_CHAIN_INVALID")
         } else setOf("ARCHITECTURE_GRAPH_INVALID")
