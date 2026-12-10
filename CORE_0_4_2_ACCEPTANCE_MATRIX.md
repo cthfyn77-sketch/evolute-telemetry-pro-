@@ -51,3 +51,11 @@ Known open gates:
 2. Do not modify main or the approved 0.4.1 baseline.
 3. No vehicle-control operations and no phone GPS.
 4. Every row must have implementation, automated test and (where applicable) field evidence before 0.4.2 is declared complete.
+
+
+## Follow-up verification — 2026-12-10
+
+- Latest previously green baseline was commit `38b10a51086ae742f5b579316cd442d1058a1fae` (Core no-APK #1224 and Android verification #1561 passed). These runs do not validate later commits.
+- Point 24 hardening: `KeystoreSafetyTokenReplayStore.consumeOnce` now serializes read-check-write across all store instances in the same Android process. An instance-local monitor could allow two verifier/store instances to race and both accept the same single-use token. This reduces same-process replay races; it is not a claim of cross-process atomicity or device-level validation.
+- Follow-up commit: `b69846b7fd2f828eadf8ca9bf261fd9c9e413674`. No workflow run has yet been reported for this commit; its CI status is pending.
+- Points 12, 18, 23–26 and 28 remain open/partial as described above. No APK was built and no vehicle/device test was performed.
