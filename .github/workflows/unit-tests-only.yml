@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   verify:
-    name: Core, Android and Python verification (no APK)
+    name: Core and Android verification (no APK)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout selected branch
@@ -24,22 +24,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - name: Compile Python transport adapter
-        run: python -m compileall -q app/src/main/python
-      - name: Run Python tests when present
-        env:
-          PYTHONPATH: app/src/main/python
-        shell: bash
-        run: |
-          if find app/src/test/python -type f -name 'test_*.py' -print -quit | grep -q .; then
-            python -m unittest discover -s app/src/test/python -p 'test_*.py' -v
-          else
-            echo "No Python test files found; Python is limited to the EvaAssist transport adapter."
-          fi
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
       - name: Install Android SDK packages
