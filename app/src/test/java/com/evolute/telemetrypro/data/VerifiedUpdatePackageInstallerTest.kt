@@ -52,13 +52,12 @@ class VerifiedUpdatePackageInstallerTest {
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
-    private fun candidate(bytes: ByteArray, signatureStatus: UpdateSignatureStatus = UpdateSignatureStatus.VERIFIED) =
-        UpdateCandidate(
-            version = "0.4.2",
-            packageDigest = digest(bytes),
-            signature = byteArrayOf(1),
-            requirements = emptyList()
-        ) to signatureStatus
+    private fun candidate(bytes: ByteArray) = UpdateCandidate(
+        version = "0.4.2",
+        packageDigest = digest(bytes),
+        signature = byteArrayOf(1),
+        requirements = emptyList()
+    )
 
     private fun writePackage(bytes: ByteArray): File =
         File.createTempFile("verified-update-", ".apk").apply { writeBytes(bytes) }
@@ -66,7 +65,7 @@ class VerifiedUpdatePackageInstallerTest {
     @Test
     fun commitsOnlyTheExactBytesWhoseDigestMatchesTheSignedCandidate() {
         val bytes = "test apk bytes".toByteArray()
-        val (candidate, _) = candidate(bytes)
+        val candidate = candidate(bytes)
         val file = writePackage(bytes)
         val factory = FakeSessionFactory()
         val coordinator = UpdateCoordinator(
@@ -95,7 +94,7 @@ class VerifiedUpdatePackageInstallerTest {
     fun abandonsSessionWhenStagedBytesDoNotMatchSignedDigest() {
         val signedBytes = "signed package".toByteArray()
         val downloadedBytes = "changed package".toByteArray()
-        val (candidate, _) = candidate(signedBytes)
+        val candidate = candidate(signedBytes)
         val file = writePackage(downloadedBytes)
         val factory = FakeSessionFactory()
         val coordinator = UpdateCoordinator(
