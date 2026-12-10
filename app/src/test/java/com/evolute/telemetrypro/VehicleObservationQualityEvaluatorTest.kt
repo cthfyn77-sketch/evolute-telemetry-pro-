@@ -3,9 +3,14 @@ package com.evolute.telemetrypro
 import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RawObservation
 import org.junit.Assert.assertEquals
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.junit.Test
 import java.time.Instant
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class VehicleObservationQualityEvaluatorTest {
     @Test
     fun assessesAllDashboardFieldsIndependently() {
