@@ -753,8 +753,7 @@ private fun TelemetryProApp(
                                         }
                                         val startSocLabel = trip.startSocPercent?.toInt()?.toString() ?: "—"
                                         val endSocLabel = trip.endSocPercent?.toInt()?.toString() ?: "—"
-                                        val batteryComparison = tripBatteryReport?.comparisons
-                                            ?.firstOrNull { it.tripStartedAtMs == trip.startedAtMs }
+                                        val batteryComparison = tripBatteryReport?.forTripStartedAt(trip.startedAtMs)
                                         val batteryTemperatureText = when {
                                             batteryComparison?.batteryTempStart != null &&
                                                 batteryComparison.batteryTempEnd != null ->
