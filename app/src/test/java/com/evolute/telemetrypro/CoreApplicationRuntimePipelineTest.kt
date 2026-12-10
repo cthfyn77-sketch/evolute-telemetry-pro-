@@ -434,4 +434,31 @@ class CoreApplicationRuntimePipelineTest {
         assertSame(secondModel, runtime.analyticsSnapshot())
     }
 
+
+    @Test
+    fun outOfOrderTelemetryIsStoredButCannotRewindActiveTripState() {
+        val newest = observation(
+            "ordered-newest", "2026-12-10T12:10:00Z",
+            soc = "80", odometer = "300",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val lateOlder = observation(
+            "ordered-older", "2026-12-10T12:05:00Z",
+            soc = "79", odometer = "299",
+            ignitionOn = false, parked = true, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(newest, lateOlder)))
+
+        val started = runtime.collectAndProcessOnce()
+        assertTrue(started.stateSignalsProcessed)
+        assertNotNull(runtime.trips.current())
+        val stale = runtime.collectAndProcessOnce()
+
+        assertFalse(stale.stateSignalsProcessed)
+        assertNotNull(runtime.trips.current())
+        assertEquals(2L, runtime.snapshotDb.count())
+        assertEquals(80.0, runtime.snapshotDb.latest()!!.soc, 0.001)
+        assertEquals(300.0, runtime.snapshotDb.latest()!!.odometer, 0.001)
+    }
+
 }
