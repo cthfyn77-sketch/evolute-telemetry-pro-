@@ -28,7 +28,22 @@ object BatteryHistoryAnalyzer {
         /** Net change from the first trusted reading to the latest reading in this period. */
         val change: Double
     )
-    data class Report(val metrics: List<Metric>, val alerts: List<String>)
+    data class Report(val metrics: List<Metric>, val alerts: List<String>) {
+        /** Selected, classified indicators are part of the Core read model, not UI path heuristics. */
+        val tractionBatteryTemperature: Metric?
+            get() = metrics.firstOrNull { metric ->
+                groupForPath(metric.path) == MetricGroup.TRACTION_BATTERY &&
+                    metric.path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                        .let { it.contains("batterytemp") || it.contains("tractionbatterytemp") || it.contains("packtemp") }
+            }
+
+        val auxiliaryBatteryVoltage: Metric?
+            get() = metrics.firstOrNull { metric ->
+                groupForPath(metric.path) == MetricGroup.AUXILIARY_BATTERY &&
+                    metric.path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                        .let { it.contains("voltage") || it.contains("volt") }
+            }
+    }
 
     private val terms = listOf(
         "voltage", "volt", "temperature", "temp", "coolant", "cabin", "interior",
