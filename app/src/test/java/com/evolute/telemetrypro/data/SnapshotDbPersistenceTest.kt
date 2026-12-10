@@ -558,6 +558,20 @@ class SnapshotDbPersistenceTest {
             val oldRecord = migrated.loadActiveTrip()
             assertNotNull(oldRecord)
             assertEquals(123.4, oldRecord!!.startOdometerKm!!, 0.001)
+            val migratedRawAt = Instant.parse("2026-12-10T07:00:00.100Z")
+            val migratedRaw = RawObservation(
+                observationId = "post-migration-raw",
+                sourceId = "evaassist",
+                schemaVersion = "1",
+                measuredAtUtc = migratedRawAt,
+                capturedAtUtc = migratedRawAt,
+                storedAtUtc = migratedRawAt,
+                values = emptyMap(),
+                payloadDigest = "post-migration-digest",
+                payloadJson = "{}"
+            )
+            assertTrue(migrated.append(migratedRaw) is com.evolute.core.contracts.CoreResult.Success)
+            assertTrue(migrated.isLatestRawObservation("post-migration-raw"))
 
             val noOdometer = com.evolute.core.contracts.TripRecord(
                 tripId = "state-only-trip",
