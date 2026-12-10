@@ -1,3 +1,7 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -60,13 +64,13 @@ val generateUpdateSignerCertificate by tasks.registering {
         require(keystoreFile.isFile) { "PERMANENT_SIGNING_KEYSTORE_NOT_FOUND" }
         val certificate = sequenceOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
             runCatching {
-                val keyStore = java.security.KeyStore.getInstance(type)
+                val keyStore = KeyStore.getInstance(type)
                 keystoreFile.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
-                keyStore.getCertificate(keyAlias) as? java.security.cert.X509Certificate
+                keyStore.getCertificate(keyAlias) as? X509Certificate
             }.getOrNull()
         } ?: error("PERMANENT_SIGNING_CERTIFICATE_NOT_FOUND")
 
-        val actualFingerprint = java.security.MessageDigest.getInstance("SHA-256")
+        val actualFingerprint = MessageDigest.getInstance("SHA-256")
             .digest(certificate.encoded)
             .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         val expectedFingerprint = "ee10dbf808f3362a5bc1a987a9c6c155a770c21e7bfcc53e2f482225c7ba8bcf"
