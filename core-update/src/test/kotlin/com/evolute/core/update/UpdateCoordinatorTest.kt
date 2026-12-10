@@ -121,4 +121,29 @@ class UpdateCoordinatorTest {
         assertEquals("UPDATE_SIGNATURE_INVALID", result.reasonCode)
     }
 
+
+    @Test
+    fun acceptsRsaSignatureWhenPinnedReleaseCertificateUsesRsa() {
+        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val unsigned = candidate()
+        val signature = Signature.getInstance("SHA256withRSA").run {
+            initSign(pair.private)
+            update(JcaUpdateSignatureVerifier.canonicalPayload(unsigned))
+            sign()
+        }
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(pair.public)
+        )
+
+        val result = coordinator.inspect(
+            unsigned.copy(signature = signature),
+            mapOf("core" to "1.0"),
+            emptyMap()
+        )
+
+        assertEquals(UpdateState.READY_TO_APPLY, result.state)
+    }
+
+
 }
