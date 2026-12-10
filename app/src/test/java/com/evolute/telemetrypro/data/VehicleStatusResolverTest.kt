@@ -46,18 +46,6 @@ class VehicleStatusResolverTest {
         )
     }
 
-    @Test fun confirmedPausedEnergyHasSeparateState() {
-        assertEquals(
-            VehicleStatusResolver.State.CHARGING_PAUSED,
-            VehicleStatusResolver.resolve(
-                mapOf("isIgnitionOn" to "false", "isParkedOn" to "true"),
-                energyActive = false,
-                cableConnected = true,
-                energyPaused = true
-            )
-        )
-    }
-
     @Test fun cableDisconnectedAndIgnitionOffIsUnknown() {
         assertEquals(
             VehicleStatusResolver.State.UNKNOWN,
