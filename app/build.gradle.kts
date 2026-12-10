@@ -85,7 +85,13 @@ val generateUpdateSignerCertificate by tasks.registering {
 
 android.sourceSets.getByName("main").res.srcDir(generatedUpdateSignerResDir)
 tasks.configureEach {
-    if (name.startsWith("merge") && name.endsWith("Resources")) {
+    val consumesAndroidResources =
+        (name.startsWith("generate") && name.endsWith("Resources")) ||
+        (name.startsWith("map") && name.endsWith("SourceSetPaths")) ||
+        (name.startsWith("merge") && name.endsWith("Resources")) ||
+        (name.startsWith("package") && name.endsWith("Resources")) ||
+        (name.startsWith("process") && name.endsWith("Resources"))
+    if (consumesAndroidResources) {
         dependsOn(generateUpdateSignerCertificate)
     }
 }
