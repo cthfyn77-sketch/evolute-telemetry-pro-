@@ -31,6 +31,60 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
+
+val generatedUpdateSignerResDir = layout.buildDirectory.dir("generated/update-signer-res")
+val generatedUpdateSignerCertificate = generatedUpdateSignerResDir.map {
+    it.file("raw/update_signer_cert.der")
+}
+
+/**
+ * The update verifier trusts the same permanent certificate Android uses to
+ * authenticate app updates. Only the public X.509 certificate is packaged;
+ * the private keystore remains in the release environment.
+ */
+val generateUpdateSignerCertificate by tasks.registering {
+    outputs.file(generatedUpdateSignerCertificate)
+    doLast {
+        val output = generatedUpdateSignerCertificate.get().asFile
+        val keystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
+        val storePassword = providers.environmentVariable("SIGNING_KEYSTORE_PASSWORD").orNull
+        val keyAlias = providers.environmentVariable("SIGNING_KEY_ALIAS").orNull
+
+        if (keystorePath.isNullOrBlank() || storePassword.isNullOrBlank() || keyAlias.isNullOrBlank()) {
+            output.delete()
+            logger.lifecycle("Permanent signing keystore unavailable; update signature verification remains fail-closed.")
+            return@doLast
+        }
+
+        val keystoreFile = file(keystorePath)
+        require(keystoreFile.isFile) { "PERMANENT_SIGNING_KEYSTORE_NOT_FOUND" }
+        val certificate = sequenceOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
+            runCatching {
+                val keyStore = java.security.KeyStore.getInstance(type)
+                keystoreFile.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
+                keyStore.getCertificate(keyAlias) as? java.security.cert.X509Certificate
+            }.getOrNull()
+        } ?: error("PERMANENT_SIGNING_CERTIFICATE_NOT_FOUND")
+
+        val actualFingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(certificate.encoded)
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        val expectedFingerprint = "ee10dbf808f3362a5bc1a987a9c6c155a770c21e7bfcc53e2f482225c7ba8bcf"
+        check(actualFingerprint == expectedFingerprint) {
+            "UPDATE_SIGNER_CERTIFICATE_FINGERPRINT_MISMATCH"
+        }
+
+        output.parentFile.mkdirs()
+        output.writeBytes(certificate.encoded)
+    }
+}
+
+android.sourceSets.getByName("main").res.srcDir(generatedUpdateSignerResDir)
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("Resources")) {
+        dependsOn(generateUpdateSignerCertificate)
+    }
+}
 chaquopy {
     defaultConfig {
         version = "3.12"
