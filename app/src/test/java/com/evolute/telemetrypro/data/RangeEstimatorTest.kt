@@ -24,9 +24,28 @@ class RangeEstimatorTest {
   val r=e.estimate(77.5,230.0)!!
   assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE,r.source)
  }
- @Test fun doesNotCombineSocChangesAcrossTelemetryGaps() {
+ @Test fun countsOdometerAndSocAcrossLongGapWhenSocDoesNotRise() {
   val e=RangeEstimator()
-  for(i in 0..3)e.add(RangeEstimator.Sample(100.0+i,80.0-i*0.5,if(i<2)i*15_000L else 300_000L+(i-2)*15_000L))
+  e.add(RangeEstimator.Sample(100.0,80.0,0L))
+  e.add(RangeEstimator.Sample(101.0,79.0,15_000L))
+  e.add(RangeEstimator.Sample(101.0,79.0,300_000L,online=false))
+  e.add(RangeEstimator.Sample(103.0,78.0,315_000L))
+  e.add(RangeEstimator.Sample(104.0,77.0,330_000L))
+  e.add(RangeEstimator.Sample(105.0,76.0,345_000L))
+  val r=e.estimate(76.0,230.0)!!
+  assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES,r.source)
+  assertEquals(101.333333, r.rangeKm, 0.001)
+  assertEquals(4.0, r.distanceWindowKm, 0.001)
+ }
+
+ @Test fun excludesLongGapWhenReconnectSocHasIncreased() {
+  val e=RangeEstimator()
+  e.add(RangeEstimator.Sample(100.0,80.0,0L))
+  e.add(RangeEstimator.Sample(101.0,79.0,15_000L))
+  e.add(RangeEstimator.Sample(101.0,79.0,300_000L,online=false))
+  e.add(RangeEstimator.Sample(103.0,80.0,315_000L))
+  e.add(RangeEstimator.Sample(104.0,79.0,330_000L))
+  e.add(RangeEstimator.Sample(105.0,78.0,345_000L))
   val r=e.estimate(78.0,230.0)!!
   assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE,r.source)
  }
