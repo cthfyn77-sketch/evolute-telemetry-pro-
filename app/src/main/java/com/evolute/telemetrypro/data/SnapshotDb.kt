@@ -202,7 +202,7 @@ class SnapshotDb private constructor(context: Context) :
 
     override fun latest(sourceId: String): RawObservation? =
         readableDatabase.rawQuery(
-            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=? ORDER BY captured_at_utc DESC,rowid DESC LIMIT 1",
+            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=? ORDER BY captured_at_ms DESC,rowid DESC LIMIT 1",
             arrayOf(sourceId)
         ).use { cursor -> if (cursor.moveToFirst()) readRawObservation(cursor) else null }
 
@@ -453,7 +453,7 @@ class SnapshotDb private constructor(context: Context) :
     /** Full local snapshots for trip-level battery comparisons; raw sensor JSON is preserved. */
     fun tripBatterySamples(limit: Int = 20_000): List<TripBatterySample> =
         readableDatabase.rawQuery(
-            "SELECT captured_ms,soc,online,charging,sensors_json FROM samples ORDER BY captured_ms DESC LIMIT ?",
+            "SELECT captured_ms,soc,online,charging,sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { cursor ->
             buildList {
