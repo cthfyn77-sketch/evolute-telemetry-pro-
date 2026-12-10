@@ -32,7 +32,7 @@ class EvaAssistTelemetrySource(
         } catch (error: AuthenticationRequiredException) {
             throw CollectionSourceException(
                 PollingFailureCategory.AUTHENTICATION,
-                error.message ?: "EVAASSIST_AUTHENTICATION_REQUIRED"
+                "AUTH_REQUIRED"
             )
         } catch (error: EvaAssistApiException) {
             val category = when {
@@ -41,11 +41,11 @@ class EvaAssistTelemetrySource(
                 error.statusCode >= 500 -> PollingFailureCategory.SERVER
                 else -> PollingFailureCategory.CONNECTION
             }
-            throw CollectionSourceException(category, error.message ?: "EVAASSIST_HTTP_ERROR")
+            throw CollectionSourceException(category, "EVAASSIST_HTTP_${error.statusCode}")
         } catch (error: IOException) {
             throw CollectionSourceException(
                 PollingFailureCategory.CONNECTION,
-                error.message ?: "EVAASSIST_CONNECTION_ERROR"
+                "EVAASSIST_CONNECTION_ERROR"
             )
         }
 
