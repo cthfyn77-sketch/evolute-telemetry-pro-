@@ -1,3 +1,7 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -28,6 +32,63 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+}
+
+val generatedUpdateSignerResDir = layout.buildDirectory.dir("generated/update-signer-res")
+val generatedUpdateSignerCertificate = generatedUpdateSignerResDir.map {
+    it.file("raw/update_signer_cert.der")
+}
+
+/** Package the public APK update signer certificate for detached update verification. */
+val generateUpdateSignerCertificate by tasks.registering {
+    outputs.file(generatedUpdateSignerCertificate)
+    outputs.upToDateWhen { false }
+    doLast {
+        val output = generatedUpdateSignerCertificate.get().asFile
+        val keystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
+        val storePassword = providers.environmentVariable("SIGNING_KEYSTORE_PASSWORD").orNull
+        val keyAlias = providers.environmentVariable("SIGNING_KEY_ALIAS").orNull
+
+        if (keystorePath.isNullOrBlank() || storePassword.isNullOrBlank() || keyAlias.isNullOrBlank()) {
+            output.delete()
+            logger.lifecycle("Permanent APK update signer unavailable; update verification remains fail-closed.")
+            return@doLast
+        }
+
+        val keystoreFile = file(keystorePath)
+        require(keystoreFile.isFile) { "PERMANENT_SIGNING_KEYSTORE_NOT_FOUND" }
+        val certificate = sequenceOf("JKS", "PKCS12").firstNotNullOfOrNull { type ->
+            runCatching {
+                val keyStore = KeyStore.getInstance(type)
+                keystoreFile.inputStream().use { keyStore.load(it, storePassword.toCharArray()) }
+                keyStore.getCertificate(keyAlias) as? X509Certificate
+            }.getOrNull()
+        } ?: error("PERMANENT_SIGNING_CERTIFICATE_NOT_FOUND")
+
+        val actualFingerprint = MessageDigest.getInstance("SHA-256")
+            .digest(certificate.encoded)
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        val expectedFingerprint = "ee10dbf808f3362a5bc1a987a9c6c155a770c21e7bfcc53e2f482225c7ba8bcf"
+        check(actualFingerprint == expectedFingerprint) {
+            "UPDATE_SIGNER_CERTIFICATE_FINGERPRINT_MISMATCH"
+        }
+
+        output.parentFile.mkdirs()
+        output.writeBytes(certificate.encoded)
+    }
+}
+
+android.sourceSets.getByName("main").res.srcDir(generatedUpdateSignerResDir)
+tasks.configureEach {
+    val consumesAndroidResources =
+        (name.startsWith("generate") && name.endsWith("Resources")) ||
+        (name.startsWith("map") && name.endsWith("SourceSetPaths")) ||
+        (name.startsWith("merge") && name.endsWith("Resources")) ||
+        (name.startsWith("package") && name.endsWith("Resources")) ||
+        (name.startsWith("process") && name.endsWith("Resources"))
+    if (consumesAndroidResources) {
+        dependsOn(generateUpdateSignerCertificate)
+    }
 }
 
 dependencies {
