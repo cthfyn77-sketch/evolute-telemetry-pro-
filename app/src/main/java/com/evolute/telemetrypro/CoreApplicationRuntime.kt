@@ -510,14 +510,13 @@ class CoreApplicationRuntime(
 
     fun tripConsumptionReport() = analyticsSnapshot().tripConsumption
 
-    fun telemetryGapReport(
-        nowMs: Long = System.currentTimeMillis(),
-        windowMs: Long = TelemetryGapAnalyzer.WINDOW_MS
-    ) = if (windowMs == TelemetryGapAnalyzer.WINDOW_MS &&
-        cachedAnalyticsSnapshot != null
-    ) cachedAnalyticsSnapshot!!.dashboard.telemetryGaps else TelemetryGapAnalyzer.analyze(
-        snapshotDb.captureTimesSince(nowMs - windowMs), nowMs
-    )
+    /**
+     * Compatibility accessor backed exclusively by the canonical analytics read model.
+     * A custom window is intentionally not accepted here: all screens must share the
+     * same captured telemetry window and revision.
+     */
+    fun telemetryGapReport(nowMs: Long = System.currentTimeMillis()) =
+        analyticsSnapshot(nowMs).dashboardAt(nowMs).telemetryGaps
 
     fun tripBatteryComparisonReport() = analyticsSnapshot().tripBatteryComparison
 
