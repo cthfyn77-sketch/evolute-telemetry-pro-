@@ -384,7 +384,9 @@ private fun TelemetryProApp(
     var refreshInFlight by remember { mutableStateOf(false) }
 
     fun metricValue(metricId: String): Double? =
-        metricPresentations.singleOrNull { it.metricId == metricId }?.value
+        metricPresentations.singleOrNull { it.metricId == metricId }
+            ?.takeIf { it.status == PresentationStatus.AVAILABLE || it.status == PresentationStatus.STALE }
+            ?.value
 
     fun refresh() {
         if (refreshInFlight) return
