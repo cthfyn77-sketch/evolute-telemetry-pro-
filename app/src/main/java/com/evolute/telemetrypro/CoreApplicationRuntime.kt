@@ -250,6 +250,22 @@ class CoreApplicationRuntime(
                         it.status == com.evolute.core.contracts.PresentationStatus.STALE
                 }
                 ?.value
+
+        fun batteryHistoryForPeriod(
+            periodMs: Long?,
+            nowMs: Long = System.currentTimeMillis()
+        ): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report {
+            if (periodMs == null) return batteryHistory
+            val cutoff = nowMs - periodMs
+            val filtered = batteryHistorySamples.filter { sample ->
+                runCatching { java.time.Instant.parse(sample.capturedAt).toEpochMilli() >= cutoff }
+                    .getOrDefault(false)
+            }
+            return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(filtered)
+        }
+
+        fun socSamplesSince(sinceMs: Long): List<com.evolute.telemetrypro.data.SocSample> =
+            socSamples.filter { it.capturedAtMs >= sinceMs }
     }
 
     @Volatile
@@ -497,20 +513,6 @@ class CoreApplicationRuntime(
     ) cachedAnalyticsSnapshot!!.dashboard.telemetryGaps else TelemetryGapAnalyzer.analyze(
         snapshotDb.captureTimesSince(nowMs - windowMs), nowMs
     )
-
-    fun batteryHistoryReport(periodMs: Long?): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report {
-        val model = analyticsSnapshot()
-        if (periodMs == null) return model.batteryHistory
-        val cutoff = System.currentTimeMillis() - periodMs
-        val filtered = model.batteryHistorySamples.filter { sample ->
-            runCatching { java.time.Instant.parse(sample.capturedAt).toEpochMilli() >= cutoff }
-                .getOrDefault(false)
-        }
-        return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(filtered)
-    }
-
-    fun recentSocSamples(sinceMs: Long) =
-        analyticsSnapshot().socSamples.filter { it.capturedAtMs >= sinceMs }
 
     fun tripBatteryComparisonReport() = analyticsSnapshot().tripBatteryComparison
 
