@@ -562,8 +562,8 @@ private fun TelemetryProApp(
                     ) { activeTab ->
                         when (activeTab) {
                     "Главная" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
-                        val noConnection = stale || snapshot?.online != true
+                        val noConnection = dashboard?.freshnessStatus != FreshnessStatus.FRESH ||
+                            snapshot?.online != true
                         val vehicleLabel = when {
                             noConnection -> "Нет связи"
                             else -> when (vehicleStatus) {
@@ -581,13 +581,13 @@ private fun TelemetryProApp(
                         }
                         HomeDashboard(
                             soc = metricValue("vehicle.soc"),
-                            batteryTempC = metricValue("battery.temperature") ?: batteryTempC,
+                            batteryTempC = metricValue("battery.temperature"),
                             consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
                             consumptionLabel = homeConsumption.label,
-                            outsideTempC = metricValue("vehicle.outside_temperature") ?: outsideTempC,
-                            dailyMileageKm = dailyMileageKm,
-                            distanceSinceLastChargeKm = distanceSinceLastChargeKm,
-                            rangeKm = estimate?.rangeKm,
+                            outsideTempC = metricValue("vehicle.outside_temperature"),
+                            dailyMileageKm = dashboard?.dailyMileageKm,
+                            distanceSinceLastChargeKm = dashboard?.distanceSinceLastChargeKm,
+                            rangeKm = dashboard?.rangeEstimate?.rangeKm,
                             stockRangeKm = metricValue("vehicle.oem_range"),
                             rangeDescription = rangeDescription,
                             odometer = metricValue("vehicle.odometer"),
@@ -1229,7 +1229,7 @@ private fun HomeDashboard(
             DashboardRangeTile(
                 title = "ЗАРЯД БАТАРЕИ",
                 value = socValue?.let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "${"%.1f".format(it)}%" } ?: "—",
-                detail = if (socValue == null) "Ожидание данных" else if (vehicleStatus == "Нет связи") "Последнее значение" else "Текущий заряд",
+                detail = if (socValue == null) "Нет актуальных данных" else "Текущий заряд",
                 progress = animatedSocProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false
