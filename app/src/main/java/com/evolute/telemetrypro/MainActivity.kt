@@ -212,8 +212,24 @@ class MainActivity : ComponentActivity() {
     private fun signIn(phone: String, code: String) {
         val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
         require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
-        apiClient.signIn(normalizedPhone, code.trim())
-        ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+        try {
+            apiClient.signIn(normalizedPhone, code.trim())
+            // Confirm the encrypted pair can be read back before starting the collector
+            // and changing the UI into its authenticated state.
+            val stored = tokenStore.get()
+                ?: throw IOException("Сессия Eva Assist не сохранилась в защищённом хранилище")
+            if (stored.access.isBlank() || stored.refresh.isBlank()) {
+                throw IOException("В защищённом хранилище отсутствует полная пара токенов")
+            }
+            CollectionDiagnostics.record(this, "Вход EvaAssist выполнен • защищённая сессия проверена", true)
+            ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+        } catch (error: Exception) {
+            val diagnosticCode = (error as? com.evolute.telemetrypro.data.EvaAssistApiException)
+                ?.let { "AUTH_LOGIN_HTTP_${it.statusCode}" }
+                ?: "AUTH_LOGIN_FAILED"
+            CollectionDiagnostics.record(this, "Ошибка входа EvaAssist • $diagnosticCode", false, diagnosticCode)
+            throw error
+        }
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
