@@ -73,6 +73,27 @@ class SnapshotDb private constructor(context: Context) :
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_samples_observation_id ON samples(observation_id) WHERE observation_id IS NOT NULL")
     }
 
+    /**
+     * Only the newest captured EvaAssist observation may advance live trip/charging state.
+     * Older observations remain in raw/history storage but cannot rewind runtime state.
+     */
+    @Synchronized
+    fun isLatestRawObservation(observationId: String): Boolean =
+        readableDatabase.rawQuery(
+            """
+                SELECT observation_id
+                FROM raw_observations
+                WHERE source_id = (
+                    SELECT source_id FROM raw_observations WHERE observation_id = ?
+                )
+                ORDER BY captured_at_utc DESC, observation_id DESC
+                LIMIT 1
+            """.trimIndent(),
+            arrayOf(observationId)
+        ).use { cursor ->
+            cursor.moveToFirst() && cursor.getString(0) == observationId
+        }
+
     @Synchronized
     fun hasSnapshotForObservation(observationId: String): Boolean =
         readableDatabase.rawQuery(
@@ -189,7 +210,7 @@ class SnapshotDb private constructor(context: Context) :
 
     private fun latestChargingState(): Boolean? =
         readableDatabase.rawQuery(
-            "SELECT charging FROM samples ORDER BY id DESC LIMIT 1", null
+            "SELECT charging FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
         ).use { cursor ->
             if (cursor.moveToFirst()) cursor.getInt(0) == 1 else null
         }
@@ -324,7 +345,7 @@ class SnapshotDb private constructor(context: Context) :
 
     /** Wall-clock capture time of the newest locally persisted telemetry sample. */
     fun latestCapturedAtMs(): Long? = readableDatabase.rawQuery(
-        "SELECT captured_ms FROM samples ORDER BY id DESC LIMIT 1", null
+        "SELECT captured_ms FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
     ).use { cursor ->
         if (cursor.moveToFirst()) cursor.getLong(0) else null
     }
@@ -424,7 +445,7 @@ class SnapshotDb private constructor(context: Context) :
     }
 
     fun latest(): TelemetrySnapshot? = readableDatabase.rawQuery(
-        "SELECT soc,odometer,stock_range,online,ready,api_updated_at,sensors_json FROM samples ORDER BY id DESC LIMIT 1", null
+        "SELECT soc,odometer,stock_range,online,ready,api_updated_at,sensors_json FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
     ).use { c ->
         if (!c.moveToFirst()) return null
         val fullResponse = org.json.JSONObject(c.getString(6))
