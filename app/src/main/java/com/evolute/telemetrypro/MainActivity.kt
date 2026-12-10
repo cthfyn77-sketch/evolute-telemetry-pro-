@@ -274,8 +274,7 @@ class MainActivity : ComponentActivity() {
                         diagnostics = CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
                     )
                 },
-                onBatteryHistory = { periodMs -> coreRuntime.batteryHistoryReport(periodMs) },
-                onSocSamples = { sinceMs -> coreRuntime.recentSocSamples(sinceMs) },
+
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
                 onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
@@ -302,8 +301,6 @@ private fun TelemetryProApp(
     onRequestOtp: suspend (String) -> Unit,
     onLogin: suspend (String, String) -> Unit,
     onRefresh: suspend () -> RefreshState,
-    onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
-    onSocSamples: suspend (Long) -> List<SocSample>,
     backupStatus: String,
     onCreateBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
@@ -383,31 +380,26 @@ private fun TelemetryProApp(
         }
     }
 
-    LaunchedEffect(session, tab, batteryPeriodMs, count) {
-        if (session && tab == "Батарея") {
+    LaunchedEffect(session, tab, batteryPeriodMs, count, analyticsSnapshot) {
+        val model = analyticsSnapshot
+        if (session && tab == "Батарея" && model != null) {
             batteryLoading = true
-            try {
-                batteryReport = withContext(Dispatchers.IO) { onBatteryHistory(batteryPeriodMs) }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось прочитать историю аккумулятора"
-            } finally {
-                batteryLoading = false
-            }
-        }
-    }
-
-    LaunchedEffect(session, tab, batteryPeriodMs, count) {
-        if (session && tab == "Батарея") {
-            val cutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
             socLoading = true
             try {
-                socSamples = withContext(Dispatchers.IO) { onSocSamples(cutoff) }
+                val cutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
+                val projections = withContext(Dispatchers.Default) {
+                    model.batteryHistoryForPeriod(batteryPeriodMs) to model.socSamplesSince(cutoff)
+                }
+                batteryReport = projections.first
+                socSamples = projections.second
             } catch (e: Exception) {
-                status = e.message ?: "Не удалось загрузить график SOC"
+                status = e.message ?: "Не удалось подготовить графики батареи"
             } finally {
+                batteryLoading = false
                 socLoading = false
             }
         } else {
+            batteryLoading = false
             socLoading = false
         }
     }
