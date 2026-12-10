@@ -80,7 +80,9 @@ class CollectorService : Service() {
                             "SOURCE_INVALID_DATA" -> "EvaAssist вернул некорректные данные"
                             else -> "Ошибка связи с EvaAssist"
                         }
-                        CollectionDiagnostics.record(this@CollectorService, message, false)
+                        CollectionDiagnostics.record(
+                            this@CollectorService, message, false, result.error.diagnosticCode
+                        )
                         updateNotification(message)
                     }
                     is CoreResult.Rejected -> {
