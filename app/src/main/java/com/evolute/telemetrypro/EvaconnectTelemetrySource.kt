@@ -36,7 +36,7 @@ class EvaAssistTelemetrySource(
             )
         } catch (error: EvaAssistApiException) {
             val category = when {
-                error.statusCode == 401 || error.statusCode == 403 -> PollingFailureCategory.AUTHENTICATION
+                error.statusCode == 401 -> PollingFailureCategory.AUTHENTICATION
                 error.statusCode == 429 -> PollingFailureCategory.RATE_LIMITED
                 error.statusCode >= 500 -> PollingFailureCategory.SERVER
                 else -> PollingFailureCategory.CONNECTION
