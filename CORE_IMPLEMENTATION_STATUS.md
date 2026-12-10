@@ -1,6 +1,6 @@
 # Evolute Telemetry Core 0.4.2 — implementation status
 
-Status: IN PROGRESS. Current branch `work/0.4.2-evaassist-single-core`, HEAD `fa2d04db68cbbcb265a5ef4ed766995e6995fea8`. Core no-APK workflow #1223 and Android verification workflow #1560 have been triggered and are pending. Earlier Android verification #1554 passed on the preceding HEAD `8a0136dd1b47b6460fce4b616bb102e1c1141d86`; it is not evidence for the current HEAD. No APK was built. This branch is a development candidate, not an approved baseline and has not been field-verified.
+Status: IN PROGRESS. Current branch `work/0.4.2-evaassist-single-core`, HEAD `0354587fe7db2634e26711345607a72da5e9e591`. Core no-APK workflow #1227 and Android verification workflow #1564 passed on this HEAD. Android APK job was skipped; no APK was built. Earlier Android verification #1554 passed on the preceding HEAD `8a0136dd1b47b6460fce4b616bb102e1c1141d86`; it is not evidence for the current HEAD. No APK was built. This branch is a development candidate, not an approved baseline and has not been field-verified.
 
 ## Latest implementation delta
 
@@ -56,3 +56,12 @@ Status: IN PROGRESS. Current branch `work/0.4.2-evaassist-single-core`, HEAD `fa
 - Change committed as `b69846b7fd2f828eadf8ca9bf261fd9c9e413674`. The last green CI results belong to the parent commit; no CI run is currently associated with this follow-up commit, so do not treat it as verified yet.
 - The Safety Token issuer certificate remains externally provisioned and absent. The protected-operation production flow remains fail-closed until issuer trust and operation-gate integration are completed.
 - No APK build, merge, or changes to `main` were performed.
+
+
+## Latest verification — 2026-12-10
+
+- HEAD `0354587fe7db2634e26711345607a72da5e9e591`: Core no-APK workflow #1227 passed; Android verification #1564 passed; APK build job skipped.
+- Intermediate Core run #1225 failed at external Gradle plugin resolution (`com.chaquo.python:17.2.0`); the subsequent #1227 run passed. Do not treat #1225 as a code-test failure on the current HEAD.
+- Replay-store hardening for point 24 is included in the tested HEAD, but cross-process locking and real Android Keystore persistence remain unverified.
+- Point 23 remains blocked pending the genuine Safety Token issuer certificate and a real protected-operation execution path. No synthetic signer certificate is acceptable.
+- PR #67 remains open and unmerged. `main` and approved 0.4.1 baseline were not changed. No APK was built.
