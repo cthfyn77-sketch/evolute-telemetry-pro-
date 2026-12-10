@@ -409,6 +409,10 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(firstModel.sampleCount, dashboard.count)
         assertEquals(firstModel.revision, runtime.analyticsSnapshot().revision)
         assertSame(firstModel, runtime.analyticsSnapshot())
+        runtime.dashboardSnapshot(
+            Instant.parse("2026-12-10T08:00:31Z").toEpochMilli()
+        )
+        assertSame(firstModel, runtime.analyticsSnapshot())
 
         runtime.collectAndProcessOnce()
         val secondModel = runtime.analyticsSnapshot()
