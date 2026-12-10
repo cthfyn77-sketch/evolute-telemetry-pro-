@@ -78,8 +78,12 @@ class VerifiedUpdatePackageInstallerTest {
         )
 
         try {
-            val result = VerifiedUpdatePackageInstaller("com.example.app", coordinator, factory)
-                .submit(candidate, file, emptyMap(), emptyMap())
+            val result = VerifiedUpdatePackageInstaller(
+                "com.example.app",
+                coordinator,
+                factory,
+                persistState = { _, _, _ -> true }
+            ).submit(candidate, file, emptyMap(), emptyMap())
 
             assertTrue(result is CoreResult.Pending)
             assertEquals("android-package-installer:42", (result as CoreResult.Pending).operationId)
@@ -112,8 +116,12 @@ class VerifiedUpdatePackageInstallerTest {
         )
 
         try {
-            val result = VerifiedUpdatePackageInstaller("com.example.app", coordinator, factory)
-                .submit(candidate, file, emptyMap(), emptyMap())
+            val result = VerifiedUpdatePackageInstaller(
+                "com.example.app",
+                coordinator,
+                factory,
+                persistState = { _, _, _ -> true }
+            ).submit(candidate, file, emptyMap(), emptyMap())
 
             assertTrue(result is CoreResult.Rejected)
             assertFalse(factory.session.committed)
