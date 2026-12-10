@@ -154,7 +154,12 @@ class CoreApplicationRuntime(
         version: String,
         applied: Boolean,
         reasonCode: String? = null
-    ) = updateCoordinator.completeInstallation(version, applied, reasonCode)
+    ): UpdateSnapshot {
+        if (updateCoordinator.snapshot().state != UpdateState.APPLYING) {
+            updateCoordinator.restoreApplying(version)
+        }
+        return updateCoordinator.completeInstallation(version, applied, reasonCode)
+    }
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SnapshotBackupManager(appContext)
