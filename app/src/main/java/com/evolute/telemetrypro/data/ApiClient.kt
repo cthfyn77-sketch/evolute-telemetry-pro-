@@ -80,7 +80,7 @@ class ApiClient(private val tokens: TokenStore) {
     ): JSONObject {
         val current = if (auth) tokens.get() ?: throw IOException("Требуется авторизация") else null
         val response = execute(path, method, body, current?.access)
-        if (response.code == 401 && auth && retry) {
+        if (response.code in PROTECTED_SESSION_RETRY_CODES && auth && retry) {
             refresh(current!!)
             return request(path, method, body, auth, false)
         }
@@ -95,7 +95,7 @@ class ApiClient(private val tokens: TokenStore) {
             } catch (_: Exception) {
                 ""
             }
-            val safePath = path.substringBeforeLast('/')
+            val safePath = diagnosticPath(path)
             throw EvaAssistApiException(
                 response.code,
                 "Eva Assist HTTP ${response.code}: $safePath" +
@@ -103,6 +103,16 @@ class ApiClient(private val tokens: TokenStore) {
             )
         }
         return if (response.body.isBlank()) JSONObject() else JSONObject(response.body)
+    }
+
+    /** Redact dynamic vehicle identifiers while retaining the exact API stage in diagnostics. */
+    private fun diagnosticPath(path: String): String = when {
+        path == "/id-service/info" -> path
+        path.startsWith("/id-service/auth/") -> path
+        path == "/car-service/car/v2/search" -> path
+        path.startsWith("/car-service/car/v2/") -> "/car-service/car/v2/{vehicle}"
+        path.startsWith("/client-bff-service/telemetry/") -> "/client-bff-service/telemetry/{vehicle}"
+        else -> path.substringBeforeLast('/').ifBlank { "/" }
     }
 
     /** Same SMS flow and endpoints as the working 0.4.1 implementation. */
@@ -269,7 +279,7 @@ class ApiClient(private val tokens: TokenStore) {
     }
 
     companion object {
-        private val REFRESH_LOCK = Any()
+        private val REFRESH_LOCK = Any()\n        private val PROTECTED_SESSION_RETRY_CODES = setOf(401, 403)
         internal val TERMINAL_REFRESH_CODES = setOf(400, 401, 403)
         private val SENSITIVE_FIELD = Regex(
             "(?i)(access.?token|refresh.?token|authorization|password|secret|imei|vin|phone|" +
