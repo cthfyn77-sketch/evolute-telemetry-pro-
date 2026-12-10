@@ -38,6 +38,9 @@ object TripBatteryComparisonAnalyzer {
     }
 
     data class Report(val comparisons: List<Comparison>) {
+        fun forTripStartedAt(startedAtMs: Long): Comparison? =
+            comparisons.singleOrNull { it.tripStartedAtMs == startedAtMs }
+
         companion object { fun empty() = Report(emptyList()) }
     }
 
