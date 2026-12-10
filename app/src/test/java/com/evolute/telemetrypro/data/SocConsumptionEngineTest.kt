@@ -74,20 +74,22 @@ class SocConsumptionEngineTest {
     }
 
     @Test
-    fun odometerRollbackAcrossGapIsExcludedEvenWhenNetDistanceIsPositive() {
+    fun odometerRollbackIsExcludedAndNextValidBaselineResumes() {
         val result = SocConsumptionEngine.analyze(
             listOf(
                 sample(1, 100.0, 80.0),
                 sample(2, 99.0, 79.0),
-                sample(10, 102.0, 78.0),
-                sample(11, 104.0, 77.0)
+                sample(3, 101.0, 78.0),
+                sample(4, 103.0, 77.0)
             )
         )
 
         assertEquals(1, result.excludedIntervalCount)
-        assertEquals(1, result.intervals.size)
-        assertEquals(2.0, result.intervals.single().distanceKm, 0.0001)
-        assertEquals(1.0, result.intervals.single().socDropPercent, 0.0001)
+        assertEquals(2, result.intervals.size)
+        assertEquals(2.0, result.intervals[0].distanceKm, 0.0001)
+        assertEquals(1.0, result.intervals[0].socDropPercent, 0.0001)
+        assertEquals(2.0, result.intervals[1].distanceKm, 0.0001)
+        assertEquals(1.0, result.intervals[1].socDropPercent, 0.0001)
     }
 
 }
