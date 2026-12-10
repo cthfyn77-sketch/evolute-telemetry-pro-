@@ -48,6 +48,9 @@ val generatedUpdateSignerCertificate = generatedUpdateSignerResDir.map {
  */
 val generateUpdateSignerCertificate by tasks.registering {
     outputs.file(generatedUpdateSignerCertificate)
+    // Always re-read the keystore and re-check the pinned fingerprint; do not
+    // reuse a stale generated certificate if the signing material ever changes.
+    outputs.upToDateWhen { false }
     doLast {
         val output = generatedUpdateSignerCertificate.get().asFile
         val keystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
