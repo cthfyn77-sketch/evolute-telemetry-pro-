@@ -30,6 +30,12 @@ class BatteryTemperatureParserTest {
         )
     }
 
+    @Test fun rejectsTemperaturesOutsideQualityBounds() {
+        assertNull(BatteryTemperatureParser.parse(mapOf("batteryTemp" to "101")))
+        assertNull(BatteryTemperatureParser.parse(mapOf("batteryTemp" to "-51")))
+        assertNull(BatteryTemperatureParser.parseJson("""{"sensors":{"batteryTemp":200}}"""))
+    }
+
     @Test fun missingOrMalformedBatteryTemperatureRemainsUnknown() {
         assertNull(BatteryTemperatureParser.parse(mapOf("outsideTemp" to "10")))
         assertNull(BatteryTemperatureParser.parseJson("""{"batteryTemperature":"unknown"}"""))
