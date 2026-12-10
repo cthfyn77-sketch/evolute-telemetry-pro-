@@ -146,4 +146,35 @@ class UpdateCoordinatorTest {
     }
 
 
+
+    @Test
+    fun updateStateMovesFromReadyThroughApplyingToApplied() {
+        val pair = keyPair()
+        val unsigned = candidate()
+        val signed = unsigned.copy(signature = sign(pair, unsigned))
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            JcaUpdateSignatureVerifier(pair.public)
+        )
+        assertEquals(
+            UpdateState.READY_TO_APPLY,
+            coordinator.inspect(signed, mapOf("core" to "1.0"), emptyMap()).state
+        )
+
+        assertEquals(UpdateState.APPLYING, coordinator.markApplying(signed.version).state)
+        assertEquals(
+            UpdateState.APPLIED,
+            coordinator.completeInstallation(signed.version, applied = true).state
+        )
+    }
+
+    @Test
+    fun updateStateRejectsStaleOrOutOfOrderInstallResult() {
+        val coordinator = UpdateCoordinator(CompatibilityChecker())
+        val result = coordinator.completeInstallation("1.0", applied = true)
+        assertEquals(UpdateState.UNKNOWN, result.state)
+        assertEquals("UPDATE_RESULT_STATE_MISMATCH", result.reasonCode)
+    }
+
+
 }
