@@ -52,7 +52,7 @@ class VerifiedUpdatePackageInstallerTest {
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
-    private fun candidate(bytes: ByteArray) = UpdateCandidate(
+    private fun buildCandidate(bytes: ByteArray) = UpdateCandidate(
         version = "0.4.2",
         packageDigest = digest(bytes),
         signature = byteArrayOf(1),
@@ -65,7 +65,7 @@ class VerifiedUpdatePackageInstallerTest {
     @Test
     fun commitsOnlyTheExactBytesWhoseDigestMatchesTheSignedCandidate() {
         val bytes = "test apk bytes".toByteArray()
-        val candidate = candidate(bytes)
+        val candidate = buildCandidate(bytes)
         val file = writePackage(bytes)
         val factory = FakeSessionFactory()
         val coordinator = UpdateCoordinator(
@@ -119,7 +119,7 @@ class VerifiedUpdatePackageInstallerTest {
     @Test
     fun abandonsStagedPackageWhenReleaseSignatureIsInvalid() {
         val bytes = "test apk bytes".toByteArray()
-        val (candidate, _) = candidate(bytes)
+        val candidate = buildCandidate(bytes)
         val file = writePackage(bytes)
         val factory = FakeSessionFactory()
         val coordinator = UpdateCoordinator(
