@@ -4,7 +4,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:name=".EvoluteTelemetryApplication"
         android:allowBackup="false"
@@ -19,6 +18,5 @@
             </intent-filter>
         </activity>
         <service android:name=".CollectorService" android:exported="false" android:foregroundServiceType="dataSync" />
-        <receiver android:name=".data.UpdatePackageInstallResultReceiver" android:exported="false" />
     </application>
 </manifest>
