@@ -102,7 +102,7 @@ class CoreApplicationRuntime(
     }
     val collectionManager: CollectionManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         CollectionManager(
-            telemetrySourceOverride ?: EvaAssistTelemetrySource(KeystoreTokenStore(appContext)),
+            telemetrySourceOverride ?: EvaconnectTelemetrySource(appContext, KeystoreTokenStore(appContext)),
             snapshotDb,
             observationQualityEvaluator
         )

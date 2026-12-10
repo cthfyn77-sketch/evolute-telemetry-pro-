@@ -79,6 +79,8 @@ import com.evolute.telemetrypro.data.ChargingTimelineAnalyzer
 import com.evolute.telemetrypro.data.DrivingEfficiencyAnalyzer
 import com.evolute.telemetrypro.data.KeystoreTokenStore
 import com.evolute.telemetrypro.data.ApiClient
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.IOException
@@ -125,7 +127,6 @@ private data class RefreshState(
 
 class MainActivity : ComponentActivity() {
     private lateinit var tokenStore: KeystoreTokenStore
-    private lateinit var apiClient: ApiClient
     private var backupStatus by mutableStateOf("Резервная копия ещё не создавалась")
 
     private val backupExportLauncher = registerForActivityResult(
@@ -203,19 +204,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun ensurePython() {
+        if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
+    }
+
     private fun requestSms(phone: String) {
         val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
         require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
-        apiClient.requestOtp(normalizedPhone, "RU")
+        ensurePython()
+        val raw = Python.getInstance().getModule("evaconnect_android")
+            .callAttr("request_otp", normalizedPhone, "RU").toString()
+        val result = JSONObject(raw)
+        if (!result.optBoolean("ok", false)) {
+            throw IOException(result.optString("error", "Не удалось отправить SMS"))
+        }
     }
 
     private fun signIn(phone: String, code: String) {
         val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
         require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
-        // Persist the successful SMS session before starting background collection.
-        // A foreground-service launch failure must not be reported as a failed login:
-        // otherwise the UI stays on the SMS screen even though valid tokens are stored.
-        apiClient.signIn(normalizedPhone, code.trim())
+        ensurePython()
+        val raw = Python.getInstance().getModule("evaconnect_android")
+            .callAttr("sign_in", normalizedPhone, code.trim()).toString()
+        val result = JSONObject(raw)
+        if (!result.optBoolean("ok", false)) {
+            val httpStatus = result.optInt("http_status", 0)
+            val errorType = result.optString("error_type").takeIf { it.isNotBlank() }
+            val detail = result.optString("error", "Сервер не подтвердил SMS-авторизацию")
+            val diagnostic = buildString {
+                append("EVACONNECT sign-in")
+                if (httpStatus > 0) append(" • HTTP ").append(httpStatus)
+                if (errorType != null) append(" • ").append(errorType)
+                append(": ").append(detail)
+            }
+            throw IOException(diagnostic)
+        }
+        val access = result.optString("access_token")
+        val refresh = result.optString("refresh_token")
+        if (access.isBlank() || refresh.isBlank()) {
+            throw IOException("EVACONNECT не вернул пару токенов")
+        }
+        tokenStore.save(ApiClient.Tokens(
+            access, refresh,
+            result.optString("user_id").takeIf { it.isNotBlank() },
+            result.optString("user_token").takeIf { it.isNotBlank() },
+            result.optString("widget_id").takeIf { it.isNotBlank() }
+        ))
+        // Persist the SMS session before starting collection; service failure must not undo login.
         runCatching {
             ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
         }.onFailure { error ->
@@ -232,7 +267,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = KeystoreTokenStore(this)
-        apiClient = ApiClient(tokenStore)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }

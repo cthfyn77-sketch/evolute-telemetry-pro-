@@ -6,6 +6,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.chaquo.python")
 }
 android {
     namespace = "com.evolute.telemetrypro"
@@ -32,6 +33,13 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+}
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        buildPython("python3.12")
+        pip { install("httpx==0.28.1") }
+    }
 }
 
 val generatedUpdateSignerResDir = layout.buildDirectory.dir("generated/update-signer-res")
