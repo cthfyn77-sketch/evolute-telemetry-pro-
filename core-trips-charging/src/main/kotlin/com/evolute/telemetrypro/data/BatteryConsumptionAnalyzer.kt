@@ -6,6 +6,8 @@ import java.time.ZoneId
 /** Battery consumption from measured SOC-change events; road distance comes from TripHistoryAnalyzer. */
 object BatteryConsumptionAnalyzer {
     const val BATTERY_CAPACITY_KWH = 52.0
+    /** Core fallback before enough accepted SOC-distance evidence exists. */
+    const val CORE_BASELINE_KM_PER_SOC_PERCENT = 3.5
     private val MOSCOW = ZoneId.of("Europe/Moscow")
 
     data class Point(
@@ -195,6 +197,33 @@ object BatteryConsumptionAnalyzer {
                 currentTripPoints += Point(
                     distanceKm = currentTrip.distanceKm,
                     consumptionKwhPer100Km = currentTripLastPoint.consumptionKwhPer100Km,
+                    capturedAtMs = currentTrip.endedAtMs,
+                    estimated = true
+                )
+            }
+        }
+
+        // Every trip chart starts at trip-relative 0 km. Until the first accepted
+        // SOC-distance observation, use the Core fallback of 3.5 km per 1% SOC
+        // (52 kWh / 3.5 = 14.86 kWh/100 km) and mark it as estimated.
+        // If no SOC event exists yet, extend that fallback to the current odometer
+        // distance so the graph still represents the whole trip rather than vanishing.
+        if (currentTrip != null) {
+            val baselineConsumption = consumptionFrom(CORE_BASELINE_KM_PER_SOC_PERCENT)
+            val firstPoint = currentTripPoints.firstOrNull()
+            currentTripPoints.add(
+                0,
+                Point(
+                    distanceKm = 0.0,
+                    consumptionKwhPer100Km = baselineConsumption,
+                    capturedAtMs = currentTrip.startedAtMs,
+                    estimated = true
+                )
+            )
+            if (currentTripPoints.size == 1 && currentTrip.distanceKm > 0.0001) {
+                currentTripPoints += Point(
+                    distanceKm = currentTrip.distanceKm,
+                    consumptionKwhPer100Km = baselineConsumption,
                     capturedAtMs = currentTrip.endedAtMs,
                     estimated = true
                 )
