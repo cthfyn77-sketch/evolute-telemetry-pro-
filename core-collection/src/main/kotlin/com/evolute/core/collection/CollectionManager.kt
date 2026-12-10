@@ -30,9 +30,17 @@ class CollectionManager(
    }
    return CoreResult.Success(CollectionReceipt(persisted.value,qualityEvaluator.assess(persisted.value),duplicate))
   } catch (e:CollectionSourceException) {
-   return CoreResult.Failure(CoreError(CoreErrorCode.UNAVAILABLE,"SOURCE_${e.category.name}"))
+   return CoreResult.Failure(CoreError(
+    CoreErrorCode.UNAVAILABLE,
+    "SOURCE_${e.category.name}",
+    diagnosticCode = e.reasonCode.takeIf { it.matches(Regex("[A-Z0-9_]{1,80}")) }
+   ))
   } catch (_:Exception) {
-   return CoreResult.Failure(CoreError(CoreErrorCode.UNAVAILABLE,"SOURCE_CONNECTION"))
+   return CoreResult.Failure(CoreError(
+    CoreErrorCode.UNAVAILABLE,
+    "SOURCE_CONNECTION",
+    diagnosticCode = "SOURCE_UNEXPECTED_EXCEPTION"
+   ))
   } finally { polling.set(false) }
  }
  fun delayAfter(result:CoreResult<CollectionReceipt>):Long?=when(result) {
