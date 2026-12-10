@@ -775,6 +775,35 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun updateInstallStateAndAuditSurviveProcessDatabaseReopen() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val digest = "a".repeat(64)
+        try {
+            var db = SnapshotDb.get(context)
+            assertTrue(db.saveUpdateInstallState("0.4.3", digest, "APPLYING"))
+            assertEquals("APPLYING", db.updateInstallState("0.4.3")?.state)
+            SnapshotDb.resetForTests()
+
+            db = SnapshotDb.get(context)
+            val restored = db.updateInstallState("0.4.3")
+            assertNotNull(restored)
+            assertEquals(digest, restored!!.packageDigest)
+            assertEquals("APPLYING", restored.state)
+
+            assertTrue(db.saveUpdateInstallState("0.4.3", digest, "APPLIED"))
+            assertEquals("APPLIED", db.updateInstallState("0.4.3")?.state)
+            assertFalse(db.saveUpdateInstallState("0.4.3", digest, "APPLIED"))
+            assertTrue(db.verifyAuditIntegrity())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
     @Test
     fun qualityAssessmentPersistenceFailureIsRejected() {
         val context = RuntimeEnvironment.getApplication()
