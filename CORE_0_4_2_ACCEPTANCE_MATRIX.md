@@ -70,3 +70,11 @@ Known open gates:
 - The intermediate Core run #1225 failed while resolving the external Gradle plugin artifact `com.chaquo.python:17.2.0`; subsequent run #1227 completed successfully, so this transient dependency-resolution failure is not the current result.
 - The point-24 process-wide replay-store lock is included in this verified HEAD. CI success does not establish cross-process atomicity or real-device Keystore persistence.
 - `main` and approved 0.4.1 baseline remain unchanged; PR #67 remains open and unmerged.
+
+
+## Additional backup requirement — uninstall survival (2026-12-10)
+
+| ID | Requirement | Implementation | Evidence / status |
+|---|---|---|---|
+| BACKUP-02 | Trip, charging and telemetry history survives application uninstall and can be restored after reinstall | User-selected SAF folder outside app-private storage; periodic versioned ZIP snapshots; newest-valid-generation restore on first folder re-selection when the new database is empty; three generations retained | Source wired in `ExternalHistoryBackupStore`, `MainActivity` and `CollectorService`. CI and device tests are pending. SAF permission must be granted again after reinstall. Archives are unencrypted by explicit user choice; SHA-256 is corruption detection, not keyed authentication. |
+
