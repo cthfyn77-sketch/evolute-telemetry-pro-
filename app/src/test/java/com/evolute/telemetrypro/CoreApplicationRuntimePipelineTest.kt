@@ -684,7 +684,7 @@ class CoreApplicationRuntimePipelineTest {
         assertNull(stale.dashboard.metricValue("vehicle.odometer"))
         assertNull(stale.dashboard.metricValue("vehicle.oem_range"))
         assertNull(stale.dashboard.metricValue("battery.temperature"))
-        assertNull(stale.dashboard.rangeEstimate)
+        assertNull(stale.dashboard.dashboard.rangeEstimate)
         assertNull(stale.dashboard.dashboard.dailyMileageKm)
         assertNull(stale.dashboard.dashboard.distanceSinceLastChargeKm)
         assertNull(stale.dashboard.dashboard.batteryTempC)
