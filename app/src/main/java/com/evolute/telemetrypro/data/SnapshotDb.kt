@@ -120,6 +120,7 @@ class SnapshotDb private constructor(context: Context) :
             SET captured_at_ms = CAST((julianday(captured_at_utc) - 2440587.5) * 86400000 AS INTEGER)
             WHERE captured_at_ms = 0
         """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_observations_source_capture_ms ON raw_observations(source_id, captured_at_ms, observation_id)")
     }
 
     private fun createRawObservationsTable(db: SQLiteDatabase) {
@@ -136,6 +137,7 @@ class SnapshotDb private constructor(context: Context) :
             payload_json TEXT NOT NULL
         )""")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_observations_source_time ON raw_observations(source_id, captured_at_utc)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_observations_source_capture_ms ON raw_observations(source_id, captured_at_ms, observation_id)")
     }
 
     override fun append(observation: RawObservation): CoreResult<RawObservation> = synchronized(this) {
