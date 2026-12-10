@@ -11,12 +11,16 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
     override fun assess(observation: RawObservation): DataQualityAssessment {
         val soc = observation.values["soc"]?.toDoubleOrNull()
         val odometer = observation.values["odometer"]?.toDoubleOrNull()
-        val socStatus = if (soc != null && soc.isFinite() && soc in 0.0..100.0) {
-            DataQualityStatus.VALID
-        } else DataQualityStatus.INVALID
-        val odoStatus = if (odometer != null && odometer.isFinite() && odometer >= 0.0) {
-            DataQualityStatus.VALID
-        } else DataQualityStatus.INVALID
+        val socStatus = when {
+            soc == null -> DataQualityStatus.MISSING
+            soc.isFinite() && soc in 0.0..100.0 -> DataQualityStatus.VALID
+            else -> DataQualityStatus.INVALID
+        }
+        val odoStatus = when {
+            odometer == null -> DataQualityStatus.MISSING
+            odometer.isFinite() && odometer >= 0.0 -> DataQualityStatus.VALID
+            else -> DataQualityStatus.INVALID
+        }
         val stockRange = observation.values["stock_range"]?.toDoubleOrNull()
         val stockRangeStatus = when {
             stockRange == null -> DataQualityStatus.MISSING
@@ -60,7 +64,7 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
         }
         val status = when {
             !online -> DataQualityStatus.SUSPECT
-            socStatus == DataQualityStatus.INVALID || odoStatus == DataQualityStatus.INVALID ->
+            socStatus != DataQualityStatus.VALID || odoStatus != DataQualityStatus.VALID ->
                 if (lifecycleEvidenceAvailable) DataQualityStatus.SUSPECT else DataQualityStatus.INVALID
             else -> DataQualityStatus.VALID
         }
