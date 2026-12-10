@@ -19,5 +19,6 @@
             </intent-filter>
         </activity>
         <service android:name=".CollectorService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <receiver android:name=".data.UpdatePackageInstallResultReceiver" android:exported="false" />
     </application>
 </manifest>
