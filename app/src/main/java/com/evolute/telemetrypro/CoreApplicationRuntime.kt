@@ -489,9 +489,12 @@ class CoreApplicationRuntime(
         fun metric(id: String, value: Double?, unit: String, fieldName: String? = null): MetricPresentation {
             val present = value?.takeIf { it.isFinite() }
             val missing = present == null
-            val fieldQuality = if (missing) DataQualityStatus.MISSING
-                else fieldName?.let { qualityAssessment?.fieldStatuses?.get(it) }
-                    ?: DataQualityStatus.UNKNOWN
+            val assessedFieldQuality = fieldName?.let { qualityAssessment?.fieldStatuses?.get(it) }
+            val fieldQuality = when {
+                assessedFieldQuality == DataQualityStatus.INVALID -> DataQualityStatus.INVALID
+                missing -> assessedFieldQuality ?: DataQualityStatus.MISSING
+                else -> assessedFieldQuality ?: DataQualityStatus.UNKNOWN
+            }
             val presentationStatus = when {
                 missing || fieldQuality == DataQualityStatus.INVALID ||
                     fieldQuality == DataQualityStatus.MISSING -> PresentationStatus.UNAVAILABLE
@@ -509,7 +512,11 @@ class CoreApplicationRuntime(
                 quality = fieldQuality,
                 freshness = if (missing) FreshnessStatus.UNKNOWN else freshnessStatus,
                 status = presentationStatus,
-                unavailableReason = if (missing) "METRIC_VALUE_UNAVAILABLE" else null,
+                unavailableReason = when {
+                    fieldQuality == DataQualityStatus.INVALID -> "METRIC_VALUE_INVALID"
+                    missing -> "METRIC_VALUE_UNAVAILABLE"
+                    else -> null
+                },
                 definitionVersion = "evolute.metric.v1"
             )
         }
