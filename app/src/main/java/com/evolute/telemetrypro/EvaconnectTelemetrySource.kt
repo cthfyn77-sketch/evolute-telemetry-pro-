@@ -41,7 +41,7 @@ class EvaAssistTelemetrySource(
                 error.statusCode >= 500 -> PollingFailureCategory.SERVER
                 else -> PollingFailureCategory.CONNECTION
             }
-            throw CollectionSourceException(category, "EVAASSIST_HTTP_${error.statusCode}")
+            throw CollectionSourceException(category, "EVAASSIST_${error.stage}_HTTP_${error.statusCode}")
         } catch (error: IOException) {
             throw CollectionSourceException(
                 PollingFailureCategory.CONNECTION,
