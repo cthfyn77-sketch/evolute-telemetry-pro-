@@ -39,6 +39,36 @@ class TripConsumptionAnalyzerDisplayTest {
         assertEquals(listOf(finished), report.completedTripsForList)
     }
 
+    @Test fun coreSelectsCompletedTripsByStartDateForPeriod() {
+        val zone = java.time.ZoneId.of("UTC")
+        val todayAt = java.time.Instant.parse("2026-12-10T08:00:00Z").toEpochMilli()
+        val yesterdayAt = java.time.Instant.parse("2026-12-09T20:00:00Z").toEpochMilli()
+        val today = summary(todayAt, todayAt + 60_000L)
+        val yesterday = summary(yesterdayAt, yesterdayAt + 60_000L)
+        val report = TripConsumptionAnalyzer.Report(listOf(yesterday, today), emptyList())
+        val selected = TripConsumptionAnalyzer.completedTripsForPeriod(
+            report,
+            TripHistoryPeriod.Filter.TODAY,
+            java.time.Instant.parse("2026-12-10T12:00:00Z").toEpochMilli(),
+            zone
+        )
+        assertEquals(listOf(today), selected)
+    }
+
+    @Test fun coreResolvesDailySummaryByDate() {
+        val date = java.time.LocalDate.parse("2026-12-10")
+        val summary = TripConsumptionAnalyzer.DailySummary(
+            date = date,
+            tripCount = 2,
+            totalDistanceKm = 31.0,
+            averageConsumptionKwhPer100Km = 15.2,
+            averageSpeedKmh = 42.0,
+            distanceMeasuredTripCount = 1
+        )
+        val report = TripConsumptionAnalyzer.Report(emptyList(), listOf(summary))
+        assertEquals(summary, TripConsumptionAnalyzer.dailySummaryForDate(report, date))
+    }
+
     @Test fun emptyReportHasNoPinnedTrip() {
         val report = TripConsumptionAnalyzer.Report(emptyList(), emptyList())
         assertNull(report.displayedTrip)
