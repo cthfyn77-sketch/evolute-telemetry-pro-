@@ -39,7 +39,6 @@ import com.evolute.telemetrypro.data.TelemetrySnapshot
 import com.evolute.telemetrypro.data.ChargingCableStateParser
 import com.evolute.telemetrypro.data.VehicleStatusResolver
 import org.json.JSONObject
-import com.evolute.telemetrypro.data.PinnedSignerKeyLoader
 import com.evolute.telemetrypro.data.SnapshotBackupManager
 import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.VerifiedUpdatePackageInstaller
@@ -83,15 +82,10 @@ class CoreApplicationRuntime(
     }
     val configuration: ConfigurationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val compatibility = CompatibilityChecker()
-    private val updateSignerKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        PinnedSignerKeyLoader.loadCertificatePublicKey(
-            appContext,
-            "update_signer_cert",
-            PinnedSignerKeyLoader.PERMANENT_UPDATE_SIGNER_SHA256
-        )
-    }
+    // Publisher certificate and pinned fingerprint were explicitly removed.
+    // Update signature verification remains fail-closed until a new trust model is defined.
     val updateSignatureVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        JcaUpdateSignatureVerifier(updateSignerKey)
+        JcaUpdateSignatureVerifier(null)
     }
     val updateCoordinator = UpdateCoordinator(compatibility, updateSignatureVerifier)
 
@@ -743,11 +737,6 @@ class CoreApplicationRuntime(
                         operationRecoveryFailureCode
                     ),
                     DiagnosticComponentStatus(
-                        "core-update",
-                        if (updateSignatureVerifier.signerKeyAvailable) ComponentHealth.READY else ComponentHealth.DEGRADED,
-                        if (updateSignatureVerifier.signerKeyAvailable) null else "UPDATE_SIGNER_KEY_NOT_PROVISIONED"
-                    ),
-                    DiagnosticComponentStatus(
                         "core-persistence",
                         if (auditIntegrity) ComponentHealth.READY else ComponentHealth.UNAVAILABLE,
                         if (auditIntegrity) null else "AUDIT_CHAIN_INVALID"
@@ -807,7 +796,6 @@ class CoreApplicationRuntime(
         val architecture = graphValidator.validate(nodes, edges)
         val restrictions = if (architecture.acyclic) buildSet {
             if (!operationRecoverySucceeded) add("OPERATION_RECOVERY_FAILED")
-            if (!updateSignatureVerifier.signerKeyAvailable) add("UPDATE_SIGNER_KEY_NOT_PROVISIONED")
             if (!runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)) add("AUDIT_CHAIN_INVALID")
         } else setOf("ARCHITECTURE_GRAPH_INVALID")
         val readiness = when {
