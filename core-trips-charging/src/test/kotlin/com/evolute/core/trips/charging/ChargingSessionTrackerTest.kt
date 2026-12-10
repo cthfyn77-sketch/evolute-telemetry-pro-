@@ -72,6 +72,22 @@ class ChargingSessionTrackerTest {
         assertEquals(at.plusSeconds(180), repository.loadChargingSessions().single().lastEnergyAtUtc)
     }
 
+
+    @Test
+    fun tinySocFluctuationsAndSocDropsDoNotCountAsEnergyTransfer() {
+        val tracker = ChargingSessionTracker()
+        val at = Instant.EPOCH
+        tracker.observeTelemetry(true, 80.0, at)
+        tracker.observeTelemetry(true, 79.9, at.plusSeconds(30))
+        assertNull(tracker.current()!!.firstEnergyAtUtc)
+
+        tracker.observeTelemetry(true, 79.94, at.plusSeconds(60))
+        assertNull(tracker.current()!!.firstEnergyAtUtc)
+
+        tracker.observeTelemetry(true, 79.99, at.plusSeconds(90))
+        assertEquals(at.plusSeconds(90), tracker.current()!!.firstEnergyAtUtc)
+    }
+
     @Test fun unknownCableStateBreaksSocAdjacencyWithoutEndingSession() {
         val tracker = ChargingSessionTracker()
         val at = Instant.EPOCH
