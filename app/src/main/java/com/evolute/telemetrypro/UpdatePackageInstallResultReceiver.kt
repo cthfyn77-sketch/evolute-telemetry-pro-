@@ -23,7 +23,10 @@ class UpdatePackageInstallResultReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent
             }
-            confirmationIntent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(context::startActivity)
+            if (confirmationIntent != null) {
+                confirmationIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(confirmationIntent)
+            }
             return
         }
 
