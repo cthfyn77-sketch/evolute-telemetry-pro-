@@ -111,19 +111,6 @@ private val Muted = Color(0xFF9FB0BA)
 
 private data class RefreshState(
     val analytics: CoreApplicationRuntime.AnalyticsSnapshot,
-    val snapshot: TelemetrySnapshot?,
-    val charging: Boolean,
-    val vehicleStatus: VehicleStatusResolver.State,
-    val count: Long,
-    val estimate: RangeEstimator.Estimate?,
-    val homeConsumption: HomeConsumptionAnalyzer.Result,
-    val batteryTempC: Double?,
-    val outsideTempC: Double?,
-    val dailyMileageKm: Double?,
-    val distanceSinceLastChargeKm: Double?,
-    val capturedAtMs: Long?,
-    val telemetryGaps: TelemetryGapAnalyzer.Report,
-    val metricPresentations: List<MetricPresentation>,
     val diagnostics: String
 )
 
@@ -284,21 +271,8 @@ class MainActivity : ComponentActivity() {
                     val analytics = coreRuntime.analyticsSnapshot()
                     val dashboard = analytics.dashboard
                     RefreshState(
-                        analytics,
-                        dashboard.snapshot,
-                        dashboard.charging,
-                        dashboard.vehicleStatus,
-                        dashboard.count,
-                        dashboard.rangeEstimate,
-                        dashboard.homeConsumption,
-                        dashboard.batteryTempC,
-                        dashboard.outsideTempC,
-                        dashboard.dailyMileageKm,
-                        dashboard.distanceSinceLastChargeKm,
-                        dashboard.capturedAtMs,
-                        dashboard.telemetryGaps,
-                        analytics.metricPresentations,
-                        CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
+                        analytics = analytics,
+                        diagnostics = CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
                     )
                 },
                 onBatteryHistory = { periodMs -> coreRuntime.batteryHistoryReport(periodMs) },
@@ -345,27 +319,27 @@ private fun TelemetryProApp(
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EvaAssist сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
     var analyticsSnapshot by remember { mutableStateOf<CoreApplicationRuntime.AnalyticsSnapshot?>(null) }
-    var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
-    var charging by remember { mutableStateOf(false) }
-    var vehicleStatus by remember { mutableStateOf(VehicleStatusResolver.State.UNKNOWN) }
-    var count by remember { mutableLongStateOf(0L) }
-    var capturedAtMs by remember { mutableStateOf<Long?>(null) }
-    var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
-    var metricPresentations by remember { mutableStateOf<List<MetricPresentation>>(emptyList()) }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
-    var homeConsumption by remember { mutableStateOf(HomeConsumptionAnalyzer.Result.empty()) }
-    var batteryTempC by remember { mutableStateOf<Double?>(null) }
-    var outsideTempC by remember { mutableStateOf<Double?>(null) }
-    var dailyMileageKm by remember { mutableStateOf<Double?>(null) }
-    var distanceSinceLastChargeKm by remember { mutableStateOf<Double?>(null) }
+    val dashboard = analyticsSnapshot?.dashboard
+    val snapshot = dashboard?.snapshot
+    val charging = dashboard?.charging == true
+    val vehicleStatus = dashboard?.vehicleStatus ?: VehicleStatusResolver.State.UNKNOWN
+    val count = dashboard?.count ?: 0L
+    val capturedAtMs = dashboard?.capturedAtMs
+    val telemetryGaps = dashboard?.telemetryGaps ?: TelemetryGapAnalyzer.Report.empty()
+    val metricPresentations = analyticsSnapshot?.metricPresentations.orEmpty()
+    val estimate = dashboard?.rangeEstimate
+    val homeConsumption = dashboard?.homeConsumption ?: HomeConsumptionAnalyzer.Result.empty()
+    val batteryTempC = dashboard?.batteryTempC
+    val outsideTempC = dashboard?.outsideTempC
+    val dailyMileageKm = dashboard?.dailyMileageKm
+    val distanceSinceLastChargeKm = dashboard?.distanceSinceLastChargeKm
     var batteryPeriodMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
     var selectedVoltageIndex by rememberSaveable { mutableIntStateOf(0) }
-    val tripReport = analyticsSnapshot?.tripHistory
     val tripBatteryReport = analyticsSnapshot?.tripBatteryComparison
     val chargingReport = analyticsSnapshot?.chargingHistory
     val efficiencyReport = analyticsSnapshot?.drivingEfficiency
@@ -386,19 +360,6 @@ private fun TelemetryProApp(
             try {
                 val result = withContext(Dispatchers.IO) { onRefresh() }
                 analyticsSnapshot = result.analytics
-                snapshot = result.snapshot
-                charging = result.charging
-                vehicleStatus = result.vehicleStatus
-                count = result.count
-                estimate = result.estimate
-                homeConsumption = result.homeConsumption
-                batteryTempC = result.batteryTempC
-                outsideTempC = result.outsideTempC
-                dailyMileageKm = result.dailyMileageKm
-                distanceSinceLastChargeKm = result.distanceSinceLastChargeKm
-                capturedAtMs = result.capturedAtMs
-                telemetryGaps = result.telemetryGaps
-                metricPresentations = result.metricPresentations
                 diagnostics = result.diagnostics
                 clockNowMs = System.currentTimeMillis()
                 status = if (snapshot == null) "Ожидание первого снимка телеметрии" else "Локальная история обновлена"
