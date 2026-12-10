@@ -530,7 +530,6 @@ private fun TelemetryProApp(
                             else -> when (vehicleStatus) {
                                 VehicleStatusResolver.State.CHARGING -> "Зарядка"
                                 VehicleStatusResolver.State.CHARGING_WAIT -> "Кабель подключён"
-                                VehicleStatusResolver.State.CHARGING_PAUSED -> "Зарядка приостановлена"
                                 VehicleStatusResolver.State.PARKED -> "Стоит"
                                 VehicleStatusResolver.State.DRIVING -> "В пути"
                                 VehicleStatusResolver.State.UNKNOWN -> "На связи"
