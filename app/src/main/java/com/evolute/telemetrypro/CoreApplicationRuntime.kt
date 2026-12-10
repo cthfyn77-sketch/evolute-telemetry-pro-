@@ -356,8 +356,11 @@ class CoreApplicationRuntime(
                 } == true
             return dashboard.copy(
                 charging = stillCharging,
-                vehicleStatus = if (stillCharging) VehicleStatusResolver.State.CHARGING else
-                    VehicleStatusResolver.resolve(dashboard.snapshot?.sensors.orEmpty(), false),
+                vehicleStatus = VehicleStatusResolver.resolve(
+                    dashboard.snapshot?.sensors.orEmpty(),
+                    energyActive = stillCharging,
+                    cableConnected = ChargingCableStateParser.parse(dashboard.snapshot?.sensors.orEmpty()) == true
+                ),
                 telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
             )
         }
@@ -397,9 +400,18 @@ class CoreApplicationRuntime(
                 }
                 val homeMileage = com.evolute.telemetrypro.data.HomeMileageAnalyzer.analyze(tripSamples, nowMs)
                 val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
-                val charging = latestChargingSample?.let {
-                    it.online && it.charging && nowMs - it.capturedAtMs <=
-                        com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                val activeChargingSession = persistedCharging.lastOrNull {
+                    it.cableDisconnectedAtUtc == null && it.status != "COMPLETED"
+                }
+                // The sample's charging flag is cable insertion, not energy transfer.
+                // The dashboard's active-charging flag is driven only by measured SOC rise.
+                val charging = activeChargingSession?.let {
+                    it.status == "ENERGY_ACTIVE" &&
+                        latestChargingSample?.let { sample ->
+                            sample.online && nowMs >= sample.capturedAtMs &&
+                                nowMs - sample.capturedAtMs <=
+                                com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                        } == true
                 } == true
                 val qualityAssessment = snapshotDb.qualityAssessmentForLatestSample()
                 val rangeSoc = resolveRangeSoc(latest, rangeSamples)
@@ -424,7 +436,13 @@ class CoreApplicationRuntime(
                 val dashboard = DashboardSnapshot(
                     snapshot = latest,
                     charging = charging,
-                    vehicleStatus = VehicleStatusResolver.resolve(latest?.sensors.orEmpty(), charging),
+                    vehicleStatus = VehicleStatusResolver.resolve(
+                        latest?.sensors.orEmpty(),
+                        energyActive = charging,
+                        cableConnected = activeChargingSession != null &&
+                            activeChargingSession.cableDisconnectedAtUtc == null &&
+                            activeChargingSession.status != "COMPLETED"
+                    ),
                     count = count,
                     rangeEstimate = rangeEstimate,
                     homeConsumption = dashboardConsumption(tripHistory.trips, currentDriving),
