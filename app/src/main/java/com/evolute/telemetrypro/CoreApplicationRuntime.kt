@@ -333,8 +333,8 @@ class CoreApplicationRuntime(
 
     /**
      * Canonical presentation projection for dashboard and metric screens.
-     * Raw source quality is not currently persisted with normalized samples, so
-     * available values deliberately carry UNKNOWN quality rather than inventing VALID.
+     * Source field quality is joined from the durable assessment by observation ID;
+     * metrics without an explicit source assessment remain UNKNOWN rather than VALID.
      */
     private fun buildMetricPresentations(
         snapshot: TelemetrySnapshot?,
