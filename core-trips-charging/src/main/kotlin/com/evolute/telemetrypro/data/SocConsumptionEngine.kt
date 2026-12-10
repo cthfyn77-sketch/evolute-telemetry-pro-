@@ -53,6 +53,8 @@ object SocConsumptionEngine {
         var previousTelemetry: Sample? = null
         var invalidSinceBaseline = false
         var chargingSinceBaseline = false
+        var odometerRollbackSinceBaseline = false
+        var implausibleDistanceSinceBaseline = false
         var pendingGap = false
         var lastChargeBoundaryAtMs: Long? = null
         var excluded = 0
@@ -65,6 +67,8 @@ object SocConsumptionEngine {
                 previousTelemetry = sample
                 invalidSinceBaseline = false
                 chargingSinceBaseline = sample.charging
+                odometerRollbackSinceBaseline = false
+                implausibleDistanceSinceBaseline = false
                 pendingGap = false
                 continue
             }
@@ -84,14 +88,24 @@ object SocConsumptionEngine {
             if (previousPoll != null) {
                 val elapsed = sample.capturedAtMs - previousPoll.capturedAtMs
                 val pollDistance = sample.odometerKm - previousPoll.odometerKm
+                val reconnectingAfterOffline = !previousPoll.online
                 if ((!ignoreElapsedTime && elapsed > maxSampleGapMs) ||
-                    pollDistance < -EPSILON ||
-                    (pollDistance > EPSILON &&
+                    (!reconnectingAfterOffline && pollDistance < -EPSILON) ||
+                    (!reconnectingAfterOffline && pollDistance > EPSILON &&
                         ((!ignoreElapsedTime && !OdometerDistanceValidator.isPlausible(pollDistance, elapsed)) ||
                             pollDistance > maxIntervalDistanceKm))
                 ) {
                     invalidSinceBaseline = true
                     pendingGap = true
+                }
+                if (!reconnectingAfterOffline && pollDistance < -EPSILON) {
+                    odometerRollbackSinceBaseline = true
+                }
+                if (!reconnectingAfterOffline && pollDistance > EPSILON &&
+                    ((!ignoreElapsedTime && !OdometerDistanceValidator.isPlausible(pollDistance, elapsed)) ||
+                        pollDistance > maxIntervalDistanceKm)
+                ) {
+                    implausibleDistanceSinceBaseline = true
                 }
 
                 if (previousPoll.charging || sample.charging) {
@@ -151,6 +165,8 @@ object SocConsumptionEngine {
                 baseline = sample
                 invalidSinceBaseline = false
                 chargingSinceBaseline = sample.charging
+                odometerRollbackSinceBaseline = false
+                implausibleDistanceSinceBaseline = false
                 // If the reconnect snapshot shows a SOC rise, the entire gap is
                 // excluded; preserve the visual break for the next accepted interval.
                 pendingGap = deltaSoc > EPSILON
