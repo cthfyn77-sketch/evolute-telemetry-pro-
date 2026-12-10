@@ -39,6 +39,7 @@ class SnapshotDb private constructor(context: Context) :
         createAuditTable(db)
         createConfigurationTable(db)
         createQualityAssessmentTable(db)
+        createUpdateInstallStateTable(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRawObservationsTable(db)
@@ -70,6 +71,7 @@ class SnapshotDb private constructor(context: Context) :
             createRawObservationsTable(db)
             ensureRawCaptureTimeColumn(db)
         }
+        if (oldVersion < 13) createUpdateInstallStateTable(db)
     }
 
 
@@ -1127,6 +1129,109 @@ class SnapshotDb private constructor(context: Context) :
         }
     }
 
+    private fun createUpdateInstallStateTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS update_install_states(
+            version TEXT PRIMARY KEY NOT NULL,
+            package_digest TEXT NOT NULL,
+            state TEXT NOT NULL,
+            reason_code TEXT,
+            updated_at_utc TEXT NOT NULL
+        )""")
+    }
+
+    data class PersistedUpdateInstallState(
+        val version: String,
+        val packageDigest: String,
+        val state: String,
+        val reasonCode: String?,
+        val updatedAtUtc: Instant
+    )
+
+    @Synchronized
+    fun updateInstallState(version: String): PersistedUpdateInstallState? =
+        readableDatabase.rawQuery(
+            "SELECT version,package_digest,state,reason_code,updated_at_utc FROM update_install_states WHERE version=?",
+            arrayOf(version)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) null else PersistedUpdateInstallState(
+                cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                if (cursor.isNull(3)) null else cursor.getString(3),
+                Instant.parse(cursor.getString(4))
+            )
+        }
+
+    /**
+     * Durable, audited PackageInstaller lifecycle. A terminal callback is accepted
+     * only for a version already persisted as APPLYING before PackageInstaller.commit().
+     */
+    @Synchronized
+    fun saveUpdateInstallState(
+        version: String,
+        packageDigest: String,
+        state: String,
+        reasonCode: String? = null
+    ): Boolean {
+        if (version.isBlank() || !packageDigest.matches(Regex("^[a-fA-F0-9]{64}$")) ||
+            state !in setOf("APPLYING", "APPLIED", "REJECTED")
+        ) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (!verifyAuditIntegrity()) return false
+            val previous = updateInstallState(version)
+            if (state == "APPLYING" && previous?.state == "APPLYING") return false
+            if (state != "APPLYING" &&
+                (previous?.state != "APPLYING" || !previous.packageDigest.equals(packageDigest, true))
+            ) return false
+
+            val now = Instant.now()
+            val values = ContentValues().apply {
+                put("version", version)
+                put("package_digest", packageDigest.lowercase())
+                put("state", state)
+                put("reason_code", reasonCode)
+                put("updated_at_utc", now.toString())
+            }
+            db.insertWithOnConflict(
+                "update_install_states", null, values, SQLiteDatabase.CONFLICT_REPLACE
+            )
+
+            val previousDigest = db.rawQuery(
+                "SELECT record_digest FROM audit_records ORDER BY sequence_id DESC LIMIT 1", null
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else "" }
+            val audit = AuditRecord(
+                auditId = java.util.UUID.randomUUID().toString(),
+                operationId = "update:$version",
+                action = "UPDATE_INSTALL_STATE_CHANGED",
+                actorId = "android-package-installer",
+                occurredAtUtc = now,
+                outcome = state,
+                details = mapOf(
+                    "package_digest" to packageDigest.lowercase(),
+                    "reason_code" to (reasonCode ?: "")
+                )
+            )
+            val auditValues = ContentValues().apply {
+                put("audit_id", audit.auditId)
+                put("operation_id", audit.operationId)
+                put("action", audit.action)
+                put("actor_id", audit.actorId)
+                put("occurred_at_utc", audit.occurredAtUtc.toString())
+                put("outcome", audit.outcome)
+                put("details_json", canonicalAuditDetails(audit.details))
+                put("previous_digest", previousDigest)
+                put("record_digest", auditRecordDigest(previousDigest, audit))
+            }
+            db.insertOrThrow("audit_records", null, auditValues)
+            db.setTransactionSuccessful()
+            return true
+        } catch (_: Exception) {
+            return false
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun createConfigurationTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS configuration_snapshots(
             configuration_id TEXT PRIMARY KEY NOT NULL,
@@ -1204,7 +1309,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 12
+        const val SCHEMA_VERSION = 13
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
