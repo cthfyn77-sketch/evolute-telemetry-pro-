@@ -1,11 +1,6 @@
 package com.evolute.telemetrypro
 
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.IntentSender
-import android.os.Build
-import android.net.Uri
 import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
@@ -25,9 +20,6 @@ import com.evolute.core.observability.AuditTrail
 import com.evolute.core.update.JcaUpdateSignatureVerifier
 import com.evolute.telemetrypro.data.PinnedSignerKeyLoader
 import com.evolute.core.update.UpdateCoordinator
-import com.evolute.core.update.UpdateCandidate
-import com.evolute.core.update.UpdateState
-import com.evolute.core.update.UpdateSnapshot
 import com.evolute.core.operations.OperationRegistry
 import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
@@ -42,10 +34,6 @@ import com.evolute.telemetrypro.data.VehicleStatusResolver
 import org.json.JSONObject
 import com.evolute.telemetrypro.data.SnapshotBackupManager
 import com.evolute.telemetrypro.data.SnapshotDb
-import com.evolute.telemetrypro.data.VerifiedUpdatePackageInstaller
-import com.evolute.telemetrypro.data.UpdatePackageInstallResultReceiver
-import com.evolute.telemetrypro.data.AndroidUpdatePackageInstallSessionFactory
-import java.io.File
 import java.util.UUID
 
 /**
@@ -96,106 +84,6 @@ class CoreApplicationRuntime(
     }
     val updateCoordinator = UpdateCoordinator(compatibility, updateSignatureVerifier)
 
-    /**
-     * Submit an update only after hashing the exact APK bytes streamed into
-     * PackageInstaller, then verifying the pinned release signature and compatibility.
-     * Android reports the final install result asynchronously through statusReceiver.
-     */
-    fun submitVerifiedUpdate(
-        candidate: UpdateCandidate,
-        packageFile: File,
-        componentVersions: Map<String, String>,
-        contractVersions: Map<String, String>
-    ): CoreResult<String> = submitVerifiedUpdate(
-        candidate,
-        packageFile,
-        componentVersions,
-        contractVersions,
-        updateInstallStatusIntentSender(candidate.version)
-    )
-
-    fun submitVerifiedUpdate(
-        candidate: UpdateCandidate,
-        packageFile: File,
-        componentVersions: Map<String, String>,
-        contractVersions: Map<String, String>,
-        statusReceiver: IntentSender
-    ): CoreResult<String> = VerifiedUpdatePackageInstaller(
-        packageName = appContext.packageName,
-        coordinator = updateCoordinator,
-        sessionFactory = AndroidUpdatePackageInstallSessionFactory(appContext, statusReceiver),
-        persistState = { update, state, reason ->
-            snapshotDb.saveUpdateInstallState(
-                update.version,
-                update.packageDigest,
-                state.name,
-                reason
-            )
-        }
-    ).submit(candidate, packageFile, componentVersions, contractVersions)
-
-    /** Create the explicit mutable callback token required by PackageInstaller. */
-    fun updateInstallStatusIntentSender(version: String): IntentSender {
-        require(version.isNotBlank())
-        val callbackIntent = Intent(appContext, UpdatePackageInstallResultReceiver::class.java).apply {
-            action = UpdatePackageInstallResultReceiver.ACTION_UPDATE_INSTALL_RESULT
-            data = Uri.parse("evolute-update://install-result/${Uri.encode(version)}")
-            putExtra(UpdatePackageInstallResultReceiver.EXTRA_VERSION, version)
-        }
-        return PendingIntent.getBroadcast(
-            appContext,
-            0,
-            callbackIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        ).intentSender
-    }
-
-    /** Called by the PackageInstaller status receiver after the system reports the result. */
-    fun recordUpdateInstallResult(
-        version: String,
-        applied: Boolean,
-        reasonCode: String? = null
-    ): UpdateSnapshot {
-        val persisted = snapshotDb.updateInstallState(version)
-        if (persisted == null || persisted.state != UpdateState.APPLYING.name) {
-            return UpdateSnapshot(
-                UpdateState.UNKNOWN,
-                version,
-                "UPDATE_RESULT_WITHOUT_DURABLE_APPLYING_STATE",
-                java.time.Instant.now()
-            )
-        }
-        val current = updateCoordinator.snapshot()
-        if (current.state != UpdateState.APPLYING || current.candidateVersion != version) {
-            if (current.state != UpdateState.IDLE && current.state != UpdateState.UNKNOWN) {
-                return UpdateSnapshot(
-                    UpdateState.UNKNOWN,
-                    version,
-                    "UPDATE_RESULT_STATE_MISMATCH",
-                    java.time.Instant.now()
-                )
-            }
-            updateCoordinator.restoreApplying(version)
-        }
-        val terminalState = if (applied) UpdateState.APPLIED else UpdateState.REJECTED
-        val terminalReason = if (applied) null else reasonCode ?: "UPDATE_INSTALL_FAILED"
-        if (!snapshotDb.saveUpdateInstallState(
-                version,
-                persisted.packageDigest,
-                terminalState.name,
-                terminalReason
-            )
-        ) {
-            return UpdateSnapshot(
-                UpdateState.UNKNOWN,
-                version,
-                "UPDATE_RESULT_PERSIST_FAILED",
-                java.time.Instant.now()
-            )
-        }
-        return updateCoordinator.completeInstallation(version, applied, reasonCode)
-    }
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SnapshotBackupManager(appContext)
