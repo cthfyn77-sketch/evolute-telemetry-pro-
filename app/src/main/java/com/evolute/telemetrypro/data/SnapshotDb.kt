@@ -65,6 +65,7 @@ class SnapshotDb private constructor(context: Context) :
             addChargingTemperatureEvidence(db)
         }
         if (oldVersion < 11) createQualityAssessmentTable(db)
+        if (oldVersion < 12) ensureRawCaptureTimeColumn(db)
     }
 
 
@@ -86,7 +87,7 @@ class SnapshotDb private constructor(context: Context) :
                 WHERE source_id = (
                     SELECT source_id FROM raw_observations WHERE observation_id = ?
                 )
-                ORDER BY captured_at_utc DESC, observation_id DESC
+                ORDER BY captured_at_ms DESC, observation_id DESC
                 LIMIT 1
             """.trimIndent(),
             arrayOf(observationId)
@@ -101,6 +102,26 @@ class SnapshotDb private constructor(context: Context) :
             arrayOf(observationId)
         ).use { it.moveToFirst() }
 
+
+    private fun ensureRawCaptureTimeColumn(db: SQLiteDatabase) {
+        val hasCaptureMillis = db.rawQuery("PRAGMA table_info(raw_observations)", null).use { cursor ->
+            val nameColumn = cursor.getColumnIndex("name")
+            var found = false
+            while (cursor.moveToNext()) {
+                if (nameColumn >= 0 && cursor.getString(nameColumn) == "captured_at_ms") found = true
+            }
+            found
+        }
+        if (!hasCaptureMillis) {
+            db.execSQL("ALTER TABLE raw_observations ADD COLUMN captured_at_ms INTEGER NOT NULL DEFAULT 0")
+        }
+        db.execSQL("""
+            UPDATE raw_observations
+            SET captured_at_ms = CAST((julianday(captured_at_utc) - 2440587.5) * 86400000 AS INTEGER)
+            WHERE captured_at_ms = 0
+        """.trimIndent())
+    }
+
     private fun createRawObservationsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS raw_observations(
             observation_id TEXT PRIMARY KEY NOT NULL,
@@ -108,6 +129,7 @@ class SnapshotDb private constructor(context: Context) :
             schema_version TEXT NOT NULL,
             measured_at_utc TEXT,
             captured_at_utc TEXT NOT NULL,
+            captured_at_ms INTEGER NOT NULL,
             stored_at_utc TEXT NOT NULL,
             values_json TEXT NOT NULL,
             payload_digest TEXT NOT NULL,
@@ -141,6 +163,7 @@ class SnapshotDb private constructor(context: Context) :
             if (observation.measuredAtUtc == null) putNull("measured_at_utc")
             else put("measured_at_utc", observation.measuredAtUtc.toString())
             put("captured_at_utc", observation.capturedAtUtc.toString())
+            put("captured_at_ms", observation.capturedAtUtc.toEpochMilli())
             put("stored_at_utc", observation.storedAtUtc.toString())
             put("values_json", org.json.JSONObject(observation.values).toString())
             put("payload_digest", observation.payloadDigest)
@@ -1138,7 +1161,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 11
+        const val SCHEMA_VERSION = 12
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
