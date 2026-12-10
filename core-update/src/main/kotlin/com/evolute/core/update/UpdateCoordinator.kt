@@ -90,6 +90,22 @@ class UpdateCoordinator(
         return set(UpdateState.APPLYING, version, null)
     }
 
+    /**
+     * Reconstruct the in-flight state when Android delivers a PackageInstaller
+     * callback after the application process has been recreated.
+     */
+    @Synchronized
+    fun restoreApplying(version: String): UpdateSnapshot {
+        if (version.isBlank()) return set(UpdateState.UNKNOWN, null, "UPDATE_RESULT_VERSION_MISSING")
+        return when {
+            current.state == UpdateState.IDLE || current.state == UpdateState.UNKNOWN ->
+                set(UpdateState.APPLYING, version, null)
+            current.state == UpdateState.APPLYING && current.candidateVersion == version ->
+                current
+            else -> set(UpdateState.UNKNOWN, version, "UPDATE_RESULT_STATE_MISMATCH")
+        }
+    }
+
     @Synchronized
     fun completeInstallation(version: String, applied: Boolean, reasonCode: String? = null): UpdateSnapshot {
         if (current.state != UpdateState.APPLYING || current.candidateVersion != version) {
