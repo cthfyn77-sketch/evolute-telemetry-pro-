@@ -132,6 +132,7 @@ class CoreApplicationRuntime(
         val receipt = result.value
         val raw = receipt.observation
         val sensors = parseSensors(raw.payloadJson)
+        snapshotDb.saveQualityAssessment(receipt.quality)
         val capturedAt = raw.capturedAtUtc
         val online = raw.values["online"] == "true"
         val cableInserted = ChargingCableStateParser.parse(sensors)
@@ -276,6 +277,7 @@ class CoreApplicationRuntime(
                 val rangeEstimate = rangeSoc?.let { estimateRange(it, rangeSamples, latest?.stockRange) }
                 val count = snapshotDb.count()
                 val capturedAtMs = snapshotDb.latestCapturedAtMs()
+                val qualityAssessment = snapshotDb.qualityAssessmentForLatestSample()
                 val batteryHistorySamples = snapshotDb.batteryHistory()
                 val telemetryCaptureTimes = snapshotDb.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS)
                 val socSamples = snapshotDb.recentSocSamples(0L)
@@ -294,7 +296,7 @@ class CoreApplicationRuntime(
                     telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
                 )
                 val metricPresentations = buildMetricPresentations(
-                    latest, capturedAtMs, nowMs, dashboard.batteryTempC, dashboard.outsideTempC
+                    latest, capturedAtMs, nowMs, dashboard.batteryTempC, dashboard.outsideTempC, qualityAssessment
                 )
                 val result = AnalyticsSnapshot(
                     revision = analyticsRevision + 1L,
@@ -338,7 +340,8 @@ class CoreApplicationRuntime(
         capturedAtMs: Long?,
         nowMs: Long,
         batteryTempC: Double?,
-        outsideTempC: Double?
+        outsideTempC: Double?,
+        qualityAssessment: DataQualityAssessment?
     ): List<MetricPresentation> {
         val capturedAt = capturedAtMs?.let(java.time.Instant::ofEpochMilli)
             ?: java.time.Instant.ofEpochMilli(nowMs)
@@ -350,7 +353,7 @@ class CoreApplicationRuntime(
             java.time.Duration.between(it, java.time.Instant.ofEpochMilli(nowMs)).seconds
                 .takeIf { age -> age >= 0L }
         }
-        fun metric(id: String, value: Double?, unit: String): MetricPresentation {
+        fun metric(id: String, value: Double?, unit: String, fieldName: String? = null): MetricPresentation {
             val present = value?.takeIf { it.isFinite() }
             val missing = present == null
             val presentationStatus = when {
@@ -366,7 +369,9 @@ class CoreApplicationRuntime(
                 measuredAtUtc = measuredAt,
                 capturedAtUtc = capturedAt,
                 ageSeconds = ageSeconds,
-                quality = if (missing) DataQualityStatus.MISSING else DataQualityStatus.UNKNOWN,
+                quality = if (missing) DataQualityStatus.MISSING
+                    else fieldName?.let { qualityAssessment?.fieldStatuses?.get(it) }
+                        ?: DataQualityStatus.UNKNOWN,
                 freshness = if (missing) FreshnessStatus.UNKNOWN else freshnessStatus,
                 status = presentationStatus,
                 unavailableReason = if (missing) "METRIC_VALUE_UNAVAILABLE" else null,
@@ -374,8 +379,8 @@ class CoreApplicationRuntime(
             )
         }
         return listOf(
-            metric("vehicle.soc", snapshot?.soc, "%"),
-            metric("vehicle.odometer", snapshot?.odometer, "km"),
+            metric("vehicle.soc", snapshot?.soc, "%", "soc"),
+            metric("vehicle.odometer", snapshot?.odometer, "km", "odometer"),
             metric("vehicle.oem_range", snapshot?.stockRange, "km"),
             metric("battery.temperature", batteryTempC, "°C"),
             metric("vehicle.outside_temperature", outsideTempC, "°C")
