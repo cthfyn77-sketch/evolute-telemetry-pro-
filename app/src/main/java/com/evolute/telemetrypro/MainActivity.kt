@@ -346,7 +346,7 @@ private fun TelemetryProApp(
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
 
-    fun metricValue(metricId: String): Double? = analyticsSnapshot?.metricValue(metricId)
+    fun metricValue(metricId: String): Double? = screenModels?.dashboard?.metricValue(metricId)
 
     fun refresh() {
         if (refreshInFlight) return
@@ -384,14 +384,14 @@ private fun TelemetryProApp(
     }
 
     LaunchedEffect(session, tab, batteryPeriodMs, count, analyticsSnapshot) {
-        val model = analyticsSnapshot
+        val model = screenModels?.battery
         if (session && tab == "Батарея" && model != null) {
             batteryLoading = true
             socLoading = true
             try {
                 val cutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
                 val projections = withContext(Dispatchers.Default) {
-                    model.batteryHistoryForPeriod(batteryPeriodMs) to model.socSamplesSince(cutoff)
+                    model.historyForPeriod(batteryPeriodMs) to model.socSamplesSince(cutoff)
                 }
                 batteryReport = projections.first
                 socSamples = projections.second
