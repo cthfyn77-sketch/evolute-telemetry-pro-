@@ -1,5 +1,8 @@
 package com.evolute.telemetrypro.data
 
+import com.evolute.core.contracts.DataQualityAssessment
+import com.evolute.core.contracts.DataQualityStatus
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -585,6 +588,47 @@ class SnapshotDbPersistenceTest {
             val migratedCharge = reopened.loadChargingSessions().single()
             assertEquals(27.5, migratedCharge.batteryTemperatureBeforeC!!, 0.001)
             assertEquals(31.0, migratedCharge.batteryTemperatureAfterC!!, 0.001)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+
+    @Test
+    fun qualityAssessmentSurvivesReopenAndIsBoundToLatestNormalizedObservation() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val capturedAt = Instant.parse("2026-12-10T08:00:00Z")
+            db.insert(
+                TelemetrySnapshot(82.0, 300.0, 220.0, true, true, capturedAt.toString(), emptyMap()),
+                observationId = "quality-observation-1",
+                capturedAtMs = capturedAt.toEpochMilli()
+            )
+            val assessment = DataQualityAssessment(
+                observationId = "quality-observation-1",
+                status = DataQualityStatus.VALID,
+                assessedAtUtc = capturedAt.plusSeconds(1),
+                reasons = setOf("test"),
+                fieldStatuses = mapOf(
+                    "soc" to DataQualityStatus.VALID,
+                    "odometer" to DataQualityStatus.SUSPECT
+                )
+            )
+            assertTrue(db.saveQualityAssessment(assessment) is com.evolute.core.contracts.CoreResult.Success)
+            SnapshotDb.resetForTests()
+
+            val reopened = SnapshotDb.get(context)
+            val restored = reopened.qualityAssessmentForLatestSample()
+            assertNotNull(restored)
+            assertEquals(assessment.observationId, restored!!.observationId)
+            assertEquals(DataQualityStatus.VALID, restored.status)
+            assertEquals(DataQualityStatus.VALID, restored.fieldStatuses["soc"])
+            assertEquals(DataQualityStatus.SUSPECT, restored.fieldStatuses["odometer"])
+            assertEquals(setOf("test"), restored.reasons)
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
