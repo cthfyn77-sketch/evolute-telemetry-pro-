@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/0.4.2-evaassist-single-core
+      - fix/0.4.2-auth-session-and-playprotect-audit
   pull_request:
     branches:
       - main
