@@ -749,6 +749,32 @@ class SnapshotDbPersistenceTest {
     }
 
 
+
+    @Test
+    fun normalizedSnapshotInsertIsAtomicAndIdempotentByObservationId() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val first = TelemetrySnapshot(82.0, 300.0, 220.0, true, true, null, emptyMap())
+            val duplicate = TelemetrySnapshot(10.0, 999.0, 20.0, false, false, null, emptyMap())
+
+            assertTrue(db.insertIfAbsent(first, false, "same-observation", 2_000L))
+            assertFalse(db.insertIfAbsent(duplicate, true, "same-observation", 3_000L))
+
+            val stored = db.latest()
+            assertNotNull(stored)
+            assertEquals(82.0, stored!!.soc, 0.001)
+            assertEquals(300.0, stored.odometer, 0.001)
+            assertEquals(2_000L, db.latestCapturedAtMs())
+            assertEquals(1L, db.count())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
     @Test
     fun qualityAssessmentPersistenceFailureIsRejected() {
         val context = RuntimeEnvironment.getApplication()
