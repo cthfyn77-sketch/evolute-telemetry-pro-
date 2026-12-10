@@ -83,21 +83,35 @@ class SnapshotDb private constructor(context: Context) :
      * Older observations remain in raw/history storage but cannot rewind runtime state.
      */
     @Synchronized
-    fun isLatestRawObservation(observationId: String): Boolean =
-        readableDatabase.rawQuery(
-            """
-                SELECT observation_id
-                FROM raw_observations
-                WHERE source_id = (
-                    SELECT source_id FROM raw_observations WHERE observation_id = ?
-                )
-                ORDER BY captured_at_ms DESC, observation_id DESC
-                LIMIT 1
-            """.trimIndent(),
+    fun isLatestRawObservation(observationId: String): Boolean {
+        val db = readableDatabase
+        val sourceId = db.rawQuery(
+            "SELECT source_id FROM raw_observations WHERE observation_id=?",
             arrayOf(observationId)
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return false
+        val latestCaptureMs = db.rawQuery(
+            "SELECT MAX(captured_at_ms) FROM raw_observations WHERE source_id=?",
+            arrayOf(sourceId)
+        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else return false }
+        data class CapturedObservation(val id: String, val at: Instant)
+        val latest = db.rawQuery(
+            """
+                SELECT observation_id,captured_at_utc
+                FROM raw_observations
+                WHERE source_id=? AND captured_at_ms=?
+            """.trimIndent(),
+            arrayOf(sourceId, latestCaptureMs.toString())
         ).use { cursor ->
-            cursor.moveToFirst() && cursor.getString(0) == observationId
+            buildList {
+                while (cursor.moveToNext()) {
+                    val at = runCatching { Instant.parse(cursor.getString(1)) }.getOrNull()
+                        ?: Instant.MIN
+                    add(CapturedObservation(cursor.getString(0), at))
+                }
+            }.maxWithOrNull(compareBy<CapturedObservation> { it.at }.thenBy { it.id })
         }
+        return latest?.id == observationId
+    }
 
     @Synchronized
     fun hasSnapshotForObservation(observationId: String): Boolean =
