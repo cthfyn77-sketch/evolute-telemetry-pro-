@@ -1230,7 +1230,11 @@ private fun HomeDashboard(
             DashboardRangeTile(
                 title = "ЗАРЯД БАТАРЕИ",
                 value = socValue?.let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "${"%.1f".format(it)}%" } ?: "—",
-                detail = if (socValue == null) "Нет актуальных данных" else "Текущий заряд",
+                detail = when {
+                    socValue == null -> "Нет сохранённого значения"
+                    vehicleStatus == "Нет связи" -> "Последнее значение · нет связи"
+                    else -> "Текущий заряд"
+                },
                 progress = animatedSocProgress,
                 modifier = Modifier.weight(1f).height(118.dp),
                 aboveMaximum = false
@@ -1250,7 +1254,11 @@ private fun HomeDashboard(
         DashboardRangeTile(
             title = "НАШ ЗАПАС ХОДА",
             value = rangeValue?.let { "${it.toInt()} км" } ?: "— км",
-            detail = if (rangeValue == null) "Ожидание собственного расчёта" else rangeDescription,
+            detail = when {
+                rangeValue == null -> "Нет сохранённого расчёта"
+                vehicleStatus == "Нет связи" -> "Последний расчёт · нет связи"
+                else -> rangeDescription
+            },
             progress = animatedRangeProgress,
             modifier = Modifier.fillMaxWidth(),
             aboveMaximum = false,
@@ -1262,13 +1270,21 @@ private fun HomeDashboard(
             DashboardMileageTile(
                 title = "ДНЕВНОЙ ПРОБЕГ",
                 value = dailyMileageKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${"%.1f".format(it)} км" } ?: "— км",
-                detail = if (dailyMileageKm == null) "Нет времени авто" else "По времени авто",
+                detail = when {
+                    dailyMileageKm == null -> "Нет сохранённого значения"
+                    vehicleStatus == "Нет связи" -> "Последнее значение · нет связи"
+                    else -> "По времени авто"
+                },
                 modifier = Modifier.weight(1f)
             )
             DashboardMileageTile(
                 title = "С ПОСЛЕДНЕЙ ЗАРЯДКИ",
                 value = distanceSinceLastChargeKm?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${"%.1f".format(it)} км" } ?: "— км",
-                detail = if (distanceSinceLastChargeKm == null) "Нет данных о зарядке" else "После зарядки",
+                detail = when {
+                    distanceSinceLastChargeKm == null -> "Нет сохранённого значения"
+                    vehicleStatus == "Нет связи" -> "Последнее значение · нет связи"
+                    else -> "После зарядки"
+                },
                 modifier = Modifier.weight(1f)
             )
             DashboardMileageTile(
