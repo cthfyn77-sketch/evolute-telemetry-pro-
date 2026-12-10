@@ -711,12 +711,7 @@ private fun TelemetryProApp(
                             loading = socLoading,
                             onSelect = { }
                         )
-                        val batteryMetrics = batteryReport?.metrics.orEmpty()
-                        val batteryTemperature = batteryMetrics.firstOrNull { metric ->
-                            val path = metric.path.lowercase().replace(Regex("[^a-z0-9]"), "")
-                            BatteryHistoryAnalyzer.groupForPath(metric.path) == BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY &&
-                                (path.contains("batterytemp") || path.contains("tractionbatterytemp") || path.contains("packtemp"))
-                        }
+                        val batteryTemperature = batteryReport?.tractionBatteryTemperature
                         BatteryTemperatureHistoryChart(batteryTemperature?.points.orEmpty())
                         Text("Расход энергии", color = Cyan, fontSize = 16.sp)
                         val consumptionCutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
@@ -727,13 +722,11 @@ private fun TelemetryProApp(
                         )
                         BatteryConsumptionHistoryChart(
                             title = "Расход с последней зарядки",
-                            points = consumption?.sinceChargePoints.orEmpty().filter { it.capturedAtMs >= consumptionCutoff }
+                            points = consumption?.let {
+                                BatteryConsumptionAnalyzer.sinceChargePoints(it, consumptionCutoff)
+                            }.orEmpty()
                         )
-                        val auxiliaryVoltage = batteryMetrics.firstOrNull { metric ->
-                            val path = metric.path.lowercase().replace(Regex("[^a-z0-9]"), "")
-                            BatteryHistoryAnalyzer.groupForPath(metric.path) == BatteryHistoryAnalyzer.MetricGroup.AUXILIARY_BATTERY &&
-                                (path.contains("voltage") || path.contains("volt"))
-                        }
+                        val auxiliaryVoltage = batteryReport?.auxiliaryBatteryVoltage
                         Spacer(Modifier.height(4.dp))
                         Text("Низковольтная батарея", color = Cyan, fontSize = 16.sp)
                         BatteryVoltageHistoryChart(
@@ -755,30 +748,22 @@ private fun TelemetryProApp(
                                 )
                             }
                         }
-                        val todayTrips = remember(report, today) {
-                            report?.completedTrips.orEmpty().filter {
-                                java.time.Instant.ofEpochMilli(it.trip.startedAtMs).atZone(zone).toLocalDate() == today
-                            }
+                        val todaySummary = remember(report, today) {
+                            report?.let { TripConsumptionAnalyzer.dailySummaryForDate(it, today) }
                         }
                         val completedTripsInPeriod = remember(report, completedTripsPeriod, clockNowMs) {
-                            report?.completedTripsForList.orEmpty().filter {
-                                TripHistoryPeriod.includes(
-                                    it.trip.startedAtMs,
-                                    completedTripsPeriod,
-                                    clockNowMs,
-                                    zone
+                            report?.let {
+                                TripConsumptionAnalyzer.completedTripsForPeriod(
+                                    it, completedTripsPeriod, clockNowMs, zone
                                 )
-                            }
+                            }.orEmpty()
                         }
-                        val measuredTodayTrips = todayTrips.filter { it.trip.distanceAvailable }
-                        val todayDistance = measuredTodayTrips.takeIf { it.isNotEmpty() }?.sumOf { it.trip.distanceKm }
-                        val todayAverageDistance = todayDistance?.div(measuredTodayTrips.size)
-                        val todayAverageConsumption = todayTrips.mapNotNull {
-                            it.averageConsumptionKwhPer100Km
-                        }.takeIf { it.isNotEmpty() }?.average()
-                        val todayAverageSpeed = todayTrips.mapNotNull {
-                            it.trip.averageSpeedKmh
-                        }.takeIf { it.isNotEmpty() }?.average()
+                        val todayDistance = todaySummary
+                            ?.takeIf { it.distanceMeasuredTripCount > 0 }?.totalDistanceKm
+                        val todayAverageDistance = todaySummary
+                            ?.takeIf { it.distanceMeasuredTripCount > 0 }?.averageDistanceKm
+                        val todayAverageConsumption = todaySummary?.averageConsumptionKwhPer100Km
+                        val todayAverageSpeed = todaySummary?.averageSpeedKmh
 
                         // LazyColumn keeps historical trip cards and their Canvas charts off-screen
                         // from being composed/drawn all at once on devices with long histories.
@@ -794,7 +779,7 @@ private fun TelemetryProApp(
                                     }
                                     TripStatTile(
                                         title = "Количество поездок",
-                                        value = todayTrips.size.toString(),
+                                        value = (todaySummary?.tripCount ?: 0).toString(),
                                         modifier = Modifier.fillMaxWidth(),
                                         inlineValue = true
                                     )
