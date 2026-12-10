@@ -269,16 +269,12 @@ class CoreApplicationRuntime(
             )
         } else null
 
-        var snapshotInserted = false
-        if (snapshot != null && !snapshotDb.hasSnapshotForObservation(raw.observationId)) {
-            snapshotDb.insert(
-                snapshot,
-                charging = cableInserted,
-                observationId = raw.observationId,
-                capturedAtMs = capturedAt.toEpochMilli()
-            )
-            snapshotInserted = true
-        }
+        val snapshotInserted = snapshot != null && snapshotDb.insertIfAbsent(
+            snapshot,
+            charging = cableInserted,
+            observationId = raw.observationId,
+            capturedAtMs = capturedAt.toEpochMilli()
+        )
         cachedAnalyticsSnapshot = null
         return CoreCollectionOutcome(result, snapshot, stateSignalsProcessed, snapshotInserted)
     }
