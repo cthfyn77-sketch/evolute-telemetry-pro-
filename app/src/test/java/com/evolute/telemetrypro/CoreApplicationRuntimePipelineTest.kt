@@ -135,6 +135,58 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(Instant.parse("2026-12-09T10:00:00Z").toEpochMilli(), journal.trips.single().startedAtMs)
     }
 
+
+    @Test
+    fun rawObservationSurvivesProcessRecreationEvenWhenNormalizationIsUnavailable() {
+        val raw = observation(
+            "raw-durable-1", "2026-12-10T09:00:00Z",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val firstRuntime = CoreApplicationRuntime(context, QueueSource(listOf(raw)))
+
+        val outcome = firstRuntime.collectAndProcessOnce()
+        assertTrue(outcome.result is CoreResult.Success)
+        assertNull(outcome.snapshot)
+        assertFalse(outcome.snapshotInserted)
+
+        val stored = firstRuntime.snapshotDb.find(raw.observationId)
+        assertNotNull(stored)
+        assertEquals(raw.payloadDigest, stored!!.payloadDigest)
+        assertEquals(raw.payloadJson, stored.payloadJson)
+        assertEquals(raw.values, stored.values)
+
+        SnapshotDb.resetForTests()
+        val restoredRuntime = CoreApplicationRuntime(context)
+        val restored = restoredRuntime.snapshotDb.find(raw.observationId)
+
+        assertNotNull(restored)
+        assertEquals(raw.payloadDigest, restored!!.payloadDigest)
+        assertEquals(raw.payloadJson, restored.payloadJson)
+        assertEquals(raw.values, restored.values)
+        assertEquals(raw.capturedAtUtc, restored.capturedAtUtc)
+    }
+
+    @Test
+    fun rawObservationIdCannotBeReusedWithDifferentPayloadDigest() {
+        val raw = observation(
+            "raw-integrity-1", "2026-12-10T09:10:00Z",
+            soc = "82", odometer = "100",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(raw)))
+        assertTrue(runtime.collectAndProcessOnce().result is CoreResult.Success)
+
+        val conflict = raw.copy(payloadDigest = "different-digest", payloadJson = """{"tampered":true}""")
+        val result = runtime.snapshotDb.append(conflict)
+
+        assertTrue(result is CoreResult.Rejected)
+        assertEquals(
+            com.evolute.core.contracts.CoreErrorCode.INTEGRITY_ERROR,
+            (result as CoreResult.Rejected).error.code
+        )
+        assertEquals(raw.payloadJson, runtime.snapshotDb.find(raw.observationId)!!.payloadJson)
+    }
+
     @Test fun normalizedSnapshotsArePersistedOnceAcrossDuplicateRawObservations() {
         val sample = observation(
             "sample-1", "2026-12-09T11:00:00Z",
