@@ -1,5 +1,6 @@
 package com.evolute.telemetrypro.data
 
+import com.evolute.telemetrypro.PhoneNumberNormalizer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -125,8 +126,7 @@ class ApiClient(private val tokens: TokenStore) {
 
     /** Normalize Russian mobile numbers exactly as the working 0.4.1 login flow expects. */
     private fun normalizePhone(value: String): String {
-        val digits = value.filter(Char::isDigit)
-        val normalized = if (digits.length == 11 && digits.startsWith("8")) "7" + digits.drop(1) else digits
+        val normalized = PhoneNumberNormalizer.normalizeRussianPhone(value)
         require(normalized.matches(Regex("[0-9]{8,15}"))) {
             "Проверьте номер телефона: только цифры с кодом страны"
         }
