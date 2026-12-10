@@ -463,6 +463,9 @@ class CoreApplicationRuntime(
                     else -> com.evolute.telemetrypro.data.TripHistoryAnalyzer.currentDrivingState(tripSamples, nowMs)
                 }
                 val homeMileage = com.evolute.telemetrypro.data.HomeMileageAnalyzer.analyze(tripSamples, nowMs)
+                val dailyMileageFromTrips = com.evolute.telemetrypro.data.HomeMileageAnalyzer.dailyMileageFromTrips(
+                    tripHistory.trips, nowMs, java.time.ZoneId.of("Europe/Moscow")
+                )
                 val latestChargingSample = tripSamples.maxByOrNull { it.capturedAtMs }
                 val activeChargingSession = persistedCharging.lastOrNull {
                     it.cableDisconnectedAtUtc == null && it.status != "COMPLETED"
@@ -516,7 +519,7 @@ class CoreApplicationRuntime(
                     outsideTempC = snapshotDb.latestOutsideTemperature().takeIf {
                         qualityAssessment?.fieldStatuses?.get("outside_temperature") == DataQualityStatus.VALID
                     },
-                    dailyMileageKm = homeMileage.dailyMileageKm,
+                    dailyMileageKm = dailyMileageFromTrips ?: homeMileage.dailyMileageKm,
                     distanceSinceLastChargeKm = homeMileage.distanceSinceLastChargeKm,
                     capturedAtMs = capturedAtMs,
                     telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
