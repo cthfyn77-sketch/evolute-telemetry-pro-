@@ -174,7 +174,9 @@ object BatteryConsumptionAnalyzer {
                 distanceKm = currentTrip.distanceKm,
                 consumptionKwhPer100Km = canonicalTripConsumption,
                 capturedAtMs = currentTrip.endedAtMs,
-                estimated = false
+                // A whole-trip weighted value is considered established after at least
+                // two independent SOC-change observations; a single interval remains provisional.
+                estimated = currentTrip.efficiencyIntervalCount < 2
             )
             if (currentTripPoints.isNotEmpty() &&
                 kotlin.math.abs(currentTripPoints.last().distanceKm - finalPoint.distanceKm) <= 0.0001
