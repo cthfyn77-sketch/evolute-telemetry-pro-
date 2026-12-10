@@ -92,4 +92,23 @@ class SocConsumptionEngineTest {
         assertEquals(1.0, result.intervals[1].socDropPercent, 0.0001)
     }
 
+
+    @Test
+    fun invalidMeasurementsAndImplausibleOdometerJumpsCannotBecomeConsumptionIntervals() {
+        val result = SocConsumptionEngine.analyze(
+            listOf(
+                sample(1, 100.0, 80.0),
+                sample(2, Double.NaN, 79.0),
+                sample(3, 200.0, 78.0),
+                sample(4, 101.0, 77.0),
+                sample(5, 102.0, 76.0)
+            )
+        )
+
+        assertEquals(1, result.intervals.size)
+        assertEquals(1.0, result.intervals.single().distanceKm, 0.0001)
+        assertEquals(1.0, result.intervals.single().socDropPercent, 0.0001)
+        assertTrue(result.excludedIntervalCount >= 1)
+    }
+
 }
