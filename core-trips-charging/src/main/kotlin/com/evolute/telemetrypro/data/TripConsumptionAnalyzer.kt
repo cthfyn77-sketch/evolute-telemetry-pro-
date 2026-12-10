@@ -42,6 +42,19 @@ object TripConsumptionAnalyzer {
             }
     }
 
+    /** Calendar selection stays in the analytics module; UI only renders the returned rows. */
+    fun completedTripsForPeriod(
+        report: Report,
+        filter: TripHistoryPeriod.Filter,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.of("Europe/Moscow")
+    ): List<TripSummary> = report.completedTripsForList.filter { summary ->
+        TripHistoryPeriod.includes(summary.trip.startedAtMs, filter, nowMs, zoneId)
+    }
+
+    fun dailySummaryForDate(report: Report, date: LocalDate): DailySummary? =
+        report.dailySummaries.firstOrNull { it.date == date }
+
     fun analyze(
         tripReport: TripHistoryAnalyzer.Report,
         batteryGraphPoints: List<BatteryConsumptionAnalyzer.Point>,
@@ -126,16 +139,18 @@ object TripConsumptionAnalyzer {
             .entries
             .sortedByDescending { it.key }
             .map { (date, dayTrips) ->
+                val measuredTrips = dayTrips.filter { it.trip.distanceAvailable }
                 DailySummary(
                     date = date,
                     tripCount = dayTrips.size,
-                    totalDistanceKm = dayTrips.sumOf { it.trip.distanceKm },
+                    totalDistanceKm = measuredTrips.sumOf { it.trip.distanceKm },
                     averageConsumptionKwhPer100Km = dayTrips.mapNotNull {
                         it.averageConsumptionKwhPer100Km
                     }.takeIf { it.isNotEmpty() }?.average(),
                     averageSpeedKmh = dayTrips.mapNotNull {
                         it.trip.averageSpeedKmh
-                    }.takeIf { it.isNotEmpty() }?.average()
+                    }.takeIf { it.isNotEmpty() }?.average(),
+                    distanceMeasuredTripCount = measuredTrips.size
                 )
             }
         return Report(summaries, dailySummaries, currentTrip)
