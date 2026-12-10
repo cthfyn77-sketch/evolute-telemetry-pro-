@@ -140,6 +140,25 @@ class BatteryConsumptionAnalyzerTest {
         assertTrue(report.historyPoints.size >= report.currentTripPoints.size)
     }
 
+    @Test fun tripGraphFinalValueMatchesWholeTripWeightedConsumptionNotMeanOfRatios() {
+        val report = BatteryConsumptionAnalyzer.analyze(
+            listOf(
+                TripHistorySample(dayStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
+                // First SOC event: 1 km / 1% = 1 km per SOC percent.
+                TripHistorySample(dayStart + 60_000L, 101.0, 79.0, true, ignitionOn = true, parked = false),
+                // Second SOC event: 7 km / 3% = 2.333... km per SOC percent.
+                // Whole-trip weighted ratio is 8 km / 4% = 2 km per SOC percent = 26 kWh/100 km.
+                TripHistorySample(dayStart + 120_000L, 108.0, 76.0, true, ignitionOn = true, parked = false)
+            ),
+            nowMs = dayStart + 3 * 60_000L,
+            zoneId = zone
+        )
+
+        assertEquals(26.0, report.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
+        assertEquals(8.0, report.currentTripPoints.last().distanceKm, 0.0001)
+        assertTrue(!report.currentTripPoints.last().estimated)
+    }
+
     @Test fun liveTripHasNoSyntheticValueBeforeFirstSocMeasurement() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
