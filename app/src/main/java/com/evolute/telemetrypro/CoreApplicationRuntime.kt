@@ -381,9 +381,9 @@ class CoreApplicationRuntime(
         return listOf(
             metric("vehicle.soc", snapshot?.soc, "%", "soc"),
             metric("vehicle.odometer", snapshot?.odometer, "km", "odometer"),
-            metric("vehicle.oem_range", snapshot?.stockRange, "km"),
-            metric("battery.temperature", batteryTempC, "°C"),
-            metric("vehicle.outside_temperature", outsideTempC, "°C")
+            metric("vehicle.oem_range", snapshot?.stockRange, "km", "stock_range"),
+            metric("battery.temperature", batteryTempC, "°C", "battery_temperature"),
+            metric("vehicle.outside_temperature", outsideTempC, "°C", "outside_temperature")
         )
     }
 
