@@ -8,7 +8,7 @@ class RangeEstimatorCoreAdapterTest {
         val estimator = RangeEstimator()
         var odo = 100.0
         var soc = 80.0
-        var time = 0L
+        var time = 15_000L
         estimator.add(RangeEstimator.Sample(odo, soc, time))
         changes.forEach { (distance, drop) ->
             odo += distance
@@ -37,10 +37,10 @@ class RangeEstimatorCoreAdapterTest {
     @Test
     fun chargingChangeIsExcluded() {
         val estimator = RangeEstimator()
-        estimator.add(RangeEstimator.Sample(100.0, 80.0, 0))
-        estimator.add(RangeEstimator.Sample(101.0, 79.0, 15_000, charging = true))
-        estimator.add(RangeEstimator.Sample(103.0, 78.0, 30_000))
-        estimator.add(RangeEstimator.Sample(106.0, 77.0, 45_000))
+        estimator.add(RangeEstimator.Sample(100.0, 80.0, 15_000))
+        estimator.add(RangeEstimator.Sample(101.0, 79.0, 30_000, charging = true))
+        estimator.add(RangeEstimator.Sample(103.0, 78.0, 45_000))
+        estimator.add(RangeEstimator.Sample(106.0, 77.0, 60_000))
         assertEquals(RangeEstimator.Source.OEM_REMAINS_MILEAGE, estimator.estimate(77.0, 250.0)!!.source)
     }
 }
