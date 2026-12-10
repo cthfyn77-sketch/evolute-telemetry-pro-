@@ -38,7 +38,7 @@ class VerifiedUpdatePackageInstaller(
     private val packageName: String,
     private val coordinator: UpdateCoordinator,
     private val sessionFactory: UpdatePackageInstallSessionFactory,
-    private val persistState: (UpdateCandidate, UpdateState, String?) -> Boolean = { _, _, _ -> true }
+    private val persistState: (UpdateCandidate, UpdateState, String?) -> Boolean = { _, _, _ -> false }
 ) {
     fun submit(
         candidate: UpdateCandidate,
