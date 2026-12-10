@@ -156,6 +156,38 @@ class VerifiedUpdatePackageInstallerTest {
         }
     }
 
+
+    @Test
+    fun refusesPackageInstallerCommitWhenDurableStateCannotBeSaved() {
+        val bytes = "test apk bytes".toByteArray()
+        val candidate = buildCandidate(bytes)
+        val file = writePackage(bytes)
+        val factory = FakeSessionFactory()
+        val coordinator = UpdateCoordinator(
+            CompatibilityChecker(),
+            UpdateSignatureVerifier { UpdateSignatureStatus.VERIFIED }
+        )
+
+        try {
+            val result = VerifiedUpdatePackageInstaller(
+                "com.example.app",
+                coordinator,
+                factory,
+                persistState = { _, _, _ -> false }
+            ).submit(candidate, file, emptyMap(), emptyMap())
+
+            assertTrue(result is CoreResult.Rejected)
+            assertFalse(factory.session.committed)
+            assertTrue(factory.session.abandoned)
+            assertEquals(
+                com.evolute.core.update.UpdateState.REJECTED,
+                coordinator.snapshot().state
+            )
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test
     fun failedPackageInstallerCommitMovesCoordinatorToRejected() {
         val bytes = "test apk bytes".toByteArray()
@@ -168,8 +200,12 @@ class VerifiedUpdatePackageInstallerTest {
         )
 
         try {
-            val result = VerifiedUpdatePackageInstaller("com.example.app", coordinator, factory)
-                .submit(candidate, file, emptyMap(), emptyMap())
+            val result = VerifiedUpdatePackageInstaller(
+                "com.example.app",
+                coordinator,
+                factory,
+                persistState = { _, _, _ -> true }
+            ).submit(candidate, file, emptyMap(), emptyMap())
 
             assertTrue(result is CoreResult.Failure)
             assertEquals(com.evolute.core.update.UpdateState.REJECTED, coordinator.snapshot().state)
