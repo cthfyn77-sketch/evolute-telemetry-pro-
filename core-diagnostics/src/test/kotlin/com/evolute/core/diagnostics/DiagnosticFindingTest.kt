@@ -60,6 +60,22 @@ class DiagnosticFindingTest {
         assertFalse(report.isHealthy)
     }
 
+    @Test fun sameRestrictionIsReportedOnceWithOwningComponent() {
+        val report = DiagnosticAggregator().aggregate(input(
+            state = "DEGRADED",
+            restrictions = setOf("SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"),
+            components = listOf(DiagnosticComponentStatus(
+                "core-security", ComponentHealth.DEGRADED,
+                "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
+            ))
+        ))
+        val matches = report.findings.filter {
+            it.reasonCode == "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"
+        }
+        assertEquals(1, matches.size)
+        assertEquals("core-security", matches.single().componentId)
+    }
+
     @Test fun unavailableComponentRequiresCorrectiveAction() {
         val report = DiagnosticAggregator().aggregate(input(
             components = listOf(DiagnosticComponentStatus("core-data", ComponentHealth.UNAVAILABLE))
