@@ -7,6 +7,7 @@ import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RawObservation
 import com.evolute.core.contracts.PresentationStatus
 import com.evolute.telemetrypro.data.SnapshotDb
+import com.evolute.telemetrypro.data.VehicleStatusResolver
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -519,6 +520,13 @@ class CoreApplicationRuntimePipelineTest {
         assertTrue(secondModel.revision > firstModel.revision)
         assertEquals(2L, secondModel.sampleCount)
         assertEquals(secondModel.sampleCount, secondModel.dashboard.count)
+        assertSame(secondModel.tripHistory, runtime.tripHistoryReport())
+        assertSame(secondModel.chargingHistory, runtime.chargingHistoryReport())
+        assertSame(secondModel.drivingEfficiency, runtime.drivingEfficiencyReport())
+        assertSame(secondModel.batteryConsumption, runtime.batteryConsumptionReport())
+        assertSame(secondModel.tripBatteryComparison, runtime.tripBatteryComparisonReport())
+        assertSame(secondModel.tripConsumption, runtime.tripConsumptionReport())
+        assertSame(secondModel.chargingTimeline, runtime.chargingTimeline())
         assertSame(secondModel, runtime.analyticsSnapshot())
     }
 
