@@ -9,7 +9,7 @@ import java.net.URL
 /** Refresh credentials are rejected; interactive sign-in is required. */
 class AuthenticationRequiredException(message: String) : IOException(message)
 
-class EvaAssistApiException(val statusCode: Int, message: String) : IOException(message)
+class EvaAssistApiException(val statusCode: Int, message: String, val stage: String = "API") : IOException(message)
 
 /**
  * Native Android HTTP client for the Eva Assist API.
@@ -189,7 +189,8 @@ class ApiClient(private val tokens: TokenStore) {
             if (response.code !in 200..299) {
                 throw EvaAssistApiException(
                     response.code,
-                    "Eva Assist refresh-token: HTTP ${response.code}"
+                    "Eva Assist refresh-token: HTTP ${response.code}",
+                    "REFRESH_TOKEN"
                 )
             }
             val json = try {
