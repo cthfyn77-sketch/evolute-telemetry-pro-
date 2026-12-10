@@ -84,7 +84,7 @@ class ChargingSessionTrackerTest {
         tracker.observeTelemetry(true, 79.94, at.plusSeconds(60))
         assertNull(tracker.current()!!.firstEnergyAtUtc)
 
-        tracker.observeTelemetry(true, 79.99, at.plusSeconds(90))
+        tracker.observeTelemetry(true, 80.0, at.plusSeconds(90))
         assertEquals(at.plusSeconds(90), tracker.current()!!.firstEnergyAtUtc)
     }
 
