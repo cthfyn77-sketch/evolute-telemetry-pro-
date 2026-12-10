@@ -48,7 +48,7 @@ object TripConsumptionAnalyzer {
         filter: TripHistoryPeriod.Filter,
         nowMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.of("Europe/Moscow")
-    ): List<TripSummary> = report.completedTripsForList.filter { summary ->
+    ): List<TripSummary> = report.completedTrips.filter { summary ->
         TripHistoryPeriod.includes(summary.trip.startedAtMs, filter, nowMs, zoneId)
     }
 
