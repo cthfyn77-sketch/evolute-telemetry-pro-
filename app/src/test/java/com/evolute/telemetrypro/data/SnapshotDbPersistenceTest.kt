@@ -670,4 +670,35 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun latestNormalizedSnapshotUsesCaptureTimeNotInsertOrder() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.insert(
+                TelemetrySnapshot(80.0, 300.0, 210.0, true, true, null, emptyMap()),
+                charging = true,
+                capturedAtMs = 2_000L
+            )
+            db.insert(
+                TelemetrySnapshot(75.0, 299.0, 205.0, true, false, null, emptyMap()),
+                charging = false,
+                capturedAtMs = 1_000L
+            )
+
+            val latest = db.latest()
+            assertNotNull(latest)
+            assertEquals(80.0, latest!!.soc, 0.001)
+            assertEquals(300.0, latest.odometer, 0.001)
+            assertEquals(2_000L, db.latestCapturedAtMs())
+            assertEquals(true, db.latestChargingState())
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
