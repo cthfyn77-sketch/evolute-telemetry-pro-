@@ -680,9 +680,9 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = metricValue("vehicle.odometer"),
                             vehicleStatus = vehicleLabel,
-                            headlightsOn = !noConnection && (resolvedVehicleStatus == VehicleStatusResolver.State.READY_TO_DRIVE || resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT),
-                            moving = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT,
-                            charging = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.CHARGING,
+                            headlightsOn = !noConnection && (vehicleStatus == VehicleStatusResolver.State.READY_TO_DRIVE || vehicleStatus == VehicleStatusResolver.State.IN_TRANSIT),
+                            moving = !noConnection && vehicleStatus == VehicleStatusResolver.State.IN_TRANSIT,
+                            charging = !noConnection && vehicleStatus == VehicleStatusResolver.State.CHARGING,
                         )
                     }
                     "Батарея" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
