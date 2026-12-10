@@ -41,7 +41,9 @@ object TripHistoryAnalyzer {
         val efficiencyKmPerSocPercent: Double? = null,
         val chartPoints: List<TripChartPoint> = emptyList(),
         val completed: Boolean = true,
-        val distanceAvailable: Boolean = true
+        val distanceAvailable: Boolean = true,
+        /** Stable ID from the durable vehicle lifecycle record; null only for legacy reconstructed history. */
+        val tripId: String? = null
     ) {
         val socUsedPercent: Double get() = efficiencySocConsumedPercent
         val energyConsumedKwh: Double?
@@ -376,7 +378,8 @@ object TripHistoryAnalyzer {
                 efficiencyKmPerSocPercent = efficiency.kmPerSocPercent,
                 chartPoints = buildChartPoints(tripSamples),
                 completed = record.endedAtUtc != null,
-                distanceAvailable = distanceAvailable
+                distanceAvailable = distanceAvailable,
+                tripId = record.tripId
             )
         }
 
