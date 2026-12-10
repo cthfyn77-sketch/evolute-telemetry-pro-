@@ -733,12 +733,6 @@ class CoreApplicationRuntime(
             TelemetryFreshness.isStale(collection.lastSuccessAtMs, nowMs) -> TelemetryHealth.STALE
             else -> TelemetryHealth.HEALTHY
         }
-        val collectionComponent = when (telemetryHealth) {
-            TelemetryHealth.HEALTHY -> DiagnosticComponentStatus("core-collection", ComponentHealth.READY)
-            TelemetryHealth.STALE -> DiagnosticComponentStatus("core-collection", ComponentHealth.DEGRADED, "TELEMETRY_STALE")
-            TelemetryHealth.FAILED -> DiagnosticComponentStatus("core-collection", ComponentHealth.UNAVAILABLE, "COLLECTION_FAILED")
-            TelemetryHealth.UNKNOWN -> DiagnosticComponentStatus("core-collection", ComponentHealth.UNKNOWN, "TELEMETRY_HEALTH_UNKNOWN")
-        }
         val auditIntegrity = runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)
         return diagnosticAggregator.aggregate(
             DiagnosticInput(
@@ -772,7 +766,6 @@ class CoreApplicationRuntime(
                         if (auditIntegrity) ComponentHealth.READY else ComponentHealth.UNAVAILABLE,
                         if (auditIntegrity) null else "AUDIT_CHAIN_INVALID"
                     ),
-                    collectionComponent
                 ),
                 telemetryHealth = telemetryHealth,
                 lastSuccessfulCollectionAtUtc = collection.lastSuccessAtMs?.let {
