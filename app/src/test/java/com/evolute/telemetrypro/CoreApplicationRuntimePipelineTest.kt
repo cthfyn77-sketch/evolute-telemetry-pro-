@@ -456,6 +456,9 @@ class CoreApplicationRuntimePipelineTest {
         val restrictions = runtime.start().activeRestrictions
         assertFalse(restrictions.contains("DIAGNOSTICS_EXPORT_PENDING"))
         assertFalse(restrictions.contains("UNIFIED_PRESENTATION_PIPELINE_PENDING"))
+        // Database-only restore validates archive digest, schema, SQLite integrity and audit chain;
+        // it does not require binding a backup to the Android device identity.
+        assertFalse(restrictions.contains("BACKUP_RESTORE_DEVICE_VALIDATION_PENDING"))
     }
 
 
