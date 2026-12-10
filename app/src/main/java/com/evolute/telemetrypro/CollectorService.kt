@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import com.evolute.core.contracts.*
+import com.evolute.telemetrypro.data.ExternalHistoryBackupStore
 import kotlinx.coroutines.*
 
 /** Android owns foreground-service lifecycle; Core runtime owns the complete collection pipeline. */
@@ -36,6 +37,17 @@ class CollectorService : Service() {
             val runtime = (application as EvoluteTelemetryApplication).coreRuntime
             while (isActive) {
                 val processed = runtime.collectAndProcessOnce()
+                if (processed.snapshotInserted || processed.stateSignalsProcessed) {
+                    val backup = ExternalHistoryBackupStore.maybeCreateAutomatic(
+                        this@CollectorService, runtime.backupManager
+                    )
+                    if (backup != null && !backup.success) {
+                        getSharedPreferences("collector_status", MODE_PRIVATE).edit()
+                            .putString("last_backup_status", backup.reasonCode)
+                            .putLong("last_backup_attempt_at", System.currentTimeMillis())
+                            .apply()
+                    }
+                }
                 val result = processed.result
                 when (result) {
                     is CoreResult.Success -> {
