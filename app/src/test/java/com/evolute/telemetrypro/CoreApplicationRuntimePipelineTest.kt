@@ -497,6 +497,8 @@ class CoreApplicationRuntimePipelineTest {
         assertSame(firstModel.drivingEfficiency, runtime.drivingEfficiencyReport())
         assertSame(firstModel.batteryConsumption, runtime.batteryConsumptionReport())
         assertSame(firstModel.tripBatteryComparison, runtime.tripBatteryComparisonReport())
+        assertSame(firstModel.batteryHistory, firstModel.batteryHistoryForPeriod(null))
+        assertEquals(firstModel.socSamples, firstModel.socSamplesSince(0L))
         val metricIds = firstModel.metricPresentations.map { it.metricId }.toSet()
         assertTrue(metricIds.containsAll(setOf(
             "vehicle.soc", "vehicle.odometer", "vehicle.oem_range",
