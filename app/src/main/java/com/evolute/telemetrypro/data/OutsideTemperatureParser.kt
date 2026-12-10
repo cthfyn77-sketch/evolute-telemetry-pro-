@@ -20,9 +20,8 @@ internal object OutsideTemperatureParser {
             .replace(Regex("(?i)\\s*c$"), "")
             .trim()
             .toDoubleOrNull()
-            ?.takeIf { it.isFinite() }
-    }.getOrNull()
+                }.getOrNull()
 
     fun parse(rawJson: String): Double? =
-        parseUnbounded(rawJson)?.takeIf { it in -80.0..80.0 }
+        parseUnbounded(rawJson)?.takeIf { it.isFinite() && it in -80.0..80.0 }
 }
