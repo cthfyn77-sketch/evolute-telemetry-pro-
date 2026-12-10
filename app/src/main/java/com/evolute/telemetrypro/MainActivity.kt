@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
             if (stored.access.isBlank() || stored.refresh.isBlank()) {
                 throw IOException("В защищённом хранилище отсутствует полная пара токенов")
             }
-            CollectionDiagnostics.record(this, "Вход EvaAssist выполнен • защищённая сессия проверена", true)
+            CollectionDiagnostics.record(this, "Вход EvaAssist выполнен • защищённая сессия проверена")
             ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
         } catch (error: Exception) {
             val diagnosticCode = (error as? com.evolute.telemetrypro.data.EvaAssistApiException)
