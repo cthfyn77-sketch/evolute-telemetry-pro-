@@ -15,6 +15,18 @@ class RangeEstimatorTest {
     }
 
     @Test
+    fun acceptsOneConsolidatedIntervalWhenItContainsAtLeastThreeSocPercentagePoints() {
+        val result = RangeEstimator().estimate(
+            75.0,
+            listOf(RangeInterval(13.0, 5.0, DataQualityStatus.VALID)),
+            240.0
+        )
+        assertEquals("CORE_RANGE_ESTIMATOR_3_SOC_CHANGES", result.source)
+        assertEquals(195.0, result.rangeKm!!, 0.0001)
+        assertEquals(1, result.validIntervalCount)
+    }
+
+    @Test
     fun smoothsKmPerSocPercentAcrossLastThreeChanges() {
         val intervals = listOf(
             RangeInterval(2.0, 1.0, DataQualityStatus.VALID), // 2 km/%

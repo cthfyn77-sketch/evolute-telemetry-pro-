@@ -60,6 +60,23 @@ object HomeConsumptionAnalyzer {
         return Result(average, "Средний", latestTrips.size)
     }
 
+    /** Same whole-trip SOC/odometer metric used by the dashboard, exposed to trip history. */
+    fun measuredConsumptionKwhPer100Km(trip: TripHistoryAnalyzer.Trip): Double? =
+        measuredTrip(trip)?.let { measured ->
+            (measured.energyKwh / measured.distanceKm * 100.0)
+                .takeIf { it.isFinite() && it >= 0.0 }
+        }
+
+    /** Distance/energy-weighted metric for a group of trips, never an arithmetic mean of trip ratios. */
+    fun aggregateConsumptionKwhPer100Km(trips: List<TripHistoryAnalyzer.Trip>): Double? {
+        val measured = trips.mapNotNull(::measuredTrip)
+        val totalDistanceKm = measured.sumOf { it.distanceKm }
+        if (totalDistanceKm <= 0.0) return null
+        val totalEnergyKwh = measured.sumOf { it.energyKwh }
+        return (totalEnergyKwh / totalDistanceKm * 100.0)
+            .takeIf { it.isFinite() && it >= 0.0 }
+    }
+
     private fun measuredTrip(trip: TripHistoryAnalyzer.Trip): MeasuredTrip? {
         val distanceKm = trip.efficiencyDistanceKm
         val socConsumedPercent = trip.efficiencySocConsumedPercent

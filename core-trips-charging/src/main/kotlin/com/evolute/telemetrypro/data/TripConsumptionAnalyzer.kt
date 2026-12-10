@@ -110,13 +110,10 @@ object TripConsumptionAnalyzer {
             }
             return TripSummary(
                 trip = trip,
-                // The trip value is the latest rolling-three measurement shown at the end
-                // of the same graph, not a second average across all historical graph points.
-                averageConsumptionKwhPer100Km = tripGraphPoints
-                    .asSequence()
-                    .filterNot { it.estimated }
-                    .maxByOrNull { it.capturedAtMs }
-                    ?.consumptionKwhPer100Km,
+                // Summary KPI uses the same accepted SOC/odometer aggregate as the dashboard.
+                // The chart remains a rolling-three measurement series and is not the trip average.
+                averageConsumptionKwhPer100Km =
+                    HomeConsumptionAnalyzer.measuredConsumptionKwhPer100Km(trip),
                 chartPoints = chartPoints
             )
         }
@@ -144,9 +141,10 @@ object TripConsumptionAnalyzer {
                     date = date,
                     tripCount = dayTrips.size,
                     totalDistanceKm = measuredTrips.sumOf { it.trip.distanceKm },
-                    averageConsumptionKwhPer100Km = dayTrips.mapNotNull {
-                        it.averageConsumptionKwhPer100Km
-                    }.takeIf { it.isNotEmpty() }?.average(),
+                    averageConsumptionKwhPer100Km =
+                        HomeConsumptionAnalyzer.aggregateConsumptionKwhPer100Km(
+                            dayTrips.map { it.trip }
+                        ),
                     averageSpeedKmh = dayTrips.mapNotNull {
                         it.trip.averageSpeedKmh
                     }.takeIf { it.isNotEmpty() }?.average(),

@@ -276,7 +276,7 @@ class TripHistoryAnalyzerTest {
         assertEquals(0.5, report.dailySummaries.single().totalDistanceKm, 0.0001)
     }
 
-    @Test fun tripHistoryDoesNotDeriveEnergyConsumptionFromSocDelta() {
+    @Test fun tripHistoryDerivesAverageSpeedFromDistanceAndObservedDuration() {
         val start = 1_000L
         val report = analyzeCompleted(listOf(
             sample(start, 100.0, 80.0, speed = 40.0),
@@ -284,11 +284,11 @@ class TripHistoryAnalyzerTest {
             sample(start + 120_000L, 102.0, 78.0, speed = 45.0)
         ))
         val trip = report.trips.single()
-        assertNull(trip.averageSpeedKmh)
+        assertEquals(60.0, trip.averageSpeedKmh!!, 0.01)
         assertTrue(trip.chartPoints.isNotEmpty())
         assertTrue(trip.chartPoints.all { it.consumptionKwhPer100Km == null })
         assertEquals(1, report.dailySummaries.single().tripCount)
-        assertNull(report.dailySummaries.single().averageSpeedKmh)
+        assertEquals(60.0, report.dailySummaries.single().averageSpeedKmh!!, 0.01)
     }
 
     @Test fun speedChartCalculatesOneValueForEveryCompletedKilometre() {
@@ -302,7 +302,7 @@ class TripHistoryAnalyzerTest {
 
         assertEquals(listOf(0.0, 60.0, 60.0), trip.chartPoints.mapNotNull { it.speedKmh })
         assertEquals(0.0, trip.chartPoints.first { it.speedKmh != null }.distanceKm!!, 0.0001)
-        assertNull(trip.averageSpeedKmh)
+        assertEquals(60.0, trip.averageSpeedKmh!!, 0.01)
     }
 
     @Test fun perKilometreSpeedIncludesShortStopsBetweenKilometreMarks() {
@@ -333,7 +333,7 @@ class TripHistoryAnalyzerTest {
             trip.chartPoints.mapNotNull { it.speedKmh })
     }
 
-    @Test fun averageSpeedIsOmittedUntilVehicleSpeedSourceIsConfirmed() {
+    @Test fun averageSpeedUsesOdometerDistanceDividedByElapsedTripTime() {
         val report = analyzeCompleted(listOf(
             sample(1_000L, 100.0),
             sample(61_000L, 101.0),
@@ -344,8 +344,8 @@ class TripHistoryAnalyzerTest {
 
         assertEquals(2.0, trip.distanceKm, 0.0001)
         assertEquals(300_001L, trip.observedDurationMs)
-        assertNull(trip.averageSpeedKmh)
-        assertNull(report.dailySummaries.single().averageSpeedKmh)
+        assertEquals(24.0, trip.averageSpeedKmh!!, 0.01)
+        assertEquals(24.0, report.dailySummaries.single().averageSpeedKmh!!, 0.01)
     }
 
     @Test fun incompleteCurrentTripIsNotIncludedInCompletedTripCount() {

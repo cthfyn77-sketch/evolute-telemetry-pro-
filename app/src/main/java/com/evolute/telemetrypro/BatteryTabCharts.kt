@@ -80,8 +80,10 @@ internal fun BatteryConsumptionHistoryChart(title: String, points: List<BatteryC
         EmptyChart(title, if (title == "Расход за поездку") "Текущая поездка появится после начала движения" else "Недостаточно достоверных данных для графика")
         return
     }
-    val firstDistanceKm = points.first().distanceKm
-    val chartPoints = points.map { ChartPoint((it.distanceKm - firstDistanceKm).toFloat(),
+    // Point.distanceKm is already measured from the beginning of the trip.
+    // Do not rebase to the first SOC observation: that would hide distance driven
+    // before the first accepted SOC delta (for example 11 km of a 13 km trip).
+    val chartPoints = points.map { ChartPoint(it.distanceKm.toFloat(),
         it.consumptionKwhPer100Km.toFloat(), it.capturedAtMs, it.gapBefore, it.estimated) }
     val lastMeasuredPoint = points.lastOrNull { !it.estimated }
     val upper = (ceil(chartPoints.maxOf { it.y }.coerceAtLeast(30f) / 10f) * 10f).coerceAtMost(100f)

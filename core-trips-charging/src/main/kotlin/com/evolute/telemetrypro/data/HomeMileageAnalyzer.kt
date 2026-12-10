@@ -33,6 +33,25 @@ object HomeMileageAnalyzer {
             } == true
     }
 
+    /**
+     * Prefer the canonical trip ledger for the daily tile when it has measured trips.
+     * Lifecycle records retain the start/end odometer even when telemetry polling has
+     * a long gap, so a real completed trip is not lost by the snapshot continuity window.
+     * Trips crossing midnight remain attributed to their start date.
+     */
+    fun dailyMileageFromTrips(
+        trips: List<TripHistoryAnalyzer.Trip>,
+        nowMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.of("Europe/Moscow")
+    ): Double? {
+        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zoneId)
+        val todayTrips = trips.filter { trip ->
+            LocalDate.ofInstant(Instant.ofEpochMilli(trip.startedAtMs), zoneId) == today &&
+                trip.distanceAvailable && trip.distanceKm.isFinite() && trip.distanceKm >= 0.0
+        }
+        return todayTrips.takeIf { it.isNotEmpty() }?.sumOf { it.distanceKm }
+    }
+
     fun analyze(
         input: List<TripHistorySample>,
         nowMs: Long = System.currentTimeMillis(),

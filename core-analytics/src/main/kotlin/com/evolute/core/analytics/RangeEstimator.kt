@@ -24,7 +24,11 @@ class RangeEstimator(
                 !it.stationarySocDrop
         }.takeLast(requiredSocChanges)
 
-        if (valid.size < requiredSocChanges) {
+        // The API may deliver a whole trip as one consolidated SOC delta
+        // (for example 13 km and 5%). Count measured percentage points, not
+        // database rows: one validated 5% interval contains five SOC changes.
+        val measuredSocChangePercent = valid.sumOf { it.socDropPercent }
+        if (measuredSocChangePercent + 0.0001 < requiredSocChanges.toDouble()) {
             return RangeEstimate(
                 oemRangeKm,
                 "OEM_REMAINS_MILEAGE",

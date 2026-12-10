@@ -647,4 +647,85 @@ class CoreApplicationRuntimePipelineTest {
         assertNull(analytics.dashboard.outsideTempC)
     }
 
+
+    @Test
+    fun dashboardTilesRetainLastValidReadingsWhenApiMeasurementBecomesStale() {
+        val measuredAt = Instant.parse("2026-12-10T10:00:00Z")
+        val sample = observation(
+            "dashboard-freshness",
+            measuredAt.toString(),
+            soc = "82",
+            odometer = "250.0",
+            ignitionOn = true,
+            parked = false,
+            cableInserted = false,
+            batteryTemp = "28.0"
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(sample)))
+        runtime.collectAndProcessOnce()
+
+        val generatedAt = measuredAt.plusSeconds(30).toEpochMilli()
+        val analytics = runtime.refreshAnalyticsSnapshot(generatedAt)
+        val fresh = analytics.screenModelsAt(generatedAt)
+        assertEquals(
+            com.evolute.core.contracts.FreshnessStatus.FRESH,
+            fresh.dashboard.dashboard.freshnessStatus
+        )
+        assertEquals(82.0, fresh.dashboard.metricValue("vehicle.soc")!!, 0.001)
+        assertEquals(250.0, fresh.dashboard.metricValue("vehicle.odometer")!!, 0.001)
+
+        val staleAt = measuredAt.plusSeconds(181).toEpochMilli()
+        val stale = analytics.screenModelsAt(staleAt)
+        assertEquals(
+            com.evolute.core.contracts.FreshnessStatus.STALE,
+            stale.dashboard.dashboard.freshnessStatus
+        )
+        assertEquals(82.0, stale.dashboard.metricValue("vehicle.soc")!!, 0.001)
+        assertEquals(250.0, stale.dashboard.metricValue("vehicle.odometer")!!, 0.001)
+        assertEquals(PresentationStatus.STALE, stale.dashboard.metrics.single { it.metricId == "vehicle.soc" }.status)
+        assertEquals(PresentationStatus.STALE, stale.dashboard.metrics.single { it.metricId == "vehicle.odometer" }.status)
+        assertEquals(fresh.dashboard.dashboard.rangeEstimate, stale.dashboard.dashboard.rangeEstimate)
+        assertEquals(fresh.dashboard.dashboard.dailyMileageKm, stale.dashboard.dashboard.dailyMileageKm)
+        assertEquals(fresh.dashboard.dashboard.distanceSinceLastChargeKm, stale.dashboard.dashboard.distanceSinceLastChargeKm)
+        assertEquals(fresh.dashboard.dashboard.batteryTempC, stale.dashboard.dashboard.batteryTempC)
+        assertEquals(fresh.dashboard.dashboard.outsideTempC, stale.dashboard.dashboard.outsideTempC)
+    }
+
+    @Test
+    fun dashboardTilesRetainLastValidReadingsWhenEvaAssistReportsOffline() {
+        val measuredAt = Instant.parse("2026-12-10T10:05:00Z")
+        val sample = observation(
+            "dashboard-offline",
+            measuredAt.toString(),
+            soc = "81",
+            odometer = "251.0",
+            ignitionOn = true,
+            parked = false,
+            cableInserted = false
+        ).copy(values = observation(
+            "dashboard-offline-copy",
+            measuredAt.toString(),
+            soc = "81",
+            odometer = "251.0",
+            ignitionOn = true,
+            parked = false,
+            cableInserted = false
+        ).values + ("online" to "false"))
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(sample)))
+        runtime.collectAndProcessOnce()
+
+        val analytics = runtime.refreshAnalyticsSnapshot(measuredAt.plusSeconds(10).toEpochMilli())
+        val screen = analytics.screenModelsAt(measuredAt.plusSeconds(10).toEpochMilli())
+
+        assertEquals(81.0, screen.dashboard.metricValue("vehicle.soc")!!, 0.001)
+        assertEquals(251.0, screen.dashboard.metricValue("vehicle.odometer")!!, 0.001)
+        assertEquals(PresentationStatus.STALE, screen.dashboard.metrics.single { it.metricId == "vehicle.soc" }.status)
+        assertEquals(PresentationStatus.STALE, screen.dashboard.metrics.single { it.metricId == "vehicle.odometer" }.status)
+        assertEquals(
+            com.evolute.core.contracts.FreshnessStatus.STALE,
+            screen.dashboard.dashboard.freshnessStatus
+        )
+        assertEquals(VehicleStatusResolver.State.UNKNOWN, screen.dashboard.dashboard.vehicleStatus)
+    }
+
 }
