@@ -62,7 +62,7 @@ object ExternalHistoryBackupStore {
      */
     fun restoreLatestIfDatabaseEmpty(context: Context, backupManager: SnapshotBackupManager): Result? {
         val db = SnapshotDb.get(context).readableDatabase
-        val historyTables = listOf("samples", "raw_observations", "trip_records", "charging_sessions")
+        val historyTables = listOf("samples", "raw_observations", "trip_records", "charging_sessions", "operation_records", "operation_transitions", "audit_records", "quality_assessments", "update_install_states", "configuration_snapshots")
         val hasHistory = historyTables.any { table ->
             db.rawQuery("SELECT COUNT(*) FROM $table", null).use { cursor ->
                 cursor.moveToFirst() && cursor.getLong(0) > 0L
