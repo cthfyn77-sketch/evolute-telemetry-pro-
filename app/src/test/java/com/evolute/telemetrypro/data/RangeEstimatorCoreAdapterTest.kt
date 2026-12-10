@@ -27,7 +27,12 @@ class RangeEstimatorCoreAdapterTest {
 
     @Test
     fun acceptsThirteenKilometresAndFivePercentAsEnoughRangeData() {
-        val estimator = estimatorWith(listOf(13.0 to 5.0))
+        // A consolidated whole-trip odometer delta is expected to arrive after
+        // the normal 3-minute poll window; keep the implied average speed plausible.
+        val estimator = RangeEstimator().apply {
+            add(RangeEstimator.Sample(100.0, 80.0, 120_000L))
+            add(RangeEstimator.Sample(113.0, 75.0, 1_320_000L))
+        }
         val result = estimator.estimate(75.0, 240.0)!!
         assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES, result.source)
         assertEquals(195.0, result.rangeKm, 0.0001)
