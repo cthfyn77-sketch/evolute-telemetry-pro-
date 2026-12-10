@@ -407,6 +407,16 @@ class CoreApplicationRuntimePipelineTest {
         val firstModel = runtime.analyticsSnapshot()
         assertEquals(1L, firstModel.sampleCount)
         assertEquals(firstModel.sampleCount, dashboard.count)
+        val metricIds = firstModel.metricPresentations.map { it.metricId }.toSet()
+        assertTrue(metricIds.containsAll(setOf(
+            "vehicle.soc", "vehicle.odometer", "vehicle.oem_range",
+            "battery.temperature", "vehicle.outside_temperature"
+        )))
+        val socMetric = firstModel.metricPresentations.single { it.metricId == "vehicle.soc" }
+        assertEquals(82.0, socMetric.value)
+        assertEquals(DataQualityStatus.UNKNOWN, socMetric.quality)
+        assertEquals(PresentationStatus.AVAILABLE, socMetric.status)
+        assertEquals("evolute.metric.v1", socMetric.definitionVersion)
         assertEquals(firstModel.revision, runtime.analyticsSnapshot().revision)
         assertSame(firstModel, runtime.analyticsSnapshot())
         runtime.dashboardSnapshot(
