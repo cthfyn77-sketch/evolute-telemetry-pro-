@@ -280,6 +280,27 @@ class HomeMileageAnalyzerTest {
     }
 
     @Test
+    fun dailyMileageUsesCanonicalTripDistanceWhenSnapshotGapExceedsHomeWindow() {
+        val trip = TripHistoryAnalyzer.Trip(
+            startedAtMs = dayStart + 1_000L,
+            endedAtMs = dayStart + 45 * 60_000L,
+            startOdometerKm = 100.0,
+            endOdometerKm = 113.0,
+            distanceKm = 13.0,
+            startSocPercent = 80.0,
+            endSocPercent = 75.0,
+            completed = true,
+            distanceAvailable = true
+        )
+
+        assertEquals(
+            13.0,
+            HomeMileageAnalyzer.dailyMileageFromTrips(listOf(trip), dayStart + 46 * 60_000L, zone)!!,
+            0.0001
+        )
+    }
+
+    @Test
     fun bothMileageTilesAdvanceTogetherForEachAcceptedOdometerInterval() {
         val before = listOf(
             sample(1_000L, 100.0, charging = true),
