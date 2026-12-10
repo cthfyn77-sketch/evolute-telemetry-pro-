@@ -716,6 +716,7 @@ class CoreApplicationRuntime(
                 })
                 put("success_count", collection.successCount)
                 put("failure_count", collection.failureCount)
+                put("last_failure_code", collection.lastFailureCode)
             })
         }.toString(2)
     }
@@ -777,7 +778,9 @@ class CoreApplicationRuntime(
                 lastSuccessfulCollectionAtUtc = collection.lastSuccessAtMs?.let {
                     java.time.Instant.ofEpochMilli(it)
                 },
-                lastCollectionFailureCode = if (telemetryHealth == TelemetryHealth.FAILED) "COLLECTION_FAILED" else null,
+                lastCollectionFailureCode = if (telemetryHealth == TelemetryHealth.FAILED) {
+                    collection.lastFailureCode ?: "COLLECTION_FAILED"
+                } else null,
                 generatedAtUtc = java.time.Instant.ofEpochMilli(nowMs)
             )
         )
