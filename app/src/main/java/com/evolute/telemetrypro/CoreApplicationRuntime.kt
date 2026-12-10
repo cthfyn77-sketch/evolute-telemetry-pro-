@@ -111,6 +111,13 @@ class CoreApplicationRuntime(
         coordinator = updateCoordinator,
         sessionFactory = AndroidUpdatePackageInstallSessionFactory(appContext, statusReceiver)
     ).submit(candidate, packageFile, componentVersions, contractVersions)
+
+    /** Called by the PackageInstaller status receiver after the system reports the result. */
+    fun recordUpdateInstallResult(
+        version: String,
+        applied: Boolean,
+        reasonCode: String? = null
+    ) = updateCoordinator.completeInstallation(version, applied, reasonCode)
     val auditTrail: AuditTrail by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { snapshotDb }
     val backupManager: SnapshotBackupManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SnapshotBackupManager(appContext)
