@@ -269,7 +269,6 @@ class MainActivity : ComponentActivity() {
                 onLogin = { phone, code -> withContext(Dispatchers.IO) { signIn(phone, code) } },
                 onRefresh = {
                     val analytics = coreRuntime.analyticsSnapshot()
-                    val dashboard = analytics.dashboard
                     RefreshState(
                         analytics = analytics,
                         diagnostics = CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
@@ -323,7 +322,6 @@ private fun TelemetryProApp(
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val dashboard = analyticsSnapshot?.dashboard
     val snapshot = dashboard?.snapshot
-    val charging = dashboard?.charging == true
     val vehicleStatus = dashboard?.vehicleStatus ?: VehicleStatusResolver.State.UNKNOWN
     val count = dashboard?.count ?: 0L
     val capturedAtMs = dashboard?.capturedAtMs
@@ -348,10 +346,7 @@ private fun TelemetryProApp(
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
 
-    fun metricValue(metricId: String): Double? =
-        metricPresentations.singleOrNull { it.metricId == metricId }
-            ?.takeIf { it.status == PresentationStatus.AVAILABLE || it.status == PresentationStatus.STALE }
-            ?.value
+    fun metricValue(metricId: String): Double? = analyticsSnapshot?.metricValue(metricId)
 
     fun refresh() {
         if (refreshInFlight) return
@@ -591,7 +586,6 @@ private fun TelemetryProApp(
                         val batteryTemperature = batteryReport?.tractionBatteryTemperature
                         BatteryTemperatureHistoryChart(batteryTemperature?.points.orEmpty())
                         Text("Расход энергии", color = Cyan, fontSize = 16.sp)
-                        val consumptionCutoff = batteryPeriodMs?.let { System.currentTimeMillis() - it } ?: 0L
                         val consumption = batteryConsumptionReport
                         BatteryConsumptionHistoryChart(
                             title = "Расход за поездку",
@@ -600,7 +594,7 @@ private fun TelemetryProApp(
                         BatteryConsumptionHistoryChart(
                             title = "Расход с последней зарядки",
                             points = consumption?.let {
-                                BatteryConsumptionAnalyzer.sinceChargePoints(it, consumptionCutoff)
+                                BatteryConsumptionAnalyzer.sinceChargePoints(it, batteryPeriodMs)
                             }.orEmpty()
                         )
                         val auxiliaryVoltage = batteryReport?.auxiliaryBatteryVoltage
