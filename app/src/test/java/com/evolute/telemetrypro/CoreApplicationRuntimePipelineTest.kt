@@ -459,6 +459,8 @@ class CoreApplicationRuntimePipelineTest {
         // Database-only restore validates archive digest, schema, SQLite integrity and audit chain;
         // it does not require binding a backup to the Android device identity.
         assertFalse(restrictions.contains("BACKUP_RESTORE_DEVICE_VALIDATION_PENDING"))
+        assertFalse(restrictions.contains("SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED"))
+        assertFalse(runtime.diagnosticReport().findings.any { it.reasonCode == "SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED" })
     }
 
 
