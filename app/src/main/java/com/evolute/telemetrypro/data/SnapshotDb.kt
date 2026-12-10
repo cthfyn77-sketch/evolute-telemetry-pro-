@@ -240,6 +240,37 @@ class SnapshotDb private constructor(context: Context) :
         }
     }
 
+    /**
+     * Atomically insert a normalized sample once for its source observation.
+     * The unique observation index is the final guard against concurrent duplicate ingestion.
+     */
+    @Synchronized
+    fun insertIfAbsent(
+        t: TelemetrySnapshot,
+        charging: Boolean?,
+        observationId: String,
+        capturedAtMs: Long
+    ): Boolean {
+        require(observationId.isNotBlank())
+        val resolvedCharging = charging ?: latestChargingState() ?: false
+        val values = ContentValues().apply {
+            put("observation_id", observationId)
+            put("captured_at", Instant.ofEpochMilli(capturedAtMs).toString())
+            put("captured_ms", capturedAtMs)
+            put("api_updated_at", t.updatedAt)
+            put("soc", t.soc)
+            put("odometer", t.odometer)
+            put("stock_range", t.stockRange)
+            put("online", if (t.online) 1 else 0)
+            put("ready", t.ready?.let { if (it) 1 else 0 } ?: -1)
+            put("charging", if (resolvedCharging) 1 else 0)
+            put("sensors_json", t.rawSensorsJson ?: org.json.JSONObject(t.sensors).toString())
+        }
+        return writableDatabase.insertWithOnConflict(
+            "samples", null, values, SQLiteDatabase.CONFLICT_IGNORE
+        ) != -1L
+    }
+
     private fun latestChargingState(): Boolean? =
         readableDatabase.rawQuery(
             "SELECT charging FROM samples ORDER BY captured_ms DESC, id DESC LIMIT 1", null
