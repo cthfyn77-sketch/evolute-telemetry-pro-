@@ -38,6 +38,17 @@ class TripBatteryComparisonAnalyzerTest {
         assertEquals(31_000L, comparison.points[1].capturedAtMs)
     }
 
+    @Test fun reportSelectsComparisonByTripStartInCore() {
+        val first = TripBatteryComparisonAnalyzer.Comparison(
+            1_000, 61_000, 80.0, 78.0, 22.0, 27.0, 12.8, 12.3, 3, emptyList()
+        )
+        val second = first.copy(tripStartedAtMs = 70_000)
+        val report = TripBatteryComparisonAnalyzer.Report(listOf(first, second))
+        assertEquals(first, report.forTripStartedAt(1_000))
+        assertEquals(second, report.forTripStartedAt(70_000))
+        assertNull(report.forTripStartedAt(90_000))
+    }
+
     @Test fun ignoresOfflineAndChargingSnapshots() {
         val report = TripBatteryComparisonAnalyzer.analyze(listOf(trip()), listOf(
             sample(1_000, 80.0),
