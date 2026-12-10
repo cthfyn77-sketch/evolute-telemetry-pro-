@@ -89,37 +89,23 @@ class SnapshotDb private constructor(context: Context) :
             "SELECT source_id FROM raw_observations WHERE observation_id=?",
             arrayOf(observationId)
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return false
-        val latestCaptureMs = db.rawQuery(
-            "SELECT MAX(captured_at_ms) FROM raw_observations WHERE source_id=?",
-            arrayOf(sourceId)
-        ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else return false }
-        data class CapturedObservation(val id: String, val at: Instant)
+
+        // Parse Instant values instead of sorting ISO text or millisecond epochs:
+        // both lose ordering when timestamps have variable fractional precision.
         val latest = db.rawQuery(
-            """
-                SELECT observation_id,captured_at_utc
-                FROM raw_observations
-                WHERE source_id=? AND captured_at_ms=?
-            """.trimIndent(),
-            arrayOf(sourceId, latestCaptureMs.toString())
+            "SELECT observation_id,captured_at_utc FROM raw_observations WHERE source_id=?",
+            arrayOf(sourceId)
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    val at = runCatching { Instant.parse(cursor.getString(1)) }.getOrNull()
-                        ?: Instant.MIN
-                    add(CapturedObservation(cursor.getString(0), at))
+                    val capturedAt = runCatching { Instant.parse(cursor.getString(1)) }
+                        .getOrDefault(Instant.MIN)
+                    add(cursor.getString(0) to capturedAt)
                 }
-            }.maxWithOrNull(compareBy<CapturedObservation> { it.at }.thenBy { it.id })
+            }.maxWithOrNull(compareBy<Pair<String, Instant>> { it.second }.thenBy { it.first })
         }
-        return latest?.id == observationId
+        return latest?.first == observationId
     }
-
-    @Synchronized
-    fun hasSnapshotForObservation(observationId: String): Boolean =
-        readableDatabase.rawQuery(
-            "SELECT 1 FROM samples WHERE observation_id=? LIMIT 1",
-            arrayOf(observationId)
-        ).use { it.moveToFirst() }
-
 
     private fun ensureRawCaptureTimeColumn(db: SQLiteDatabase) {
         val hasCaptureMillis = db.rawQuery("PRAGMA table_info(raw_observations)", null).use { cursor ->
@@ -202,9 +188,13 @@ class SnapshotDb private constructor(context: Context) :
 
     override fun latest(sourceId: String): RawObservation? =
         readableDatabase.rawQuery(
-            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=? ORDER BY captured_at_ms DESC,captured_at_utc DESC,observation_id DESC LIMIT 1",
+            "SELECT observation_id,source_id,schema_version,measured_at_utc,captured_at_utc,stored_at_utc,values_json,payload_digest,payload_json FROM raw_observations WHERE source_id=?",
             arrayOf(sourceId)
-        ).use { cursor -> if (cursor.moveToFirst()) readRawObservation(cursor) else null }
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(readRawObservation(cursor))
+            }.maxWithOrNull(compareBy<RawObservation> { it.capturedAtUtc }.thenBy { it.observationId })
+        }
 
     private fun readRawObservation(cursor: android.database.Cursor): RawObservation {
         val valuesObject = org.json.JSONObject(cursor.getString(6))
