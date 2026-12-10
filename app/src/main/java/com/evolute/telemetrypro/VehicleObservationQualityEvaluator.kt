@@ -3,6 +3,8 @@ package com.evolute.telemetrypro
 import com.evolute.core.collection.ObservationQualityEvaluator
 import com.evolute.core.contracts.*
 import com.evolute.telemetrypro.data.VehicleStatusResolver
+import com.evolute.telemetrypro.data.BatteryTemperatureParser
+import com.evolute.telemetrypro.data.OutsideTemperatureParser
 import org.json.JSONObject
 import java.time.Instant
 
@@ -16,6 +18,12 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
         val odoStatus = if (odometer != null && odometer.isFinite() && odometer >= 0.0) {
             DataQualityStatus.VALID
         } else DataQualityStatus.INVALID
+        val stockRange = observation.values["stock_range"]?.toDoubleOrNull()
+        val stockRangeStatus = when {
+            stockRange == null -> DataQualityStatus.MISSING
+            stockRange.isFinite() && stockRange in 0.0..1000.0 -> DataQualityStatus.VALID
+            else -> DataQualityStatus.INVALID
+        }
         val online = observation.values["online"] == "true"
         val sensors = runCatching {
             val root = JSONObject(observation.payloadJson)
@@ -29,6 +37,19 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
                 }
             }
         }.getOrDefault(emptyMap())
+        val batteryTemperature = BatteryTemperatureParser.parse(sensors)
+        val batteryTemperatureStatus = when {
+            batteryTemperature == null -> DataQualityStatus.MISSING
+            batteryTemperature in -50.0..100.0 -> DataQualityStatus.VALID
+            else -> DataQualityStatus.INVALID
+        }
+        val outsideTemperature = sensors["outsideTemp"]?.trim()
+            ?.replace("°", "")?.replace(Regex("(?i)\\s*c$"), "")?.toDoubleOrNull()
+        val outsideTemperatureStatus = when {
+            outsideTemperature == null -> DataQualityStatus.MISSING
+            outsideTemperature.isFinite() && outsideTemperature in -80.0..80.0 -> DataQualityStatus.VALID
+            else -> DataQualityStatus.INVALID
+        }
         val lifecycleEvidenceAvailable =
             VehicleStatusResolver.ignitionOn(sensors) != null &&
             VehicleStatusResolver.parked(sensors) != null
@@ -49,7 +70,13 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
             status,
             Instant.now(),
             reasons,
-            mapOf("soc" to socStatus, "odometer" to odoStatus)
+            mapOf(
+                "soc" to socStatus,
+                "odometer" to odoStatus,
+                "stock_range" to stockRangeStatus,
+                "battery_temperature" to batteryTemperatureStatus,
+                "outside_temperature" to outsideTemperatureStatus
+            )
         )
     }
 }
