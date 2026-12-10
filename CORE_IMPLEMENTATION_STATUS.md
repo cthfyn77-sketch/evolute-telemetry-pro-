@@ -1,6 +1,25 @@
 # Evolute Telemetry Core 0.4.2 — implementation status
 
-Status: IN PROGRESS. Current HEAD `ee61a218e1b46904dbd2e39432db6be7afa199ab` passed Core/Android/Python no-APK workflow run #1194; Android verification workflow #1531 also passed and its APK build job was skipped. This branch is a development candidate, not an approved baseline and has not been field-verified.
+Status: IN PROGRESS. Current branch `work/0.4.2-evaassist-single-core`, HEAD `fa2d04db68cbbcb265a5ef4ed766995e6995fea8`. Core no-APK workflow #1223 and Android verification workflow #1560 have been triggered and are pending. Earlier Android verification #1554 passed on the preceding HEAD `8a0136dd1b47b6460fce4b616bb102e1c1141d86`; it is not evidence for the current HEAD. No APK was built. This branch is a development candidate, not an approved baseline and has not been field-verified.
+
+## Latest implementation delta
+
+- Removed the unused duplicate `evaconnect_android.py` bridge. Production telemetry remains Eva Assist only.
+- Added RAW database-reopen and observation ID/digest conflict tests, including non-normalizable observations.
+- Corrected temperature quality handling so out-of-range and non-finite readings remain `INVALID`, while absent readings remain `MISSING`; analytics filters invalid values.
+- Preserved durable `tripId` in the trip analytics model and used it for journal item identity.
+- Tightened persisted trip merging around charging: require positive plausible odometer movement after the resumed ignition/parking state and within ten minutes after unplugging.
+- Added negative tests for no movement and movement after the ten-minute window.
+- Added traction-battery temperature start/end to trip journal cards when continuous measured comparison data is available.
+- Verified Russian phone normalization (8 to 7) and fixed RU auth region in the SMS path.
+- Full 28-point traceability remains provisional: the authoritative original 28-item ToR is not present in the repository/artifacts; the work sequence is a thematic reconstruction, not verbatim source text.
+
+## Known open gates
+
+- Safety Token issuer certificate `safety_token_signer_cert` is absent and the production SafetyGate flow is not fully wired. Protected operations must remain fail-closed.
+- Signed update release-manifest distribution and download source/UI are still missing.
+- Vehicle field verification, actual PackageInstaller installation, and device-level backup/restore interruption tests remain open.
+- `AnalyticsSnapshot` is a 30-second in-memory cache rebuilt from persistent RAW/normalized history; separate immutable report-version storage is not implemented.
 
 ## Current implementation notes
 
