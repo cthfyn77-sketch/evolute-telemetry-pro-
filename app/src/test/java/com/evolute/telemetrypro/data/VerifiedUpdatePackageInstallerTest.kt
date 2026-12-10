@@ -103,7 +103,7 @@ class VerifiedUpdatePackageInstallerTest {
     fun abandonsSessionWhenStagedBytesDoNotMatchSignedDigest() {
         val signedBytes = "signed package".toByteArray()
         val downloadedBytes = "changed package".toByteArray()
-        val candidate = candidate(signedBytes)
+        val candidate = buildCandidate(signedBytes)
         val file = writePackage(downloadedBytes)
         val factory = FakeSessionFactory()
         val coordinator = UpdateCoordinator(
@@ -151,7 +151,7 @@ class VerifiedUpdatePackageInstallerTest {
     @Test
     fun failedPackageInstallerCommitMovesCoordinatorToRejected() {
         val bytes = "test apk bytes".toByteArray()
-        val candidate = candidate(bytes)
+        val candidate = buildCandidate(bytes)
         val file = writePackage(bytes)
         val factory = FakeSessionFactory().apply { session.failCommit = true }
         val coordinator = UpdateCoordinator(
