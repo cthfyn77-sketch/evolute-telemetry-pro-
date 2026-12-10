@@ -37,7 +37,8 @@ fun interface UpdatePackageInstallSessionFactory {
 class VerifiedUpdatePackageInstaller(
     private val packageName: String,
     private val coordinator: UpdateCoordinator,
-    private val sessionFactory: UpdatePackageInstallSessionFactory
+    private val sessionFactory: UpdatePackageInstallSessionFactory,
+    private val persistState: (UpdateCandidate, UpdateState, String?) -> Boolean = { _, _, _ -> true }
 ) {
     fun submit(
         candidate: UpdateCandidate,
@@ -104,10 +105,22 @@ class VerifiedUpdatePackageInstaller(
                 )
             }
             applyingStarted = true
+            if (!persistState(candidate, UpdateState.APPLYING, null)) {
+                session.abandon()
+                coordinator.completeInstallation(
+                    candidate.version,
+                    applied = false,
+                    reasonCode = "UPDATE_INSTALL_STATE_PERSIST_FAILED"
+                )
+                return CoreResult.Rejected(
+                    CoreError(CoreErrorCode.INTEGRITY_ERROR, "UPDATE_INSTALL_STATE_PERSIST_FAILED")
+                )
+            }
             session.commit()
             return CoreResult.Pending("android-package-installer:${session.sessionId}")
         } catch (_: Exception) {
             if (applyingStarted) {
+                runCatching { persistState(candidate, UpdateState.REJECTED, "UPDATE_INSTALL_HANDOFF_FAILED") }
                 runCatching {
                     coordinator.completeInstallation(
                         candidate.version,
