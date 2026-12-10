@@ -2,6 +2,7 @@ package com.evolute.telemetrypro.data
 
 import com.evolute.core.contracts.DataQualityAssessment
 import com.evolute.core.contracts.DataQualityStatus
+import com.evolute.core.contracts.RawObservation
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -629,6 +630,40 @@ class SnapshotDbPersistenceTest {
             assertEquals(DataQualityStatus.VALID, restored.fieldStatuses["soc"])
             assertEquals(DataQualityStatus.SUSPECT, restored.fieldStatuses["odometer"])
             assertEquals(setOf("test"), restored.reasons)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
+
+    @Test
+    fun outOfOrderRawObservationCannotBecomeLiveStateWatermark() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            val newerAt = Instant.parse("2026-12-10T08:10:00Z")
+            val olderAt = Instant.parse("2026-12-10T08:05:00Z")
+            fun raw(id: String, at: Instant) = RawObservation(
+                observationId = id,
+                sourceId = "evaassist-vehicle",
+                schemaVersion = "1",
+                measuredAtUtc = at,
+                capturedAtUtc = at,
+                storedAtUtc = at,
+                values = emptyMap(),
+                payloadDigest = "digest-$id",
+                payloadJson = "{}"
+            )
+
+            assertTrue(db.append(raw("newer", newerAt)) is com.evolute.core.contracts.CoreResult.Success)
+            assertTrue(db.isLatestRawObservation("newer"))
+            assertTrue(db.append(raw("older", olderAt)) is com.evolute.core.contracts.CoreResult.Success)
+            assertFalse(db.isLatestRawObservation("older"))
+            assertTrue(db.isLatestRawObservation("newer"))
+            assertFalse(db.isLatestRawObservation("unknown"))
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
