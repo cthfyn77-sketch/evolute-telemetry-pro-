@@ -487,6 +487,17 @@ class CoreApplicationRuntimePipelineTest {
             Instant.parse("2026-12-10T08:00:30Z").toEpochMilli()
         )
         val firstModel = runtime.analyticsSnapshot()
+        val firstScreenModels = firstModel.screenModelsAt(Instant.parse("2026-12-10T08:00:30Z").toEpochMilli())
+        val firstScreenRevisions = listOf(
+            firstScreenModels.dashboard.revision,
+            firstScreenModels.battery.revision,
+            firstScreenModels.trips.revision,
+            firstScreenModels.charging.revision,
+            firstScreenModels.analytics.revision,
+            firstScreenModels.technical.revision
+        )
+        assertEquals(firstModel.revision, firstScreenModels.revision)
+        assertTrue(firstScreenRevisions.all { it == firstModel.revision })
         assertEquals(1L, firstModel.sampleCount)
         assertEquals(firstModel.sampleCount, dashboard.count)
         assertEquals(VehicleStatusResolver.State.IN_TRANSIT, dashboard.vehicleStatus)
@@ -522,6 +533,15 @@ class CoreApplicationRuntimePipelineTest {
 
         runtime.collectAndProcessOnce()
         val secondModel = runtime.analyticsSnapshot()
+        val secondScreenModels = secondModel.screenModelsAt()
+        assertTrue(listOf(
+            secondScreenModels.dashboard.revision,
+            secondScreenModels.battery.revision,
+            secondScreenModels.trips.revision,
+            secondScreenModels.charging.revision,
+            secondScreenModels.analytics.revision,
+            secondScreenModels.technical.revision
+        ).all { it == secondModel.revision })
         assertNotSame(firstModel, secondModel)
         assertTrue(secondModel.revision > firstModel.revision)
         assertEquals(2L, secondModel.sampleCount)
