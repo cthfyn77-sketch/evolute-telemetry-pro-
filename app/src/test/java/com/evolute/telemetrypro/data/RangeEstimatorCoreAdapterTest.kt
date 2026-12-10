@@ -26,6 +26,16 @@ class RangeEstimatorCoreAdapterTest {
     }
 
     @Test
+    fun acceptsThirteenKilometresAndFivePercentAsEnoughRangeData() {
+        val estimator = estimatorWith(listOf(13.0 to 5.0))
+        val result = estimator.estimate(75.0, 240.0)!!
+        assertEquals(RangeEstimator.Source.CORE_RANGE_ESTIMATOR_3_SOC_CHANGES, result.source)
+        assertEquals(195.0, result.rangeKm, 0.0001)
+        assertEquals(13.0, result.distanceWindowKm, 0.0001)
+        assertEquals(38.461538, result.socPer100Km!!, 0.0001)
+    }
+
+    @Test
     fun usesThreeLatestSocChangesAndAveragesKmPerPercent() {
         val estimator = estimatorWith(listOf(1.0 to 1.0, 2.0 to 1.0, 3.0 to 1.0, 4.0 to 2.0))
         val result = estimator.estimate(75.0, 250.0)!!
