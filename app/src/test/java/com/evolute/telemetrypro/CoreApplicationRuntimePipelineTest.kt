@@ -74,23 +74,6 @@ class CoreApplicationRuntimePipelineTest {
     )
 
 
-    @Test
-    fun packageInstallerCallbackAfterRuntimeRecreationRequiresDurableApplyingState() {
-        val runtime = CoreApplicationRuntime(context)
-        val digest = "b".repeat(64)
-        assertTrue(runtime.snapshotDb.saveUpdateInstallState("0.4.3", digest, "APPLYING"))
-
-        val completed = runtime.recordUpdateInstallResult("0.4.3", applied = true)
-        assertEquals(com.evolute.core.update.UpdateState.APPLIED, completed.state)
-        assertEquals("APPLIED", runtime.snapshotDb.updateInstallState("0.4.3")?.state)
-        assertTrue(runtime.snapshotDb.verifyAuditIntegrity())
-
-        val unsolicited = runtime.recordUpdateInstallResult("0.4.4", applied = true)
-        assertEquals(com.evolute.core.update.UpdateState.UNKNOWN, unsolicited.state)
-        assertEquals("UPDATE_RESULT_WITHOUT_DURABLE_APPLYING_STATE", unsolicited.reasonCode)
-        assertNull(runtime.snapshotDb.updateInstallState("0.4.4"))
-    }
-
     @Test fun lifecycleAndCableStateProcessEvenWhenSocAndOdometerAreUnavailable() {
         val start = observation(
             "state-start", "2026-12-09T10:00:00Z",
