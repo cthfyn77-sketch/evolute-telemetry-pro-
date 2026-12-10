@@ -433,9 +433,12 @@ class CoreApplicationRuntime(
     }
 
     fun homeMileageReport(nowMs: Long = System.currentTimeMillis()) =
-        com.evolute.telemetrypro.data.HomeMileageAnalyzer.analyze(
-            snapshotDb.tripHistorySamples(), nowMs
-        )
+        analyticsSnapshot().dashboard.let { dashboard ->
+            com.evolute.telemetrypro.data.HomeMileageAnalyzer.Result(
+                dailyMileageKm = dashboard.dailyMileageKm,
+                distanceSinceLastChargeKm = dashboard.distanceSinceLastChargeKm
+            )
+        }
 
     fun homeMileageReport(
         samples: List<com.evolute.telemetrypro.data.TripHistorySample>,
@@ -492,7 +495,7 @@ class CoreApplicationRuntime(
         nowMs: Long = System.currentTimeMillis(),
         windowMs: Long = TelemetryGapAnalyzer.WINDOW_MS
     ) = if (windowMs == TelemetryGapAnalyzer.WINDOW_MS &&
-        cachedAnalyticsSnapshot?.dashboard?.let { it.capturedAtMs != null } == true
+        cachedAnalyticsSnapshot != null
     ) cachedAnalyticsSnapshot!!.dashboard.telemetryGaps else TelemetryGapAnalyzer.analyze(
         snapshotDb.captureTimesSince(nowMs - windowMs), nowMs
     )
