@@ -59,4 +59,27 @@ class VehicleObservationQualityEvaluatorTest {
         assertEquals(DataQualityStatus.INVALID, assessment.fieldStatuses["battery_temperature"])
         assertEquals(DataQualityStatus.INVALID, assessment.fieldStatuses["outside_temperature"])
     }
+
+    @Test
+    fun missingMandatoryValuesAreMissingNotInvalid() {
+        val captured = Instant.parse("2026-12-10T08:00:00Z")
+        val observation = RawObservation(
+            observationId = "quality-fields-missing",
+            sourceId = "evaassist",
+            schemaVersion = "1",
+            measuredAtUtc = captured,
+            capturedAtUtc = captured,
+            storedAtUtc = captured,
+            values = mapOf("soc" to "", "odometer" to "", "online" to "true"),
+            payloadDigest = "test-digest",
+            payloadJson = """{"sensors":{"isIgnitionOn":true,"isParkedOn":true}}"""
+        )
+
+        val assessment = VehicleObservationQualityEvaluator().assess(observation)
+
+        assertEquals(DataQualityStatus.MISSING, assessment.fieldStatuses["soc"])
+        assertEquals(DataQualityStatus.MISSING, assessment.fieldStatuses["odometer"])
+        assertEquals(DataQualityStatus.SUSPECT, assessment.status)
+    }
+
 }
