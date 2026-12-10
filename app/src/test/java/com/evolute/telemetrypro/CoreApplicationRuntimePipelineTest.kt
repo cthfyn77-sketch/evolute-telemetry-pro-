@@ -489,17 +489,29 @@ class CoreApplicationRuntimePipelineTest {
             ignitionOn = true, parked = false, cableInserted = false
         )
         val invalidRange = valid.copy(
-            values = valid.values + ("stock_range" to "1200")
+            values = valid.values + ("stock_range" to "1200"),
+            payloadJson = """{"sensors":{
+                "isIgnitionOn":true,"isParkedOn":false,"isChargingGunInserted":false,
+                "batteryTemp":"101","outsideTemp":"81"
+            }}"""
         )
         val runtime = CoreApplicationRuntime(context, QueueSource(listOf(invalidRange)))
 
         runtime.collectAndProcessOnce()
-        val rangeMetric = runtime.analyticsSnapshot().metricPresentations
-            .single { it.metricId == "vehicle.oem_range" }
+        val analytics = runtime.analyticsSnapshot()
+        val rangeMetric = analytics.metricPresentations.single { it.metricId == "vehicle.oem_range" }
+        val batteryMetric = analytics.metricPresentations.single { it.metricId == "battery.temperature" }
+        val outsideMetric = analytics.metricPresentations.single { it.metricId == "vehicle.outside_temperature" }
 
         assertEquals(1200.0, rangeMetric.value!!, 0.001)
         assertEquals(DataQualityStatus.INVALID, rangeMetric.quality)
         assertEquals(PresentationStatus.UNAVAILABLE, rangeMetric.status)
+        assertEquals(DataQualityStatus.INVALID, batteryMetric.quality)
+        assertEquals(PresentationStatus.UNAVAILABLE, batteryMetric.status)
+        assertEquals(DataQualityStatus.INVALID, outsideMetric.quality)
+        assertEquals(PresentationStatus.UNAVAILABLE, outsideMetric.status)
+        assertNull(analytics.dashboard.batteryTempC)
+        assertNull(analytics.dashboard.outsideTempC)
     }
 
 }
