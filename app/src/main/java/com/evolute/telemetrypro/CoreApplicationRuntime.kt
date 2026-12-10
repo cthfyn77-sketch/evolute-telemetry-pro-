@@ -399,11 +399,14 @@ class CoreApplicationRuntime(
                     it.online && it.charging && nowMs - it.capturedAtMs <=
                         com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                 } == true
+                val qualityAssessment = snapshotDb.qualityAssessmentForLatestSample()
                 val rangeSoc = resolveRangeSoc(latest, rangeSamples)
-                val rangeEstimate = rangeSoc?.let { estimateRange(it, rangeSamples, latest?.stockRange) }
+                val validatedOemRange = latest?.stockRange?.takeIf {
+                    qualityAssessment?.fieldStatuses?.get("stock_range") == DataQualityStatus.VALID
+                }
+                val rangeEstimate = rangeSoc?.let { estimateRange(it, rangeSamples, validatedOemRange) }
                 val count = snapshotDb.count()
                 val capturedAtMs = snapshotDb.latestCapturedAtMs()
-                val qualityAssessment = snapshotDb.qualityAssessmentForLatestSample()
                 val batteryHistorySamples = snapshotDb.batteryHistory()
                 val telemetryCaptureTimes = snapshotDb.captureTimesSince(nowMs - TelemetryGapAnalyzer.WINDOW_MS)
                 val socSamples = snapshotDb.recentSocSamples(0L)
@@ -414,8 +417,12 @@ class CoreApplicationRuntime(
                     count = count,
                     rangeEstimate = rangeEstimate,
                     homeConsumption = dashboardConsumption(tripHistory.trips, currentDriving),
-                    batteryTempC = snapshotDb.latestBatteryTemperature(),
-                    outsideTempC = snapshotDb.latestOutsideTemperature(),
+                    batteryTempC = snapshotDb.latestBatteryTemperature().takeIf {
+                        qualityAssessment?.fieldStatuses?.get("battery_temperature") == DataQualityStatus.VALID
+                    },
+                    outsideTempC = snapshotDb.latestOutsideTemperature().takeIf {
+                        qualityAssessment?.fieldStatuses?.get("outside_temperature") == DataQualityStatus.VALID
+                    },
                     dailyMileageKm = homeMileage.dailyMileageKm,
                     distanceSinceLastChargeKm = homeMileage.distanceSinceLastChargeKm,
                     capturedAtMs = capturedAtMs,
