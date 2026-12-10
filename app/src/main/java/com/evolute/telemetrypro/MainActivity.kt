@@ -862,7 +862,7 @@ private fun TelemetryProApp(
                             }
                             itemsIndexed(
                                 items = completedTripsInPeriod,
-                                key = { _, tripSummary -> tripSummary.trip.startedAtMs }
+                                key = { _, tripSummary -> tripSummary.trip.tripId ?: tripSummary.trip.startedAtMs }
                             ) { index, tripSummary ->
                                 val trip = tripSummary.trip
                                 val startTime = java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault())
