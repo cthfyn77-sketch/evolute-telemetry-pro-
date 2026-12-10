@@ -242,7 +242,15 @@ class CoreApplicationRuntime(
         val socSamples: List<com.evolute.telemetrypro.data.SocSample>,
         val currentDriving: Boolean?,
         val metricPresentations: List<MetricPresentation>
-    )
+    ) {
+        fun metricValue(metricId: String): Double? =
+            metricPresentations.singleOrNull { it.metricId == metricId }
+                ?.takeIf {
+                    it.status == com.evolute.core.contracts.PresentationStatus.AVAILABLE ||
+                        it.status == com.evolute.core.contracts.PresentationStatus.STALE
+                }
+                ?.value
+    }
 
     @Volatile
     private var cachedAnalyticsSnapshot: AnalyticsSnapshot? = null
