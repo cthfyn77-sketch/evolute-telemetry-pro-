@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import com.evolute.telemetrypro.data.TelemetrySnapshot
 import com.evolute.core.contracts.MetricPresentation
+import com.evolute.core.contracts.PresentationStatus
 import com.evolute.telemetrypro.data.RangeSocResolver
 import com.evolute.telemetrypro.data.BatteryHistoryAnalyzer
 import com.evolute.telemetrypro.data.BatteryHistorySample
