@@ -96,6 +96,19 @@ class BatteryHistoryAnalyzerTest {
     }
 
 
+    @Test fun reportExposesSelectedCoreBatteryMetricsWithoutUiPathMatching() {
+        val report = BatteryHistoryAnalyzer.Report(
+            metrics = listOf(
+                BatteryHistoryAnalyzer.Metric("batteryTemp", 24.0, 22.0, 24.0, 2, emptyList(), 2.0),
+                BatteryHistoryAnalyzer.Metric("12VBatteryVoltage", 12.6, 12.4, 12.6, 2, emptyList(), 0.2),
+                BatteryHistoryAnalyzer.Metric("ambientTemp", 19.0, 18.0, 19.0, 2, emptyList(), 1.0)
+            ),
+            alerts = emptyList()
+        )
+        assertEquals("batteryTemp", report.tractionBatteryTemperature?.path)
+        assertEquals("12VBatteryVoltage", report.auxiliaryBatteryVoltage?.path)
+    }
+
     @Test fun separatesTractionAuxiliaryClimateAndUnknownMetrics() {
         assertEquals(BatteryHistoryAnalyzer.MetricGroup.TRACTION_BATTERY,
             BatteryHistoryAnalyzer.groupForPath("tractionBatteryTemp"))
