@@ -236,6 +236,7 @@ class CoreApplicationRuntime(
     @Volatile
     private var cachedAnalyticsSnapshot: AnalyticsSnapshot? = null
     private var analyticsRevision: Long = 0L
+    private companion object { const val ANALYTICS_SNAPSHOT_TTL_MS = 30_000L }
 
     /**
      * Refresh all analytics from one SQLite transaction. The returned object is immutable
