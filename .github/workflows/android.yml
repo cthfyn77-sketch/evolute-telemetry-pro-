@@ -184,3 +184,5 @@ jobs:
       - name: Remove signing key
         if: always()
         run: rm -rf "$RUNNER_TEMP/evolute-signing"
+
+# Trigger signed APK build for the verified auth and Play Protect fixes.
