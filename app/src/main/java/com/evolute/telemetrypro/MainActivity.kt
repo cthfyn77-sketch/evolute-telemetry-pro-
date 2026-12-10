@@ -317,7 +317,7 @@ private fun TelemetryProApp(
     var analyticsSnapshot by remember { mutableStateOf<CoreApplicationRuntime.AnalyticsSnapshot?>(null) }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val dashboard = analyticsSnapshot?.dashboard
+    val dashboard = analyticsSnapshot?.dashboardAt(clockNowMs)
     val snapshot = dashboard?.snapshot
     val vehicleStatus = dashboard?.vehicleStatus ?: VehicleStatusResolver.State.UNKNOWN
     val count = dashboard?.count ?: 0L
