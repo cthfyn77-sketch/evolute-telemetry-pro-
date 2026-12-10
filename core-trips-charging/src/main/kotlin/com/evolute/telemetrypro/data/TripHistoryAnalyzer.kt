@@ -54,8 +54,15 @@ object TripHistoryAnalyzer {
                     } else null
                 return measuredDrop?.let { 52.0 * it / 100.0 }
             }
-        /** Average speed is omitted until a trustworthy vehicle speed source is confirmed. */
-        val averageSpeedKmh: Double? get() = null
+        /** Trip average is derived from the canonical odometer distance and observed trip duration. */
+        val averageSpeedKmh: Double?
+            get() {
+                if (!distanceAvailable || !distanceKm.isFinite() || distanceKm < 0.0) return null
+                val duration = observedDurationMs
+                if (duration <= 0L) return null
+                val speed = distanceKm * 3_600_000.0 / duration.toDouble()
+                return speed.takeIf { it.isFinite() && it in 0.0..250.0 }
+            }
         val socPer100Km: Double?
             get() = efficiencyKmPerSocPercent?.takeIf { it > 0.0 }?.let { 100.0 / it }
         val kmPerSocPercent: Double? get() = efficiencyKmPerSocPercent
