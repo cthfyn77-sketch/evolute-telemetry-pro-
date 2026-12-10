@@ -32,14 +32,14 @@ object BatteryHistoryAnalyzer {
         /** Selected, classified indicators are part of the Core read model, not UI path heuristics. */
         val tractionBatteryTemperature: Metric?
             get() = metrics.firstOrNull { metric ->
-                groupForPath(metric.path) == MetricGroup.TRACTION_BATTERY &&
+                BatteryHistoryAnalyzer.groupForPath(metric.path) == MetricGroup.TRACTION_BATTERY &&
                     metric.path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
                         .let { it.contains("batterytemp") || it.contains("tractionbatterytemp") || it.contains("packtemp") }
             }
 
         val auxiliaryBatteryVoltage: Metric?
             get() = metrics.firstOrNull { metric ->
-                groupForPath(metric.path) == MetricGroup.AUXILIARY_BATTERY &&
+                BatteryHistoryAnalyzer.groupForPath(metric.path) == MetricGroup.AUXILIARY_BATTERY &&
                     metric.path.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
                         .let { it.contains("voltage") || it.contains("volt") }
             }
