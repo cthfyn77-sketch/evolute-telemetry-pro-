@@ -448,4 +448,83 @@ class TripHistoryAnalyzerTest {
         assertTrue(trip.completed)
     }
 
+
+    @Test
+    fun persistedTripsDoNotMergeWhenIgnitionResumesButNoMovementOccurs() {
+        val samples = listOf(
+            sample(1_000, 10.0, 90.0),
+            sample(31_000, 10.5, 89.5),
+            sample(61_000, 11.0, 89.0),
+            sample(900_000, 11.0, 80.0),
+            sample(930_000, 11.0, 80.0),
+            sample(960_000, 11.0, 80.0)
+        )
+        val persisted = listOf(
+            com.evolute.core.contracts.TripRecord(
+                "trip-before-charge", java.time.Instant.ofEpochMilli(1_000),
+                java.time.Instant.ofEpochMilli(61_000), 10.0, 11.0, 90.0, 89.0, "COMPLETED"
+            ),
+            com.evolute.core.contracts.TripRecord(
+                "trip-after-charge", java.time.Instant.ofEpochMilli(900_000),
+                java.time.Instant.ofEpochMilli(960_000), 11.0, 11.0, 80.0, 80.0, "COMPLETED"
+            )
+        )
+        val charging = listOf(
+            com.evolute.core.contracts.ChargingSessionRecord(
+                "charge-between",
+                java.time.Instant.ofEpochMilli(300_000),
+                java.time.Instant.ofEpochMilli(600_000),
+                java.time.Instant.ofEpochMilli(360_000),
+                java.time.Instant.ofEpochMilli(540_000),
+                "COMPLETED"
+            )
+        )
+
+        val report = TripHistoryAnalyzer.analyze(
+            samples, nowMs = 1_000_000, persistedTrips = persisted,
+            persistedChargingSessions = charging
+        )
+
+        assertEquals(2, report.trips.size)
+    }
+
+    @Test
+    fun persistedTripsDoNotMergeWhenMovementBeginsMoreThanTenMinutesAfterUnplugging() {
+        val samples = listOf(
+            sample(1_000, 10.0, 90.0),
+            sample(31_000, 10.5, 89.5),
+            sample(61_000, 11.0, 89.0),
+            sample(900_000, 11.0, 80.0),
+            sample(1_230_000, 11.5, 79.5),
+            sample(1_260_000, 12.0, 79.0)
+        )
+        val persisted = listOf(
+            com.evolute.core.contracts.TripRecord(
+                "trip-before-charge", java.time.Instant.ofEpochMilli(1_000),
+                java.time.Instant.ofEpochMilli(61_000), 10.0, 11.0, 90.0, 89.0, "COMPLETED"
+            ),
+            com.evolute.core.contracts.TripRecord(
+                "trip-after-charge", java.time.Instant.ofEpochMilli(900_000),
+                java.time.Instant.ofEpochMilli(1_260_000), 11.0, 12.0, 80.0, 79.0, "COMPLETED"
+            )
+        )
+        val charging = listOf(
+            com.evolute.core.contracts.ChargingSessionRecord(
+                "charge-between",
+                java.time.Instant.ofEpochMilli(300_000),
+                java.time.Instant.ofEpochMilli(600_000),
+                java.time.Instant.ofEpochMilli(360_000),
+                java.time.Instant.ofEpochMilli(540_000),
+                "COMPLETED"
+            )
+        )
+
+        val report = TripHistoryAnalyzer.analyze(
+            samples, nowMs = 1_300_000, persistedTrips = persisted,
+            persistedChargingSessions = charging
+        )
+
+        assertEquals(2, report.trips.size)
+    }
+
 }
