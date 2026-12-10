@@ -1,6 +1,32 @@
 # Evolute Telemetry Pro 0.4.2 — requirement traceability
 
-This is a living implementation traceability matrix. It records confirmed user-agreed requirements and distinguishes source implementation from automated and field verification. Earlier no-APK Android and Core/Android/Python verification passed on HEAD `4a9cb7b58f6ef07276e1a26193b6af072e73ac12`; Android and Core no-APK CI also passed on `eef7314cb3feac5a9761403a504713a70bb9f3f1`. Subsequent implementation commits add the PackageInstaller result receiver, correct raw-observation ordering across variable-precision timestamps, make normalized snapshot insertion atomic/idempotent, and persist the update-install lifecycle plus hash-chained audit in schema v13. Installer callbacks now require a matching durable APPLYING record, and tests cover persistence across reopen and runtime recreation. Current HEAD `ee61a218e1b46904dbd2e39432db6be7afa199ab` passed Core/Android/Python no-APK workflow run #1194 (all steps successful). The Android verification workflow #1531 also passed; its APK build job was skipped. No APK was built. This matrix does not invent the missing authoritative 28-contract list.
+This is a living implementation traceability matrix. It records confirmed user-agreed requirements and distinguishes source implementation from automated and field verification. Historical rows below include earlier CI evidence and must not be read as proof for the current HEAD.
+
+The original authoritative 28-item ToR has not been recovered in the repository or available project artifacts. The numbered 28-point sequence discussed in the work log is a thematic reconstruction, not a verbatim source contract. Do not treat it as the exact original ToR.
+
+## Current branch delta
+
+Current branch: `work/0.4.2-evaassist-single-core`  
+Current HEAD: `443283acf285faf735d17de70ffe27c46fff6039`  
+Current Core no-APK workflow: #1222 — in progress.  
+Current Android verification workflow: #1559 — in progress.  
+No APK was built. `main` and the approved 0.4.1 baseline were not modified.
+
+Changes since the older matrix evidence:
+- Eva Assist is the only production telemetry source. The unused duplicate `evaconnect_android.py` bridge was removed; the application composition root instantiates `EvaAssistTelemetrySource`.
+- RAW retention has explicit database-reopen and ID/digest-conflict tests, including observations that cannot produce a normalized snapshot.
+- Field-quality gating now preserves the distinction between `INVALID` and `MISSING`; implausible temperature readings are unavailable to analytics but remain classified as invalid evidence.
+- The trip analytics projection preserves durable `tripId`; the journal uses it as the stable item key.
+- Trip legs around charging now require actual positive, plausible odometer movement within ten minutes after unplugging, not just a quick ignition/parking transition. Negative tests cover no movement and late movement.
+- Trip journal cards now display measured traction-battery temperature start/end values when a sufficiently continuous comparison is available.
+- SMS authentication normalizes Russian national prefix 8 to 7 and fixes region to RU.
+- Android verification #1554 passed on the earlier HEAD `8a0136dd1b47b6460fce4b616bb102e1c1141d86`; this is not current-HEAD evidence. Earlier attempts exposed two temperature-quality test failures, which were corrected in subsequent commits. The latest #1222/#1559 runs are the evidence required before declaring the current branch green.
+
+Known open gates:
+- Safety Token issuer certificate `safety_token_signer_cert` is not provisioned, and the production SafetyGate flow is not yet fully wired; protected operations must remain fail-closed.
+- Signed update release-manifest distribution and download source/UI are not implemented.
+- Device/vehicle field verification, actual PackageInstaller installation, and device-level backup/restore interruption tests remain open.
+- Derived `AnalyticsSnapshot` reports are regenerated from persisted RAW/normalized history; separate immutable report-version storage is not implemented.
 
 | ID | Requirement | Implementation evidence | Automated evidence | Field evidence | Status |
 |---|---|---|---|---|---|
