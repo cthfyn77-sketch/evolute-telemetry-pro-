@@ -415,7 +415,7 @@ class CoreApplicationRuntimePipelineTest {
         )))
         val socMetric = firstModel.metricPresentations.single { it.metricId == "vehicle.soc" }
         assertEquals(82.0, socMetric.value!!, 0.001)
-        assertEquals(DataQualityStatus.UNKNOWN, socMetric.quality)
+        assertEquals(DataQualityStatus.VALID, socMetric.quality)
         assertEquals(PresentationStatus.AVAILABLE, socMetric.status)
         assertEquals("evolute.metric.v1", socMetric.definitionVersion)
         assertEquals(firstModel.revision, runtime.analyticsSnapshot().revision)
