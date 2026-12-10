@@ -45,7 +45,6 @@ import com.evolute.telemetrypro.data.SnapshotDb
 import com.evolute.telemetrypro.data.VerifiedUpdatePackageInstaller
 import com.evolute.telemetrypro.data.UpdatePackageInstallResultReceiver
 import com.evolute.telemetrypro.data.AndroidUpdatePackageInstallSessionFactory
-import com.evolute.telemetrypro.data.UpdatePackageInstallResultReceiver
 import java.io.File
 import java.util.UUID
 
