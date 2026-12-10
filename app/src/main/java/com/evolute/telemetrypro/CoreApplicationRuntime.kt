@@ -828,7 +828,6 @@ class CoreApplicationRuntime(
             if (!safetyTokenVerifier.signerKeyAvailable) add("SAFETY_TOKEN_SIGNER_KEY_NOT_PROVISIONED")
             if (!updateSignatureVerifier.signerKeyAvailable) add("UPDATE_SIGNER_KEY_NOT_PROVISIONED")
             if (!runCatching { snapshotDb.verifyAuditIntegrity() }.getOrDefault(false)) add("AUDIT_CHAIN_INVALID")
-            add("BACKUP_RESTORE_DEVICE_VALIDATION_PENDING")
         } else setOf("ARCHITECTURE_GRAPH_INVALID")
         val readiness = when {
             !architecture.acyclic -> CoreLifecycleState.BLOCKED
