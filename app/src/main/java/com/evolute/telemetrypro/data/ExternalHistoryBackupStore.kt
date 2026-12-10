@@ -145,10 +145,11 @@ object ExternalHistoryBackupStore {
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
             val name = FILE_PREFIX + java.time.Instant.ofEpochMilli(nowMs)
                 .toString().replace(":", "").replace("-", "") + FILE_SUFFIX
-            createdDocument = DocumentsContract.createDocument(
+            val documentUri = DocumentsContract.createDocument(
                 resolver, parent, "application/zip", name
             ) ?: throw IOException("BACKUP_DOCUMENT_CREATE_FAILED")
-            val output = resolver.openOutputStream(createdDocument, "w")
+            createdDocument = documentUri
+            val output = resolver.openOutputStream(documentUri, "w")
                 ?: throw IOException("BACKUP_DOCUMENT_OPEN_FAILED")
             FileInputStream(temp).use { input ->
                 output.use { destination -> input.copyTo(destination); destination.flush() }
