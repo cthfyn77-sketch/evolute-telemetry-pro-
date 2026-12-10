@@ -386,4 +386,37 @@ class CoreApplicationRuntimePipelineTest {
         assertFalse(restrictions.contains("DIAGNOSTICS_EXPORT_PENDING"))
     }
 
+
+    @Test fun analyticsReportsShareOneRevisionUntilNewCollection() {
+        val first = observation(
+            "analytics-snapshot-1", "2026-12-10T08:00:00Z",
+            soc = "82", odometer = "300.0",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val second = observation(
+            "analytics-snapshot-2", "2026-12-10T08:01:00Z",
+            soc = "81.9", odometer = "300.2",
+            ignitionOn = true, parked = false, cableInserted = false
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(first, second)))
+        runtime.collectAndProcessOnce()
+
+        val dashboard = runtime.dashboardSnapshot(
+            Instant.parse("2026-12-10T08:00:30Z").toEpochMilli()
+        )
+        val firstModel = runtime.analyticsSnapshot()
+        assertEquals(1L, firstModel.sampleCount)
+        assertEquals(firstModel.sampleCount, dashboard.count)
+        assertEquals(firstModel.revision, runtime.analyticsSnapshot().revision)
+        assertSame(firstModel, runtime.analyticsSnapshot())
+
+        runtime.collectAndProcessOnce()
+        val secondModel = runtime.analyticsSnapshot()
+        assertNotSame(firstModel, secondModel)
+        assertTrue(secondModel.revision > firstModel.revision)
+        assertEquals(2L, secondModel.sampleCount)
+        assertEquals(secondModel.sampleCount, secondModel.dashboard.count)
+        assertSame(secondModel, runtime.analyticsSnapshot())
+    }
+
 }
