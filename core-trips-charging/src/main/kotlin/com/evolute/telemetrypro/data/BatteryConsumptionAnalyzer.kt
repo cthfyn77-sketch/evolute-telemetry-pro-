@@ -161,17 +161,42 @@ object BatteryConsumptionAnalyzer {
             }
         }
 
-        // Extend the last measured value to the live odometer position as a dashed hold.
-        val currentTripLastPoint = currentTripPoints.lastOrNull()
-        if (currentTrip != null && currentTripLastPoint != null &&
-            currentTrip.distanceKm > currentTripLastPoint.distanceKm + 0.0001
+        // The trip chart's final value must match the canonical whole-trip metric used
+        // by trip history. A simple mean of per-interval km/% ratios can bias the
+        // rolling window when SOC deltas differ in size (for example 1% and 3%).
+        val canonicalTripConsumption = currentTrip?.let {
+            HomeConsumptionAnalyzer.measuredConsumptionKwhPer100Km(it)
+        }
+        if (currentTrip != null && canonicalTripConsumption != null &&
+            currentTrip.distanceKm.isFinite() && currentTrip.distanceKm > 0.0
         ) {
-            currentTripPoints += Point(
+            val finalPoint = Point(
                 distanceKm = currentTrip.distanceKm,
-                consumptionKwhPer100Km = currentTripLastPoint.consumptionKwhPer100Km,
+                consumptionKwhPer100Km = canonicalTripConsumption,
                 capturedAtMs = currentTrip.endedAtMs,
-                estimated = true
+                estimated = false
             )
+            if (currentTripPoints.isNotEmpty() &&
+                kotlin.math.abs(currentTripPoints.last().distanceKm - finalPoint.distanceKm) <= 0.0001
+            ) {
+                currentTripPoints[currentTripPoints.lastIndex] = finalPoint
+            } else {
+                currentTripPoints += finalPoint
+            }
+        } else {
+            // If the trip has no canonical SOC measurement yet, keep the last
+            // measured point as a dashed hold at the current odometer position.
+            val currentTripLastPoint = currentTripPoints.lastOrNull()
+            if (currentTrip != null && currentTripLastPoint != null &&
+                currentTrip.distanceKm > currentTripLastPoint.distanceKm + 0.0001
+            ) {
+                currentTripPoints += Point(
+                    distanceKm = currentTrip.distanceKm,
+                    consumptionKwhPer100Km = currentTripLastPoint.consumptionKwhPer100Km,
+                    capturedAtMs = currentTrip.endedAtMs,
+                    estimated = true
+                )
+            }
         }
 
         return Report(
