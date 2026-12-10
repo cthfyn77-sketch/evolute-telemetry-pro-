@@ -490,6 +490,10 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(1L, firstModel.sampleCount)
         assertEquals(firstModel.sampleCount, dashboard.count)
         assertEquals(VehicleStatusResolver.State.IN_TRANSIT, dashboard.vehicleStatus)
+        assertEquals(
+            dashboard.telemetryGaps,
+            runtime.telemetryGapReport(Instant.parse("2026-12-10T08:00:30Z").toEpochMilli())
+        )
         assertSame(firstModel.tripConsumption, runtime.tripConsumptionReport())
         assertSame(firstModel.chargingTimeline, runtime.chargingTimeline())
         assertSame(firstModel.tripHistory, runtime.tripHistoryReport())
