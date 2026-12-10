@@ -686,6 +686,38 @@ class SnapshotDbPersistenceTest {
     }
 
 
+
+    @Test
+    fun rawRepositoryLatestUsesCaptureMillisNotVariablePrecisionIsoText() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            fun raw(id: String, at: Instant) = RawObservation(
+                observationId = id,
+                sourceId = "evaassist-vehicle",
+                schemaVersion = "1",
+                measuredAtUtc = at,
+                capturedAtUtc = at,
+                storedAtUtc = at,
+                values = emptyMap(),
+                payloadDigest = "digest-$id",
+                payloadJson = "{}"
+            )
+            val wholeSecond = Instant.parse("2026-12-10T08:10:00Z")
+            val laterFraction = Instant.parse("2026-12-10T08:10:00.900Z")
+
+            assertTrue(db.append(raw("whole-second", wholeSecond)) is com.evolute.core.contracts.CoreResult.Success)
+            assertTrue(db.append(raw("later-fraction", laterFraction)) is com.evolute.core.contracts.CoreResult.Success)
+
+            assertEquals("later-fraction", db.latest("evaassist-vehicle")?.observationId)
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
     @Test
     fun latestNormalizedSnapshotUsesCaptureTimeNotInsertOrder() {
         val context = RuntimeEnvironment.getApplication()
