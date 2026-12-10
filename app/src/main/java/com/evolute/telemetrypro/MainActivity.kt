@@ -112,6 +112,7 @@ private val Muted = Color(0xFF9FB0BA)
 private data class RefreshState(
     val snapshot: TelemetrySnapshot?,
     val charging: Boolean,
+    val vehicleStatus: VehicleStatusResolver.State,
     val count: Long,
     val estimate: RangeEstimator.Estimate?,
     val homeConsumption: HomeConsumptionAnalyzer.Result,
@@ -283,6 +284,7 @@ class MainActivity : ComponentActivity() {
                     RefreshState(
                         dashboard.snapshot,
                         dashboard.charging,
+                        dashboard.vehicleStatus,
                         dashboard.count,
                         dashboard.rangeEstimate,
                         dashboard.homeConsumption,
@@ -370,6 +372,7 @@ private fun TelemetryProApp(
     var tab by remember { mutableStateOf("Главная") }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
     var charging by remember { mutableStateOf(false) }
+    var vehicleStatus by remember { mutableStateOf(VehicleStatusResolver.State.UNKNOWN) }
     var count by remember { mutableLongStateOf(0L) }
     var capturedAtMs by remember { mutableStateOf<Long?>(null) }
     var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
@@ -413,6 +416,7 @@ private fun TelemetryProApp(
                 val result = withContext(Dispatchers.IO) { onRefresh() }
                 snapshot = result.snapshot
                 charging = result.charging
+                vehicleStatus = result.vehicleStatus
                 count = result.count
                 estimate = result.estimate
                 homeConsumption = result.homeConsumption
@@ -653,14 +657,10 @@ private fun TelemetryProApp(
                         when (activeTab) {
                     "Главная" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
-                        val resolvedVehicleStatus = VehicleStatusResolver.resolve(
-                            sensors = snapshot?.sensors.orEmpty(),
-                            charging = charging
-                        )
                         val noConnection = stale || snapshot?.online != true
                         val vehicleLabel = when {
                             noConnection -> "Нет связи"
-                            else -> when (resolvedVehicleStatus) {
+                            else -> when (vehicleStatus) {
                                 VehicleStatusResolver.State.CHARGING -> "Зарядка"
                                 VehicleStatusResolver.State.OPEN -> "Открыт"
                                 VehicleStatusResolver.State.CLOSED -> "Закрыт"
