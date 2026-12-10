@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
+import com.evolute.telemetrypro.data.ExternalHistoryBackupStore
 import com.evolute.telemetrypro.data.TelemetrySnapshot
 import com.evolute.core.contracts.MetricPresentation
 import com.evolute.core.contracts.PresentationStatus
@@ -141,6 +142,37 @@ class MainActivity : ComponentActivity() {
             }.getOrElse { error ->
                 val detail = error.message ?: "неизвестная ошибка"
                 "Ошибка резервного копирования: $detail"
+            }
+        }
+    }
+
+    private val backupFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                ExternalHistoryBackupStore.saveSelectedTree(this, uri)
+            }.onSuccess {
+                lifecycleScope.launch {
+                    backupStatus = "Папка выбрана • создаём первую копию…"
+                    val result = withContext(Dispatchers.IO) {
+                        ExternalHistoryBackupStore.createNow(
+                            this@MainActivity,
+                            (application as EvoluteTelemetryApplication).coreRuntime.backupManager
+                        )
+                    }
+                    backupStatus = if (result.success) {
+                        "Автокопирование включено • ${result.fileName}"
+                    } else {
+                        "Папка выбрана, но копия не создана: ${result.reasonCode}"
+                    }
+                }
+            }.onFailure { error ->
+                backupStatus = "Не удалось сохранить доступ к папке: ${error.message ?: "ошибка доступа"}"
             }
         }
     }
@@ -277,6 +309,7 @@ class MainActivity : ComponentActivity() {
 
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
+                onChooseBackupFolder = { backupFolderLauncher.launch(null) },
                 onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                 onExportDiagnostics = { coreRuntime.diagnosticExportJson() }
             )
@@ -303,6 +336,7 @@ private fun TelemetryProApp(
     onRefresh: suspend () -> RefreshState,
     backupStatus: String,
     onCreateBackup: () -> Unit,
+    onChooseBackupFolder: () -> Unit,
     onRestoreBackup: () -> Unit,
     onExportDiagnostics: () -> String
 ) {
@@ -864,11 +898,14 @@ private fun TelemetryProApp(
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = onCreateBackup, modifier = Modifier.weight(1f)) {
-                                Text("Создать копию")
+                                Text("Экспорт ZIP")
                             }
                             OutlinedButton(onClick = onRestoreBackup, modifier = Modifier.weight(1f)) {
                                 Text("Восстановить")
                             }
+                        }
+                        OutlinedButton(onClick = onChooseBackupFolder, modifier = Modifier.fillMaxWidth()) {
+                            Text("Выбрать папку для автокопирования")
                         }
                         OutlinedButton(
                             onClick = {
