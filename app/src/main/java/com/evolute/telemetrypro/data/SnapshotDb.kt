@@ -1009,7 +1009,7 @@ class SnapshotDb private constructor(context: Context) :
                 fieldStatuses = assessment.fieldStatuses.toMap()
             ))
         } catch (_: Exception) {
-            CoreResult.Rejected(CoreError(CoreErrorCode.PERSISTENCE_ERROR, "QUALITY_ASSESSMENT_PERSIST_FAILED"))
+            CoreResult.Rejected(CoreError(CoreErrorCode.INTERNAL_ERROR, "QUALITY_ASSESSMENT_PERSIST_FAILED"))
         }
     }
 
