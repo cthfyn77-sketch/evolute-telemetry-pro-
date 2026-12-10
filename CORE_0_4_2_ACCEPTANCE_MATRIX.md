@@ -7,9 +7,9 @@ The original authoritative 28-item ToR has not been recovered in the repository 
 ## Current branch delta
 
 Current branch: `work/0.4.2-evaassist-single-core`  
-Current HEAD: `443283acf285faf735d17de70ffe27c46fff6039`  
-Current Core no-APK workflow: #1222 — in progress.  
-Current Android verification workflow: #1559 — in progress.  
+Current HEAD: `0354587fe7db2634e26711345607a72da5e9e591`  
+Current Core no-APK workflow: #1227 — passed.  
+Current Android verification workflow: #1564 — passed; APK job skipped.  
 No APK was built. `main` and the approved 0.4.1 baseline were not modified.
 
 Changes since the older matrix evidence:
@@ -59,3 +59,12 @@ Known open gates:
 - Point 24 hardening: `KeystoreSafetyTokenReplayStore.consumeOnce` now serializes read-check-write across all store instances in the same Android process. An instance-local monitor could allow two verifier/store instances to race and both accept the same single-use token. This reduces same-process replay races; it is not a claim of cross-process atomicity or device-level validation.
 - Follow-up commit: `b69846b7fd2f828eadf8ca9bf261fd9c9e413674`. No workflow run has yet been reported for this commit; its CI status is pending.
 - Points 12, 18, 23–26 and 28 remain open/partial as described above. No APK was built and no vehicle/device test was performed.
+
+
+## Current-head verification — 2026-12-10 (0354587)
+
+- Core no-APK workflow #1227 passed on `0354587fe7db2634e26711345607a72da5e9e591`.
+- Android verification #1564 passed on the same HEAD; the signed APK job was skipped. No APK was built.
+- The intermediate Core run #1225 failed while resolving the external Gradle plugin artifact `com.chaquo.python:17.2.0`; subsequent run #1227 completed successfully, so this transient dependency-resolution failure is not the current result.
+- The point-24 process-wide replay-store lock is included in this verified HEAD. CI success does not establish cross-process atomicity or real-device Keystore persistence.
+- `main` and approved 0.4.1 baseline remain unchanged; PR #67 remains open and unmerged.
