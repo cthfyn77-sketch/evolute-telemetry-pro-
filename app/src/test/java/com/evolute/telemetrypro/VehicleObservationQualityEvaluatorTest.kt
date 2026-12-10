@@ -87,4 +87,31 @@ class VehicleObservationQualityEvaluatorTest {
         assertEquals(DataQualityStatus.SUSPECT, assessment.status)
     }
 
+
+    @Test
+    fun nonFiniteTemperatureMeasurementsAreInvalidRatherThanMissing() {
+        val captured = Instant.parse("2026-12-10T08:00:00Z")
+        val observation = RawObservation(
+            observationId = "quality-fields-non-finite",
+            sourceId = "evaassist",
+            schemaVersion = "1",
+            measuredAtUtc = captured,
+            capturedAtUtc = captured,
+            storedAtUtc = captured,
+            values = mapOf(
+                "soc" to "82",
+                "odometer" to "300",
+                "stock_range" to "220",
+                "online" to "true"
+            ),
+            payloadDigest = "test-digest",
+            payloadJson = """{"sensors":{"batteryTemp":"NaN","outsideTemp":"NaN","isIgnitionOn":true,"isParkedOn":true}}"""
+        )
+
+        val assessment = VehicleObservationQualityEvaluator().assess(observation)
+
+        assertEquals(DataQualityStatus.INVALID, assessment.fieldStatuses["battery_temperature"])
+        assertEquals(DataQualityStatus.INVALID, assessment.fieldStatuses["outside_temperature"])
+    }
+
 }
