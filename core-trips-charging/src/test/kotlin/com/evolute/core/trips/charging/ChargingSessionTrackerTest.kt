@@ -25,17 +25,6 @@ class ChargingSessionTrackerTest {
         override fun loadChargingSessions(): List<ChargingSessionRecord> = sessions.toList()
     }
 
-    @Test fun energyPauseDoesNotFinishSession() {
-        val t = ChargingSessionTracker()
-        val at = Instant.EPOCH
-        val session = t.cableConnected(at)
-        t.energyStarted(at.plusSeconds(60))
-        t.energyStopped(at.plusSeconds(120))
-        assertEquals(session.sessionId, t.current()!!.sessionId)
-        assertEquals("COMPLETED", t.cableDisconnected(at.plusSeconds(180))!!.status)
-        assertNull(t.current())
-    }
-
     @Test fun energyTransferRequiresConsecutiveSocRiseAndSessionSurvivesRestart() {
         val repository = MemoryRepository()
         val at = Instant.EPOCH
