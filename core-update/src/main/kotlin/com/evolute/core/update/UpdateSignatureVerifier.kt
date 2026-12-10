@@ -11,7 +11,7 @@ fun interface UpdateSignatureVerifier {
     fun verify(candidate: UpdateCandidate): UpdateSignatureStatus
 }
 
-/** Verifies detached release signatures against a separately provisioned trusted signer key. */
+/** Verifies detached release signatures against the pinned permanent APK signer public key. */
 class JcaUpdateSignatureVerifier(
     private val trustedSigner: PublicKey?
 ) : UpdateSignatureVerifier {
