@@ -336,29 +336,18 @@ class CoreApplicationRuntime(
             technical = TechnicalScreenModel(revision, dashboard.snapshot, metricPresentations, telemetryCaptureTimes)
         )
 
+        /** Compatibility accessors delegate to the canonical screen projections. */
         fun metricValue(metricId: String): Double? =
-            metricPresentations.singleOrNull { it.metricId == metricId }
-                ?.takeIf {
-                    it.status == com.evolute.core.contracts.PresentationStatus.AVAILABLE ||
-                        it.status == com.evolute.core.contracts.PresentationStatus.STALE
-                }
-                ?.value
+            screenModelsAt().dashboard.metricValue(metricId)
 
         fun batteryHistoryForPeriod(
             periodMs: Long?,
             nowMs: Long = System.currentTimeMillis()
-        ): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report {
-            if (periodMs == null) return batteryHistory
-            val cutoff = nowMs - periodMs
-            val filtered = batteryHistorySamples.filter { sample ->
-                runCatching { java.time.Instant.parse(sample.capturedAt).toEpochMilli() >= cutoff }
-                    .getOrDefault(false)
-            }
-            return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(filtered)
-        }
+        ): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report =
+            screenModelsAt(nowMs).battery.historyForPeriod(periodMs, nowMs)
 
         fun socSamplesSince(sinceMs: Long): List<com.evolute.telemetrypro.data.SocSample> =
-            socSamples.filter { it.capturedAtMs >= sinceMs }
+            screenModelsAt(sinceMs).battery.socSamplesSince(sinceMs)
 
         fun dashboardAt(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
             val stillCharging = dashboard.charging &&
