@@ -66,7 +66,10 @@ class SnapshotDb private constructor(context: Context) :
             addChargingTemperatureEvidence(db)
         }
         if (oldVersion < 11) createQualityAssessmentTable(db)
-        if (oldVersion < 12) ensureRawCaptureTimeColumn(db)
+        if (oldVersion < 12) {
+            createRawObservationsTable(db)
+            ensureRawCaptureTimeColumn(db)
+        }
     }
 
 
