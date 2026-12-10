@@ -255,7 +255,10 @@ class CoreApplicationRuntime(
         ) {
             fun metricValue(metricId: String): Double? =
                 metrics.singleOrNull { it.metricId == metricId }
-                    ?.takeIf { it.status == PresentationStatus.AVAILABLE }
+                    ?.takeIf {
+                        it.status == PresentationStatus.AVAILABLE ||
+                            it.status == PresentationStatus.STALE
+                    }
                     ?.value
         }
 
@@ -331,11 +334,11 @@ class CoreApplicationRuntime(
                     java.time.Duration.between(it, now).seconds.takeIf { age -> age >= 0L }
                 }
                 val status = when {
-                    !sourceOnline || metric.value == null ||
-                        metric.quality != DataQualityStatus.VALID -> PresentationStatus.UNAVAILABLE
-                    currentFreshness == FreshnessStatus.FRESH -> PresentationStatus.AVAILABLE
-                    currentFreshness == FreshnessStatus.STALE ||
+                    metric.value == null || metric.quality != DataQualityStatus.VALID ->
+                        PresentationStatus.UNAVAILABLE
+                    !sourceOnline || currentFreshness == FreshnessStatus.STALE ||
                         currentFreshness == FreshnessStatus.TOO_OLD -> PresentationStatus.STALE
+                    currentFreshness == FreshnessStatus.FRESH -> PresentationStatus.AVAILABLE
                     else -> PresentationStatus.UNAVAILABLE
                 }
                 metric.copy(
@@ -410,14 +413,17 @@ class CoreApplicationRuntime(
                         cableConnected = ChargingCableStateParser.parse(dashboard.snapshot?.sensors.orEmpty()) == true
                     )
                 } else VehicleStatusResolver.State.UNKNOWN,
-                rangeEstimate = dashboard.rangeEstimate.takeIf { liveDataAvailable },
+                // Keep the last quality-approved readings visible during an outage.
+                // Freshness/connection status is exposed separately so the UI never
+                // presents cached values as live measurements.
+                rangeEstimate = dashboard.rangeEstimate,
                 homeConsumption = if (!liveDataAvailable && dashboard.homeConsumption.label == "Текущий") {
                     com.evolute.telemetrypro.data.HomeConsumptionAnalyzer.Result.empty()
                 } else dashboard.homeConsumption,
-                batteryTempC = dashboard.batteryTempC.takeIf { liveDataAvailable },
-                outsideTempC = dashboard.outsideTempC.takeIf { liveDataAvailable },
-                dailyMileageKm = dashboard.dailyMileageKm.takeIf { liveDataAvailable },
-                distanceSinceLastChargeKm = dashboard.distanceSinceLastChargeKm.takeIf { liveDataAvailable },
+                batteryTempC = dashboard.batteryTempC,
+                outsideTempC = dashboard.outsideTempC,
+                dailyMileageKm = dashboard.dailyMileageKm,
+                distanceSinceLastChargeKm = dashboard.distanceSinceLastChargeKm,
                 freshnessStatus = currentFreshness,
                 telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
             )
