@@ -510,7 +510,7 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(firstModel.tripHistory, runtime.tripHistoryReport(Instant.parse("2026-12-10T08:00:30Z").toEpochMilli()))
         assertSame(firstModel.chargingHistory, runtime.chargingHistoryReport())
         assertSame(firstModel.drivingEfficiency, runtime.drivingEfficiencyReport())
-        assertSame(firstModel.batteryConsumption, runtime.batteryConsumptionReport())
+        assertSame(firstModel.batteryConsumption, runtime.batteryConsumptionReport(Instant.parse("2026-12-10T08:00:30Z").toEpochMilli()))
         assertSame(firstModel.tripBatteryComparison, runtime.tripBatteryComparisonReport())
         assertSame(firstModel.batteryHistory, firstModel.batteryHistoryForPeriod(null))
         assertEquals(firstModel.socSamples, firstModel.socSamplesSince(0L))
