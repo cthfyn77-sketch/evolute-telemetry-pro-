@@ -37,6 +37,7 @@ class SnapshotDb private constructor(context: Context) :
         createOperationTable(db)
         createAuditTable(db)
         createConfigurationTable(db)
+        createQualityAssessmentTable(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRawObservationsTable(db)
@@ -63,6 +64,7 @@ class SnapshotDb private constructor(context: Context) :
             createTripChargingTables(db)
             addChargingTemperatureEvidence(db)
         }
+        if (oldVersion < 11) createQualityAssessmentTable(db)
     }
 
 
@@ -972,6 +974,72 @@ class SnapshotDb private constructor(context: Context) :
         }
 
 
+
+    private fun createQualityAssessmentTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS quality_assessments(
+            observation_id TEXT PRIMARY KEY NOT NULL,
+            status TEXT NOT NULL,
+            assessed_at_utc TEXT NOT NULL,
+            reasons_json TEXT NOT NULL,
+            field_statuses_json TEXT NOT NULL
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_quality_assessed_at ON quality_assessments(assessed_at_utc)")
+    }
+
+    @Synchronized
+    fun saveQualityAssessment(assessment: DataQualityAssessment): CoreResult<DataQualityAssessment> {
+        if (assessment.observationId.isBlank()) {
+            return CoreResult.Rejected(CoreError(CoreErrorCode.VALIDATION_ERROR, "QUALITY_ASSESSMENT_INVALID"))
+        }
+        return try {
+            val values = ContentValues().apply {
+                put("observation_id", assessment.observationId)
+                put("status", assessment.status.name)
+                put("assessed_at_utc", assessment.assessedAtUtc.toString())
+                put("reasons_json", org.json.JSONArray(assessment.reasons.sorted()).toString())
+                put("field_statuses_json", org.json.JSONObject().apply {
+                    assessment.fieldStatuses.toSortedMap().forEach { (field, status) -> put(field, status.name) }
+                }.toString())
+            }
+            writableDatabase.insertWithOnConflict(
+                "quality_assessments", null, values, SQLiteDatabase.CONFLICT_REPLACE
+            )
+            CoreResult.Success(assessment.copy(
+                reasons = assessment.reasons.toSet(),
+                fieldStatuses = assessment.fieldStatuses.toMap()
+            ))
+        } catch (_: Exception) {
+            CoreResult.Rejected(CoreError(CoreErrorCode.PERSISTENCE_ERROR, "QUALITY_ASSESSMENT_PERSIST_FAILED"))
+        }
+    }
+
+    @Synchronized
+    fun qualityAssessmentForLatestSample(): DataQualityAssessment? {
+        val observationId = readableDatabase.rawQuery(
+            "SELECT observation_id FROM samples WHERE observation_id IS NOT NULL ORDER BY captured_ms DESC,id DESC LIMIT 1",
+            null
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: return null
+        return readableDatabase.rawQuery(
+            "SELECT observation_id,status,assessed_at_utc,reasons_json,field_statuses_json FROM quality_assessments WHERE observation_id=?",
+            arrayOf(observationId)
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val reasonsJson = org.json.JSONArray(cursor.getString(3))
+            val reasons = (0 until reasonsJson.length()).map { reasonsJson.getString(it) }.toSet()
+            val fieldsJson = org.json.JSONObject(cursor.getString(4))
+            val fields = fieldsJson.keys().asSequence().associateWith {
+                DataQualityStatus.valueOf(fieldsJson.getString(it))
+            }
+            DataQualityAssessment(
+                observationId = cursor.getString(0),
+                status = DataQualityStatus.valueOf(cursor.getString(1)),
+                assessedAtUtc = Instant.parse(cursor.getString(2)),
+                reasons = reasons,
+                fieldStatuses = fields
+            )
+        }
+    }
+
     private fun createConfigurationTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS configuration_snapshots(
             configuration_id TEXT PRIMARY KEY NOT NULL,
@@ -1049,7 +1117,7 @@ class SnapshotDb private constructor(context: Context) :
     fun closeForMaintenance() = synchronized(this) { close() }
 
     companion object {
-        const val SCHEMA_VERSION = 10
+        const val SCHEMA_VERSION = 11
         @Volatile private var instance: SnapshotDb? = null
         fun get(context: Context): SnapshotDb = instance ?: synchronized(this) {
             instance ?: SnapshotDb(context).also { instance = it }
