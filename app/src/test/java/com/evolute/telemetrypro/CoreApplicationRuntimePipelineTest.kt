@@ -488,6 +488,7 @@ class CoreApplicationRuntimePipelineTest {
         val firstModel = runtime.analyticsSnapshot()
         assertEquals(1L, firstModel.sampleCount)
         assertEquals(firstModel.sampleCount, dashboard.count)
+        assertEquals(VehicleStatusResolver.State.IN_TRANSIT, dashboard.vehicleStatus)
         val metricIds = firstModel.metricPresentations.map { it.metricId }.toSet()
         assertTrue(metricIds.containsAll(setOf(
             "vehicle.soc", "vehicle.odometer", "vehicle.oem_range",
