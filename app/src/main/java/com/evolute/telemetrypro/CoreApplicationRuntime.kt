@@ -460,13 +460,18 @@ class CoreApplicationRuntime(
         )
     }
 
-    /** Return the last coherent read model; load one if the app has not refreshed yet. */
-    fun analyticsSnapshot(): AnalyticsSnapshot =
-        cachedAnalyticsSnapshot ?: refreshAnalyticsSnapshot()
+    /** Return a coherent cached read model, refreshing it after the bounded cache lifetime. */
+    fun analyticsSnapshot(nowMs: Long = System.currentTimeMillis()): AnalyticsSnapshot {
+        val cached = cachedAnalyticsSnapshot
+        if (cached != null && nowMs >= cached.generatedAtMs &&
+            nowMs - cached.generatedAtMs < ANALYTICS_SNAPSHOT_TTL_MS
+        ) return cached
+        return refreshAnalyticsSnapshot(nowMs)
+    }
 
     /** Dynamic freshness projection of the same immutable analytics revision. */
     fun dashboardSnapshot(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot =
-        analyticsSnapshot().dashboardAt(nowMs)
+        analyticsSnapshot(nowMs).dashboardAt(nowMs)
 
     fun tripHistoryReport(nowMs: Long = System.currentTimeMillis()) =
         analyticsSnapshot().tripHistory
