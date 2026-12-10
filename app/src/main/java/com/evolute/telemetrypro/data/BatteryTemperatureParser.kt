@@ -8,19 +8,25 @@ import java.util.Locale
 object BatteryTemperatureParser {
     private val acceptedNames = setOf("batterytemp", "batterytemperature", "tractionbatterytemp")
 
-    fun parse(sensors: Map<String, String>): Double? =
+    /** Raw finite value for quality classification; does not apply the presentation range. */
+    fun parseUnbounded(sensors: Map<String, String>): Double? =
         sensors.entries.firstNotNullOfOrNull { (name, raw) ->
             normalize(name).takeIf { it in acceptedNames }
-                ?.let { raw.toDoubleOrNull()?.takeIf { value -> value.isFinite() && value in -50.0..100.0 } }
+                ?.let { raw.toDoubleOrNull()?.takeIf(Double::isFinite) }
         }
 
-    fun parseJson(rawJson: String): Double? = runCatching {
+    /** Analytics-facing value; implausible temperatures remain unavailable. */
+    fun parse(sensors: Map<String, String>): Double? =
+        parseUnbounded(sensors)?.takeIf { it in -50.0..100.0 }
+
+    /** Raw finite value for quality classification; does not apply the presentation range. */
+    fun parseJsonUnbounded(rawJson: String): Double? = runCatching {
         fun find(value: Any?): Double? = when (value) {
             is JSONObject -> {
                 val keys = value.keys().asSequence().toList()
                 keys.firstNotNullOfOrNull { key ->
                     normalize(key).takeIf { it in acceptedNames }
-                        ?.let { value.optString(key).toDoubleOrNull()?.takeIf { number -> number.isFinite() && number in -50.0..100.0 } }
+                        ?.let { value.optString(key).toDoubleOrNull()?.takeIf(Double::isFinite) }
                 } ?: keys.firstNotNullOfOrNull { key -> find(value.opt(key)) }
             }
             is JSONArray -> (0 until value.length()).asSequence()
@@ -29,6 +35,9 @@ object BatteryTemperatureParser {
         }
         find(JSONObject(rawJson))
     }.getOrNull()
+
+    fun parseJson(rawJson: String): Double? =
+        parseJsonUnbounded(rawJson)?.takeIf { it in -50.0..100.0 }
 
     private fun normalize(value: String): String =
         value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
