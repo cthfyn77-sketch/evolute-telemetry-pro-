@@ -139,7 +139,8 @@ class CoreApplicationRuntime(
         val batteryTemperatureC = com.evolute.telemetrypro.data.BatteryTemperatureParser.parse(sensors)
         var stateSignalsProcessed = false
 
-        if (online) {
+        val newestForSource = snapshotDb.isLatestRawObservation(raw.observationId)
+        if (newestForSource && online) {
             val ignitionOn = VehicleStatusResolver.ignitionOn(sensors)
             val parked = VehicleStatusResolver.parked(sensors)
             val odometer = raw.values["odometer"]?.toDoubleOrNull()
@@ -159,7 +160,7 @@ class CoreApplicationRuntime(
                 batteryTemperatureC
             )
             stateSignalsProcessed = ignitionOn != null || parked != null || cableInserted != null
-        } else {
+        } else if (newestForSource) {
             // An offline sample is not evidence of unplugging and cannot be paired
             // with a later SOC reading to infer energy transfer.
             chargingSessions.observeTelemetry(null, null, capturedAt)
