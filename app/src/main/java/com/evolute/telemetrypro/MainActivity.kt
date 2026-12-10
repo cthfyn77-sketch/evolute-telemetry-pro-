@@ -212,8 +212,20 @@ class MainActivity : ComponentActivity() {
     private fun signIn(phone: String, code: String) {
         val normalizedPhone = PhoneNumberNormalizer.normalizeRussianPhone(phone)
         require(normalizedPhone.length in 8..15) { "Введите телефон с кодом страны" }
+        // Persist the successful SMS session before starting background collection.
+        // A foreground-service launch failure must not be reported as a failed login:
+        // otherwise the UI stays on the SMS screen even though valid tokens are stored.
         apiClient.signIn(normalizedPhone, code.trim())
-        ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+        runCatching {
+            ContextCompat.startForegroundService(this, Intent(this, CollectorService::class.java))
+        }.onFailure { error ->
+            CollectionDiagnostics.record(
+                this,
+                "Сессия EvaAssist сохранена; запуск сбора не удался: ${error.javaClass.simpleName}",
+                false,
+                "COLLECTOR_START_FAILED"
+            )
+        }
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
