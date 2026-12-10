@@ -59,7 +59,8 @@ class CoreApplicationRuntime(
         val dailyMileageKm: Double?,
         val distanceSinceLastChargeKm: Double?,
         val capturedAtMs: Long?,
-        val telemetryGaps: TelemetryGapAnalyzer.Report
+        val telemetryGaps: TelemetryGapAnalyzer.Report,
+        val freshnessStatus: FreshnessStatus = FreshnessStatus.UNKNOWN
     )
 
     private val processSessionId = UUID.randomUUID().toString()
@@ -254,10 +255,7 @@ class CoreApplicationRuntime(
         ) {
             fun metricValue(metricId: String): Double? =
                 metrics.singleOrNull { it.metricId == metricId }
-                    ?.takeIf {
-                        it.status == com.evolute.core.contracts.PresentationStatus.AVAILABLE ||
-                            it.status == com.evolute.core.contracts.PresentationStatus.STALE
-                    }
+                    ?.takeIf { it.status == PresentationStatus.AVAILABLE }
                     ?.value
         }
 
@@ -323,18 +321,51 @@ class CoreApplicationRuntime(
             val technical: TechnicalScreenModel
         )
 
-        fun screenModelsAt(nowMs: Long = System.currentTimeMillis()): ScreenModels = ScreenModels(
-            revision = revision,
-            dashboard = DashboardScreenModel(revision, dashboardAt(nowMs), metricPresentations),
-            battery = BatteryScreenModel(
-                revision, batteryHistory, batteryHistorySamples, socSamples,
-                chargingTimeline, batteryConsumption
-            ),
-            trips = TripsScreenModel(revision, tripHistory, tripConsumption, tripBatteryComparison),
-            charging = ChargingScreenModel(revision, chargingHistory, chargingTimeline),
-            analytics = AnalyticsScreenModel(revision, drivingEfficiency, batteryConsumption, tripBatteryComparison),
-            technical = TechnicalScreenModel(revision, dashboard.snapshot, metricPresentations, telemetryCaptureTimes)
-        )
+        private fun metricPresentationsAt(nowMs: Long): List<MetricPresentation> {
+            val now = java.time.Instant.ofEpochMilli(nowMs)
+            val evaluator = FreshnessEvaluator()
+            return metricPresentations.map { metric ->
+                val currentFreshness = evaluator.evaluate(metric.measuredAtUtc, now)
+                val ageSeconds = metric.measuredAtUtc?.let {
+                    java.time.Duration.between(it, now).seconds.takeIf { age -> age >= 0L }
+                }
+                val status = when {
+                    metric.value == null ||
+                        metric.quality != DataQualityStatus.VALID -> PresentationStatus.UNAVAILABLE
+                    currentFreshness == FreshnessStatus.FRESH -> PresentationStatus.AVAILABLE
+                    currentFreshness == FreshnessStatus.STALE ||
+                        currentFreshness == FreshnessStatus.TOO_OLD -> PresentationStatus.STALE
+                    else -> PresentationStatus.UNAVAILABLE
+                }
+                metric.copy(
+                    ageSeconds = ageSeconds,
+                    freshness = currentFreshness,
+                    status = status,
+                    unavailableReason = when {
+                        metric.value == null -> "METRIC_VALUE_UNAVAILABLE"
+                        metric.quality != DataQualityStatus.VALID -> "METRIC_QUALITY_NOT_VALID"
+                        currentFreshness == FreshnessStatus.UNKNOWN -> "METRIC_TIMESTAMP_UNKNOWN"
+                        else -> null
+                    }
+                )
+            }
+        }
+
+        fun screenModelsAt(nowMs: Long = System.currentTimeMillis()): ScreenModels {
+            val currentMetrics = metricPresentationsAt(nowMs)
+            return ScreenModels(
+                revision = revision,
+                dashboard = DashboardScreenModel(revision, dashboardAt(nowMs), currentMetrics),
+                battery = BatteryScreenModel(
+                    revision, batteryHistory, batteryHistorySamples, socSamples,
+                    chargingTimeline, batteryConsumption
+                ),
+                trips = TripsScreenModel(revision, tripHistory, tripConsumption, tripBatteryComparison),
+                charging = ChargingScreenModel(revision, chargingHistory, chargingTimeline),
+                analytics = AnalyticsScreenModel(revision, drivingEfficiency, batteryConsumption, tripBatteryComparison),
+                technical = TechnicalScreenModel(revision, dashboard.snapshot, currentMetrics, telemetryCaptureTimes)
+            )
+        }
 
         /** Compatibility accessors delegate to the canonical screen projections. */
         fun metricValue(metricId: String): Double? =
@@ -350,17 +381,42 @@ class CoreApplicationRuntime(
             screenModelsAt().battery.socSamplesSince(sinceMs)
 
         fun dashboardAt(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
-            val stillCharging = dashboard.charging &&
+            val measuredAt = dashboard.snapshot?.updatedAt?.let {
+                runCatching { java.time.Instant.parse(it) }.getOrNull()
+            }
+            val evaluatedFreshness = FreshnessEvaluator().evaluate(
+                measuredAt,
+                java.time.Instant.ofEpochMilli(nowMs)
+            )
+            // A newly received HTTP response is not enough: the vehicle-side measurement
+            // itself must be fresh and the source must report the vehicle online.
+            val liveDataAvailable = evaluatedFreshness == FreshnessStatus.FRESH &&
+                dashboard.snapshot?.online == true
+            val stillCharging = liveDataAvailable && dashboard.charging &&
                 latestCapturedAtMs?.let { nowMs >= it && nowMs - it <=
                     com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
                 } == true
+            val currentFreshness = if (liveDataAvailable) FreshnessStatus.FRESH
+                else if (evaluatedFreshness == FreshnessStatus.UNKNOWN) FreshnessStatus.UNKNOWN
+                else FreshnessStatus.STALE
             return dashboard.copy(
                 charging = stillCharging,
-                vehicleStatus = VehicleStatusResolver.resolve(
-                    dashboard.snapshot?.sensors.orEmpty(),
-                    energyActive = stillCharging,
-                    cableConnected = ChargingCableStateParser.parse(dashboard.snapshot?.sensors.orEmpty()) == true
-                ),
+                vehicleStatus = if (liveDataAvailable) {
+                    VehicleStatusResolver.resolve(
+                        dashboard.snapshot?.sensors.orEmpty(),
+                        energyActive = stillCharging,
+                        cableConnected = ChargingCableStateParser.parse(dashboard.snapshot?.sensors.orEmpty()) == true
+                    )
+                } else VehicleStatusResolver.State.UNKNOWN,
+                rangeEstimate = dashboard.rangeEstimate.takeIf { liveDataAvailable },
+                homeConsumption = if (!liveDataAvailable && dashboard.homeConsumption.label == "Текущий") {
+                    com.evolute.telemetrypro.data.HomeConsumptionAnalyzer.Result.empty()
+                } else dashboard.homeConsumption,
+                batteryTempC = dashboard.batteryTempC.takeIf { liveDataAvailable },
+                outsideTempC = dashboard.outsideTempC.takeIf { liveDataAvailable },
+                dailyMileageKm = dashboard.dailyMileageKm.takeIf { liveDataAvailable },
+                distanceSinceLastChargeKm = dashboard.distanceSinceLastChargeKm.takeIf { liveDataAvailable },
+                freshnessStatus = currentFreshness,
                 telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
             )
         }
@@ -527,8 +583,7 @@ class CoreApplicationRuntime(
                 else -> assessedFieldQuality ?: DataQualityStatus.UNKNOWN
             }
             val presentationStatus = when {
-                missing || fieldQuality == DataQualityStatus.INVALID ||
-                    fieldQuality == DataQualityStatus.MISSING -> PresentationStatus.UNAVAILABLE
+                missing || fieldQuality != DataQualityStatus.VALID -> PresentationStatus.UNAVAILABLE
                 freshnessStatus == FreshnessStatus.STALE ||
                     freshnessStatus == FreshnessStatus.TOO_OLD -> PresentationStatus.STALE
                 else -> PresentationStatus.AVAILABLE
