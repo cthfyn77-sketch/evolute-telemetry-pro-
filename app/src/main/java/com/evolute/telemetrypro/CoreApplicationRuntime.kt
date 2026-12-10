@@ -1,7 +1,10 @@
 package com.evolute.telemetrypro
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.IntentSender
+import android.net.Uri
 import com.evolute.core.architecture.ArchitectureDependency
 import com.evolute.core.architecture.DependencyGraphValidator
 import com.evolute.core.collection.CollectionManager
@@ -113,6 +116,22 @@ class CoreApplicationRuntime(
         coordinator = updateCoordinator,
         sessionFactory = AndroidUpdatePackageInstallSessionFactory(appContext, statusReceiver)
     ).submit(candidate, packageFile, componentVersions, contractVersions)
+
+    /** Create the explicit mutable callback token required by PackageInstaller. */
+    fun updateInstallStatusIntentSender(version: String): IntentSender {
+        require(version.isNotBlank())
+        val callbackIntent = Intent(appContext, UpdatePackageInstallResultReceiver::class.java).apply {
+            action = UpdatePackageInstallResultReceiver.ACTION_UPDATE_INSTALL_RESULT
+            data = Uri.parse("evolute-update://install-result/${Uri.encode(version)}")
+            putExtra(UpdatePackageInstallResultReceiver.EXTRA_VERSION, version)
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            0,
+            callbackIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        ).intentSender
+    }
 
     /** Called by the PackageInstaller status receiver after the system reports the result. */
     fun recordUpdateInstallResult(
