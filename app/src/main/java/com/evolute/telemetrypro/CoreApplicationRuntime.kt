@@ -132,7 +132,19 @@ class CoreApplicationRuntime(
         val receipt = result.value
         val raw = receipt.observation
         val sensors = parseSensors(raw.payloadJson)
-        snapshotDb.saveQualityAssessment(receipt.quality)
+        when (val qualityPersistence = snapshotDb.saveQualityAssessment(receipt.quality)) {
+            is CoreResult.Success -> Unit
+            is CoreResult.Rejected -> return CoreCollectionOutcome(
+                CoreResult.Rejected(qualityPersistence.error), null, false, false
+            )
+            is CoreResult.Failure -> return CoreCollectionOutcome(
+                CoreResult.Failure(qualityPersistence.error), null, false, false
+            )
+            else -> return CoreCollectionOutcome(
+                CoreResult.Rejected(CoreError(CoreErrorCode.INTERNAL_ERROR, "QUALITY_ASSESSMENT_PERSIST_FAILED")),
+                null, false, false
+            )
+        }
         val capturedAt = raw.capturedAtUtc
         val online = raw.values["online"] == "true"
         val cableInserted = ChargingCableStateParser.parse(sensors)
