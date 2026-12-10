@@ -19,6 +19,7 @@ object ExternalHistoryBackupStore {
     private const val PREFS = "external_history_backup"
     private const val TREE_URI = "tree_uri"
     private const val LAST_BACKUP_AT = "last_backup_at"
+    private const val LAST_ATTEMPT_AT = "last_attempt_at"
     private const val FILE_PREFIX = "evolute-history-"
     private const val FILE_SUFFIX = ".zip"
     private const val KEEP_GENERATIONS = 3
@@ -48,8 +49,9 @@ object ExternalHistoryBackupStore {
     fun maybeCreateAutomatic(context: Context, backupManager: SnapshotBackupManager, nowMs: Long = System.currentTimeMillis()): Result? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (selectedTree(context) == null) return null
-        val last = prefs.getLong(LAST_BACKUP_AT, 0L)
-        if (nowMs - last < AUTOMATIC_INTERVAL_MS) return null
+        val lastAttempt = prefs.getLong(LAST_ATTEMPT_AT, 0L)
+        if (nowMs - lastAttempt < AUTOMATIC_INTERVAL_MS) return null
+        prefs.edit().putLong(LAST_ATTEMPT_AT, nowMs).apply()
         return create(context, backupManager, nowMs)
     }
 
@@ -111,6 +113,7 @@ object ExternalHistoryBackupStore {
                 if (restored.success) {
                     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                         .putLong(LAST_BACKUP_AT, System.currentTimeMillis())
+                        .putLong(LAST_ATTEMPT_AT, System.currentTimeMillis())
                         .apply()
                     return Result(true, "RESTORE_COMPLETED", name)
                 }
@@ -153,6 +156,7 @@ object ExternalHistoryBackupStore {
             pruneOldGenerations(resolver, tree)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putLong(LAST_BACKUP_AT, nowMs)
+                .putLong(LAST_ATTEMPT_AT, nowMs)
                 .apply()
             Result(true, "BACKUP_SAVED", name)
         } catch (error: Exception) {
