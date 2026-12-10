@@ -12,16 +12,18 @@ enum class UpdateState {
 
 data class UpdateCandidate(
     val version: String,
-    /** SHA-256 of the exact downloaded package bytes, calculated by the download adapter. */
+    /** SHA-256 of the exact package bytes consumed by the download adapter. */
     val packageDigest: String,
-    /** Detached ECDSA signature over the canonical update manifest. */
+    /** Detached SHA256withECDSA or SHA256withRSA signature over the canonical update manifest. */
     val signature: ByteArray,
     val requirements: List<CompatibilityRequirement>
 ) {
     companion object {
         /**
          * Build a candidate from the exact downloaded package stream. The stream is
-         * consumed; callers must retain the same immutable package file for install.
+         * consumed. This binds the manifest to the bytes read here, but does not make
+         * the source file immutable or prove that later installer bytes are identical;
+         * the installer handoff must re-hash the exact staged bytes before commit.
          */
         fun fromDownloadedPackage(
             version: String,
