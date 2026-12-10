@@ -462,6 +462,27 @@ class CoreApplicationRuntimePipelineTest {
     }
 
 
+    @Test fun authenticationFailureProducesOnePreciseCollectionFinding() {
+        context.getSharedPreferences("collection_diagnostics", Context.MODE_PRIVATE).edit().clear().commit()
+        val runtime = CoreApplicationRuntime(
+            context,
+            telemetrySourceOverride = TelemetrySource {
+                throw com.evolute.core.collection.CollectionSourceException(
+                    com.evolute.core.collection.PollingFailureCategory.AUTHENTICATION,
+                    "AUTH_REQUIRED"
+                )
+            }
+        )
+        runtime.start()
+        val result = runtime.collectAndProcessOnce().result
+        assertTrue(result is CoreResult.Failure)
+        CollectionDiagnostics.record(context, "Требуется повторная авторизация EvaAssist", false, "AUTH_REQUIRED")
+
+        val findings = runtime.diagnosticReport().findings
+        assertEquals(1, findings.count { it.reasonCode == "AUTH_REQUIRED" })
+        assertFalse(findings.any { it.reasonCode == "COLLECTION_FAILED" })
+    }
+
     @Test fun analyticsReportsShareOneRevisionUntilNewCollection() {
         val first = observation(
             "analytics-snapshot-1", "2026-12-10T08:00:00Z",
