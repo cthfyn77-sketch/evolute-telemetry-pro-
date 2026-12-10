@@ -118,6 +118,8 @@ object SocConsumptionEngine {
                     baseline = sample
                     chargingSinceBaseline = false
                     invalidSinceBaseline = false
+                    odometerRollbackSinceBaseline = false
+                    implausibleDistanceSinceBaseline = false
                     pendingGap = true
                     previousTelemetry = sample
                     continue
@@ -143,6 +145,10 @@ object SocConsumptionEngine {
                 if (deltaSoc > EPSILON) {
                     // A SOC rise across a telemetry gap may hide a charging session.
                     // Exclude the whole gap rather than letting it improve efficiency.
+                    excluded++
+                } else if (odometerRollbackSinceBaseline || implausibleDistanceSinceBaseline) {
+                    // A telemetry gap can be recovered from endpoint SOC/odometer,
+                    // but a known rollback or implausible odometer segment cannot.
                     excluded++
                 } else if (
                     deltaKm > EPSILON &&
