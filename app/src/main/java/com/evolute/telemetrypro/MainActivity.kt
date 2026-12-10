@@ -890,6 +890,18 @@ private fun TelemetryProApp(
                                         }
                                         val startSocLabel = trip.startSocPercent?.toInt()?.toString() ?: "—"
                                         val endSocLabel = trip.endSocPercent?.toInt()?.toString() ?: "—"
+                                        val batteryComparison = tripBatteryReport?.comparisons
+                                            ?.firstOrNull { it.tripStartedAtMs == trip.startedAtMs }
+                                        val batteryTemperatureText = when {
+                                            batteryComparison?.batteryTempStart != null &&
+                                                batteryComparison.batteryTempEnd != null ->
+                                                "${"%.1f".format(batteryComparison.batteryTempStart)}→${"%.1f".format(batteryComparison.batteryTempEnd)} °C"
+                                            batteryComparison?.batteryTempStart != null ->
+                                                "до ${"%.1f".format(batteryComparison.batteryTempStart)} °C"
+                                            batteryComparison?.batteryTempEnd != null ->
+                                                "после ${"%.1f".format(batteryComparison.batteryTempEnd)} °C"
+                                            else -> "—"
+                                        }
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TripStatTile(
                                                 "Энергия",
@@ -898,6 +910,7 @@ private fun TelemetryProApp(
                                             )
                                             TripStatTile("SOC", "$startSocLabel→$endSocLabel%", Modifier.weight(1f))
                                         }
+                                        TripStatTile("Температура АКБ", batteryTemperatureText, Modifier.fillMaxWidth())
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TripStatTile(
                                                 "Средний расход",
