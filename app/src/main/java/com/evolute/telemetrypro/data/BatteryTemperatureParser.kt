@@ -8,7 +8,7 @@ import java.util.Locale
 object BatteryTemperatureParser {
     private val acceptedNames = setOf("batterytemp", "batterytemperature", "tractionbatterytemp")
 
-    /** Raw finite value for quality classification; does not apply the presentation range. */
+    /** Raw numeric value for quality classification; does not apply plausibility bounds. */
     fun parseUnbounded(sensors: Map<String, String>): Double? =
         sensors.entries.firstNotNullOfOrNull { (name, raw) ->
             normalize(name).takeIf { it in acceptedNames }
@@ -19,7 +19,7 @@ object BatteryTemperatureParser {
     fun parse(sensors: Map<String, String>): Double? =
         parseUnbounded(sensors)?.takeIf { it.isFinite() && it in -50.0..100.0 }
 
-    /** Raw finite value for quality classification; does not apply the presentation range. */
+    /** Raw numeric value for quality classification; does not apply plausibility bounds. */
     fun parseJsonUnbounded(rawJson: String): Double? = runCatching {
         fun find(value: Any?): Double? = when (value) {
             is JSONObject -> {
