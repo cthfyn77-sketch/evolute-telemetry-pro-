@@ -1187,9 +1187,10 @@ private fun HomeDashboard(
                     Text("EVOLUTE i-JOY", color = Color.White, fontSize = 14.sp, letterSpacing = 1.1.sp)
                     val temperatureValue = batteryTempC?.takeIf { it.isFinite() }
                     Text(
-                        "Температура батареи · " + (temperatureValue?.let {
-                            "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
-                        } ?: "— °C"),
+                        "Температура батареи" + if (vehicleStatus == "Нет связи") " · последнее" else "" +
+                            " · " + (temperatureValue?.let {
+                                "${if (it >= 0.0) "+" else ""}${"%.1f".format(it)}°C"
+                            } ?: "— °C"),
                         color = Muted,
                         fontSize = 9.sp,
                         maxLines = 1
@@ -1208,9 +1209,10 @@ private fun HomeDashboard(
                 }
             }
             Text(
-                "За бортом · " + (outsideTempC?.takeIf { it.isFinite() }?.let {
-                    "${if (it > 0.0) "+" else ""}${it.roundToInt()} °C"
-                } ?: "— °C"),
+                "За бортом" + if (vehicleStatus == "Нет связи") " · последнее" else "" +
+                    " · " + (outsideTempC?.takeIf { it.isFinite() }?.let {
+                        "${if (it > 0.0) "+" else ""}${it.roundToInt()} °C"
+                    } ?: "— °C"),
                 color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = 18.sp
