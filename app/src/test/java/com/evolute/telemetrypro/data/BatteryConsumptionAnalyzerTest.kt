@@ -130,14 +130,17 @@ class BatteryConsumptionAnalyzerTest {
             TripHistorySample(dayStart + 240_000L, 103.0, 77.0, true, ignitionOn = true, parked = false)
         )
         val report = BatteryConsumptionAnalyzer.analyze(samples, dayStart + 10 * 60_000L, zone)
-        assertEquals(3, report.currentTripPoints.size)
-        assertEquals(1.0, report.currentTripPoints.first().distanceKm, 0.0001)
-        assertEquals(52.0, report.currentTripPoints.first().consumptionKwhPer100Km, 0.0001)
+        assertEquals(4, report.currentTripPoints.size)
+        assertEquals(0.0, report.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(52.0 / 3.5, report.currentTripPoints.first().consumptionKwhPer100Km, 0.0001)
         assertTrue(report.currentTripPoints[0].estimated)
+        assertEquals(1.0, report.currentTripPoints[1].distanceKm, 0.0001)
+        assertEquals(52.0, report.currentTripPoints[1].consumptionKwhPer100Km, 0.0001)
         assertTrue(report.currentTripPoints[1].estimated)
-        assertTrue(!report.currentTripPoints[2].estimated)
+        assertTrue(report.currentTripPoints[2].estimated)
+        assertTrue(!report.currentTripPoints[3].estimated)
         assertEquals(3.0, report.currentTripPoints.last().distanceKm, 0.0001)
-        assertTrue(report.historyPoints.size >= report.currentTripPoints.size)
+        assertTrue(report.historyPoints.size + 1 >= report.currentTripPoints.size)
     }
 
     @Test fun tripGraphFinalValueMatchesWholeTripWeightedConsumptionNotMeanOfRatios() {
@@ -159,7 +162,7 @@ class BatteryConsumptionAnalyzerTest {
         assertTrue(!report.currentTripPoints.last().estimated)
     }
 
-    @Test fun liveTripHasNoSyntheticValueBeforeFirstSocMeasurement() {
+    @Test fun liveTripStartsAtZeroAndUsesCoreBaselineBeforeFirstSocMeasurement() {
         val report = BatteryConsumptionAnalyzer.analyze(
             listOf(
                 TripHistorySample(dayStart, 100.0, 80.0, true, ignitionOn = true, parked = false),
@@ -168,7 +171,11 @@ class BatteryConsumptionAnalyzerTest {
             nowMs = dayStart + 2 * 60_000L,
             zoneId = zone
         )
-        assertTrue(report.currentTripPoints.isEmpty())
+        assertEquals(2, report.currentTripPoints.size)
+        assertEquals(0.0, report.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(1.0, report.currentTripPoints.last().distanceKm, 0.0001)
+        assertEquals(52.0 / 3.5, report.currentTripPoints.first().consumptionKwhPer100Km, 0.0001)
+        assertTrue(report.currentTripPoints.all { it.estimated })
         assertEquals(null, report.averageKwhPer100Km)
     }
 
@@ -218,9 +225,10 @@ class BatteryConsumptionAnalyzerTest {
         val completedReport = BatteryConsumptionAnalyzer.analyze(
             firstTripSamples, firstTripStart + 19 * 60_000L, zone
         )
-        assertEquals(2, completedReport.currentTripPoints.size)
+        assertEquals(3, completedReport.currentTripPoints.size)
         assertTrue(completedReport.currentTripPoints.first().estimated)
-        assertEquals(2.0, completedReport.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(0.0, completedReport.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(2.0, completedReport.currentTripPoints[1].distanceKm, 0.0001)
         assertEquals(4.0, completedReport.currentTripPoints.last().distanceKm, 0.0001)
         assertEquals(26.0, completedReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
 
@@ -231,10 +239,11 @@ class BatteryConsumptionAnalyzerTest {
         val nextTripReport = BatteryConsumptionAnalyzer.analyze(
             nextTripSamples, firstTripStart + 21 * 60_000L, zone
         )
-        assertEquals(1, nextTripReport.currentTripPoints.size)
-        assertEquals(1.0, nextTripReport.currentTripPoints.first().distanceKm, 0.0001)
+        assertEquals(2, nextTripReport.currentTripPoints.size)
+        assertEquals(0.0, nextTripReport.currentTripPoints.first().distanceKm, 0.0001)
         assertTrue(nextTripReport.currentTripPoints.first().estimated)
-        assertEquals(52.0, nextTripReport.currentTripPoints.first().consumptionKwhPer100Km, 0.0001)
+        assertEquals(1.0, nextTripReport.currentTripPoints.last().distanceKm, 0.0001)
+        assertEquals(52.0, nextTripReport.currentTripPoints.last().consumptionKwhPer100Km, 0.0001)
         assertEquals(52.0, nextTripReport.historyPoints.last().consumptionKwhPer100Km, 0.0001)
     }
 }
