@@ -226,7 +226,9 @@ class CoreApplicationRuntime(
         val batteryConsumption: com.evolute.telemetrypro.data.BatteryConsumptionAnalyzer.Report,
         val tripBatteryComparison: com.evolute.telemetrypro.data.TripBatteryComparisonAnalyzer.Report,
         val batteryHistory: com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report,
-        val socSamples: List<com.evolute.telemetrypro.data.SocSample>
+        val batteryHistorySamples: List<com.evolute.telemetrypro.data.BatteryHistorySample>,
+        val socSamples: List<com.evolute.telemetrypro.data.SocSample>,
+        val currentDriving: Boolean?
     )
 
     @Volatile
@@ -303,7 +305,9 @@ class CoreApplicationRuntime(
                         tripHistory.trips, tripBatterySamples
                     ),
                     batteryHistory = com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(batteryHistorySamples),
-                    socSamples = socSamples.toList()
+                    batteryHistorySamples = batteryHistorySamples.toList(),
+                    socSamples = socSamples.toList(),
+                    currentDriving = currentDriving
                 )
                 db.setTransactionSuccessful()
                 analyticsRevision = result.revision
@@ -333,15 +337,7 @@ class CoreApplicationRuntime(
         snapshotDb.loadTrips(), snapshotDb.loadChargingSessions()
     )
 
-    fun currentDrivingState(): Boolean? {
-        val model = analyticsSnapshot()
-        return when {
-            trips.current() != null -> true
-            else -> com.evolute.telemetrypro.data.TripHistoryAnalyzer.currentDrivingState(
-                snapshotDb.tripHistorySamples(), model.latestCapturedAtMs ?: System.currentTimeMillis()
-            )
-        }
-    }
+    fun currentDrivingState(): Boolean? = analyticsSnapshot().currentDriving
 
     fun currentDrivingState(
         samples: List<com.evolute.telemetrypro.data.TripHistorySample>,
@@ -419,12 +415,14 @@ class CoreApplicationRuntime(
     )
 
     fun batteryHistoryReport(periodMs: Long?): com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.Report {
-        val samples = analyticsSnapshot().batteryHistory
-        if (periodMs == null) return samples
+        val model = analyticsSnapshot()
+        if (periodMs == null) return model.batteryHistory
         val cutoff = System.currentTimeMillis() - periodMs
-        return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(
-            snapshotDb.batteryHistory(cutoff)
-        )
+        val filtered = model.batteryHistorySamples.filter { sample ->
+            runCatching { java.time.Instant.parse(sample.capturedAt).toEpochMilli() >= cutoff }
+                .getOrDefault(false)
+        }
+        return com.evolute.telemetrypro.data.BatteryHistoryAnalyzer.analyze(filtered)
     }
 
     fun recentSocSamples(sinceMs: Long) =
