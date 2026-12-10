@@ -268,7 +268,7 @@ class MainActivity : ComponentActivity() {
                 onRequestOtp = { phone -> withContext(Dispatchers.IO) { requestSms(phone) } },
                 onLogin = { phone, code -> withContext(Dispatchers.IO) { signIn(phone, code) } },
                 onRefresh = {
-                    val analytics = coreRuntime.analyticsSnapshot()
+                    val analytics = coreRuntime.analyticsSnapshot(System.currentTimeMillis())
                     RefreshState(
                         analytics = analytics,
                         diagnostics = CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
