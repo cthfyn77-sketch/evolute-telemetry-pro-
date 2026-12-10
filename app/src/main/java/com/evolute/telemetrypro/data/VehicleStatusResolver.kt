@@ -3,40 +3,43 @@ package com.evolute.telemetrypro.data
 import java.util.Locale
 
 /**
- * Resolves the dashboard vehicle label from the agreed EVACONNECT sensor flags.
- * Cable insertion is passed separately because it remains true while charging
- * energy transfer is temporarily paused.
+ * Resolves the canonical vehicle operating state.
+ * Cable connection and measured energy transfer are independent signals:
+ * a connected cable without measured SOC growth is CHARGING_WAIT, not CHARGING.
+ * Door/central-lock state is deliberately not mixed into the operating-state enum.
  */
 object VehicleStatusResolver {
     enum class State {
+        UNKNOWN,
+        PARKED,
+        DRIVING,
+        CHARGING_WAIT,
         CHARGING,
-        OPEN,
-        CLOSED,
-        READY_TO_DRIVE,
-        IN_TRANSIT,
-        UNKNOWN
+        CHARGING_PAUSED
     }
 
     fun ignitionOn(sensors: Map<String, String>): Boolean? = readBoolean(sensors, "isIgnitionOn")
 
     fun parked(sensors: Map<String, String>): Boolean? = readBoolean(sensors, "isParkedOn")
 
-    fun resolve(sensors: Map<String, String>, charging: Boolean): State {
-        if (charging) return State.CHARGING
+    fun resolve(
+        sensors: Map<String, String>,
+        energyActive: Boolean,
+        cableConnected: Boolean = false,
+        energyPaused: Boolean = false
+    ): State {
+        // Charging state takes precedence over ignition and parking flags.
+        if (energyActive) return State.CHARGING
+        if (cableConnected && energyPaused) return State.CHARGING_PAUSED
+        if (cableConnected) return State.CHARGING_WAIT
 
         val ignitionOn = readBoolean(sensors, "isIgnitionOn") ?: return State.UNKNOWN
-        return if (!ignitionOn) {
-            when (readBoolean(sensors, "isCentralLockingOn")) {
-                false -> State.OPEN
-                true -> State.CLOSED
-                null -> State.UNKNOWN
-            }
-        } else {
-            when (readBoolean(sensors, "isParkedOn")) {
-                true -> State.READY_TO_DRIVE
-                false -> State.IN_TRANSIT
-                null -> State.UNKNOWN
-            }
+        if (!ignitionOn) return State.UNKNOWN
+
+        return when (readBoolean(sensors, "isParkedOn")) {
+            true -> State.PARKED
+            false -> State.DRIVING
+            null -> State.UNKNOWN
         }
     }
 
