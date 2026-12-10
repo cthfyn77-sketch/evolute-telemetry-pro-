@@ -50,6 +50,7 @@ class CoreApplicationRuntime(
     data class DashboardSnapshot(
         val snapshot: TelemetrySnapshot?,
         val charging: Boolean,
+        val vehicleStatus: VehicleStatusResolver.State,
         val count: Long,
         val rangeEstimate: com.evolute.telemetrypro.data.RangeEstimator.Estimate?,
         val homeConsumption: com.evolute.telemetrypro.data.HomeConsumptionAnalyzer.Result,
@@ -294,6 +295,7 @@ class CoreApplicationRuntime(
                 val dashboard = DashboardSnapshot(
                     snapshot = latest,
                     charging = charging,
+                    vehicleStatus = VehicleStatusResolver.resolve(latest?.sensors.orEmpty(), charging),
                     count = count,
                     rangeEstimate = rangeEstimate,
                     homeConsumption = dashboardConsumption(tripHistory.trips, currentDriving),
@@ -425,6 +427,8 @@ class CoreApplicationRuntime(
                 } == true
             return cached.dashboard.copy(
                 charging = stillCharging,
+                vehicleStatus = if (stillCharging) VehicleStatusResolver.State.CHARGING else
+                    VehicleStatusResolver.resolve(cached.dashboard.snapshot?.sensors.orEmpty(), false),
                 telemetryGaps = TelemetryGapAnalyzer.analyze(cached.telemetryCaptureTimes, nowMs)
             )
         }
