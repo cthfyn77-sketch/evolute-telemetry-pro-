@@ -179,7 +179,7 @@ class ApiClient(private val tokens: TokenStore) {
                 JSONObject().put("refreshToken", current.refresh),
                 null
             )
-            if (response.code in TERMINAL_REFRESH_CODES) {
+            if (isTerminalRefreshStatus(response.code)) {
                 // Only an explicit 401 from refresh-token is treated as a revoked
                 // refresh credential. 403/429/5xx can be policy, rate-limit or
                 // service failures and must never erase a valid locally stored session.
@@ -292,6 +292,7 @@ class ApiClient(private val tokens: TokenStore) {
     companion object {
         private val REFRESH_LOCK = Any()
         internal val TERMINAL_REFRESH_CODES = setOf(401)
+        internal fun isTerminalRefreshStatus(statusCode: Int): Boolean = statusCode in TERMINAL_REFRESH_CODES
         private val SENSITIVE_FIELD = Regex(
             "(?i)(access.?token|refresh.?token|authorization|password|secret|imei|vin|phone|" +
                 "user.?id|car.?id|vehicle.?id|(^|_)id$|latitude|longitude|gps|coordinate|" +
