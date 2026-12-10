@@ -347,7 +347,7 @@ class CoreApplicationRuntime(
             screenModelsAt(nowMs).battery.historyForPeriod(periodMs, nowMs)
 
         fun socSamplesSince(sinceMs: Long): List<com.evolute.telemetrypro.data.SocSample> =
-            screenModelsAt(sinceMs).battery.socSamplesSince(sinceMs)
+            screenModelsAt().battery.socSamplesSince(sinceMs)
 
         fun dashboardAt(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
             val stillCharging = dashboard.charging &&
