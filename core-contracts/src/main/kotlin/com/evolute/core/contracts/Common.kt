@@ -19,7 +19,9 @@ enum class CoreErrorCode {
 data class CoreError(
     val code: CoreErrorCode,
     val messageCode: String,
-    val retryableAfterReconciliation: Boolean = false
+    val retryableAfterReconciliation: Boolean = false,
+    /** Stable, privacy-safe technical cause for diagnostics; never contains credentials or payloads. */
+    val diagnosticCode: String? = null
 )
 
 sealed interface CoreResult<out T> {
