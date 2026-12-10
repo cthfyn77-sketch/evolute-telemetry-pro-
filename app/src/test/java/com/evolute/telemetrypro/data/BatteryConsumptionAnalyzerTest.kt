@@ -148,9 +148,9 @@ class BatteryConsumptionAnalyzerTest {
                 TripHistorySample(dayStart + 60_000L, 101.0, 79.0, true, ignitionOn = true, parked = false),
                 // Second SOC event: 7 km / 3% = 2.333... km per SOC percent.
                 // Whole-trip weighted ratio is 8 km / 4% = 2 km per SOC percent = 26 kWh/100 km.
-                TripHistorySample(dayStart + 120_000L, 108.0, 76.0, true, ignitionOn = true, parked = false)
+                TripHistorySample(dayStart + 5 * 60_000L, 108.0, 76.0, true, ignitionOn = true, parked = false)
             ),
-            nowMs = dayStart + 3 * 60_000L,
+            nowMs = dayStart + 6 * 60_000L,
             zoneId = zone
         )
 
