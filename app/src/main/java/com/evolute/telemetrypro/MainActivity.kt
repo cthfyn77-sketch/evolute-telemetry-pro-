@@ -110,6 +110,7 @@ private val Cyan = Color(0xFF28D7D0)
 private val Muted = Color(0xFF9FB0BA)
 
 private data class RefreshState(
+    val analytics: CoreApplicationRuntime.AnalyticsSnapshot,
     val snapshot: TelemetrySnapshot?,
     val charging: Boolean,
     val vehicleStatus: VehicleStatusResolver.State,
@@ -280,8 +281,10 @@ class MainActivity : ComponentActivity() {
                 onRequestOtp = { phone -> withContext(Dispatchers.IO) { requestSms(phone) } },
                 onLogin = { phone, code -> withContext(Dispatchers.IO) { signIn(phone, code) } },
                 onRefresh = {
-                    val dashboard = coreRuntime.dashboardSnapshot()
+                    val analytics = coreRuntime.analyticsSnapshot()
+                    val dashboard = analytics.dashboard
                     RefreshState(
+                        analytics,
                         dashboard.snapshot,
                         dashboard.charging,
                         dashboard.vehicleStatus,
@@ -294,27 +297,12 @@ class MainActivity : ComponentActivity() {
                         dashboard.distanceSinceLastChargeKm,
                         dashboard.capturedAtMs,
                         dashboard.telemetryGaps,
-                        coreRuntime.analyticsSnapshot().metricPresentations,
+                        analytics.metricPresentations,
                         CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
                     )
                 },
-                onTripHistory = {
-                    coreRuntime.tripHistoryReport()
-                },
-                onTripBatteryComparison = {
-                    coreRuntime.tripBatteryComparisonReport()
-                },
-                onChargingHistory = {
-                    coreRuntime.chargingHistoryReport()
-                },
-                onDrivingEfficiency = {
-                    coreRuntime.drivingEfficiencyReport()
-                },
                 onBatteryHistory = { periodMs -> coreRuntime.batteryHistoryReport(periodMs) },
                 onSocSamples = { sinceMs -> coreRuntime.recentSocSamples(sinceMs) },
-                onBatteryConsumption = { coreRuntime.batteryConsumptionReport() },
-                onChargingTimeline = { coreRuntime.chargingTimeline() },
-                onTripConsumptionReport = { coreRuntime.tripConsumptionReport() },
                 backupStatus = backupStatus,
                 onCreateBackup = { backupExportLauncher.launch("evolute-telemetry-backup.zip") },
                 onRestoreBackup = { backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
@@ -341,15 +329,8 @@ private fun TelemetryProApp(
     onRequestOtp: suspend (String) -> Unit,
     onLogin: suspend (String, String) -> Unit,
     onRefresh: suspend () -> RefreshState,
-    onTripHistory: suspend () -> TripHistoryAnalyzer.Report,
-    onTripBatteryComparison: suspend () -> TripBatteryComparisonAnalyzer.Report,
-    onChargingHistory: suspend () -> ChargingSessionAnalyzer.Report,
-    onDrivingEfficiency: suspend () -> DrivingEfficiencyAnalyzer.Report,
     onBatteryHistory: suspend (Long?) -> BatteryHistoryAnalyzer.Report,
     onSocSamples: suspend (Long) -> List<SocSample>,
-    onBatteryConsumption: suspend () -> BatteryConsumptionAnalyzer.Report,
-    onChargingTimeline: () -> ChargingTimelineAnalyzer.Timeline,
-    onTripConsumptionReport: () -> TripConsumptionAnalyzer.Report,
     backupStatus: String,
     onCreateBackup: () -> Unit,
     onRestoreBackup: () -> Unit,
@@ -363,6 +344,7 @@ private fun TelemetryProApp(
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(if (hasSession) "Авторизация EvaAssist сохранена" else "Войдите по SMS для подключения автомобиля") }
     var tab by remember { mutableStateOf("Главная") }
+    var analyticsSnapshot by remember { mutableStateOf<CoreApplicationRuntime.AnalyticsSnapshot?>(null) }
     var snapshot by remember { mutableStateOf<TelemetrySnapshot?>(null) }
     var charging by remember { mutableStateOf(false) }
     var vehicleStatus by remember { mutableStateOf(VehicleStatusResolver.State.UNKNOWN) }
@@ -382,16 +364,12 @@ private fun TelemetryProApp(
     var batteryReport by remember { mutableStateOf<BatteryHistoryAnalyzer.Report?>(null) }
     var socSamples by remember { mutableStateOf<List<SocSample>>(emptyList()) }
     var socLoading by remember { mutableStateOf(false) }
-    var batteryConsumptionReport by remember { mutableStateOf<BatteryConsumptionAnalyzer.Report?>(null) }
-    var batteryConsumptionLoading by remember { mutableStateOf(false) }
     var selectedVoltageIndex by rememberSaveable { mutableIntStateOf(0) }
-    var tripReport by remember { mutableStateOf<TripHistoryAnalyzer.Report?>(null) }
-    var tripBatteryReport by remember { mutableStateOf<TripBatteryComparisonAnalyzer.Report?>(null) }
-    var chargingReport by remember { mutableStateOf<ChargingSessionAnalyzer.Report?>(null) }
-    var chargingLoading by remember { mutableStateOf(false) }
-    var efficiencyReport by remember { mutableStateOf<DrivingEfficiencyAnalyzer.Report?>(null) }
-    var efficiencyLoading by remember { mutableStateOf(false) }
-    var tripLoading by remember { mutableStateOf(false) }
+    val tripReport = analyticsSnapshot?.tripHistory
+    val tripBatteryReport = analyticsSnapshot?.tripBatteryComparison
+    val chargingReport = analyticsSnapshot?.chargingHistory
+    val efficiencyReport = analyticsSnapshot?.drivingEfficiency
+    val batteryConsumptionReport = analyticsSnapshot?.batteryConsumption
     var completedTripsPeriod by rememberSaveable { mutableStateOf(TripHistoryPeriod.Filter.TODAY) }
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
@@ -407,6 +385,7 @@ private fun TelemetryProApp(
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { onRefresh() }
+                analyticsSnapshot = result.analytics
                 snapshot = result.snapshot
                 charging = result.charging
                 vehicleStatus = result.vehicleStatus
@@ -448,49 +427,6 @@ private fun TelemetryProApp(
         }
     }
 
-    LaunchedEffect(session, tab, count) {
-        if (session && tab == "Поездки") {
-            tripLoading = true
-            try {
-                tripReport = withContext(Dispatchers.IO) { onTripHistory() }
-                tripBatteryReport = withContext(Dispatchers.IO) { onTripBatteryComparison() }
-                batteryConsumptionLoading = true
-                batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось прочитать историю поездок"
-            } finally {
-                tripLoading = false
-                batteryConsumptionLoading = false
-            }
-        }
-    }
-
-    LaunchedEffect(session, tab, count) {
-        if (session && tab == "Зарядки") {
-            chargingLoading = true
-            try {
-                chargingReport = withContext(Dispatchers.IO) { onChargingHistory() }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось прочитать историю подключений"
-            } finally {
-                chargingLoading = false
-            }
-        }
-    }
-
-    LaunchedEffect(session, tab, count) {
-        if (session && tab == "Аналитика") {
-            efficiencyLoading = true
-            try {
-                efficiencyReport = withContext(Dispatchers.IO) { onDrivingEfficiency() }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось рассчитать расход SOC"
-            } finally {
-                efficiencyLoading = false
-            }
-        }
-    }
-
     LaunchedEffect(session, tab, batteryPeriodMs, count) {
         if (session && tab == "Батарея") {
             batteryLoading = true
@@ -517,19 +453,6 @@ private fun TelemetryProApp(
             }
         } else {
             socLoading = false
-        }
-    }
-
-    LaunchedEffect(session, tab, count) {
-        if (session && tab == "Батарея") {
-            batteryConsumptionLoading = true
-            try {
-                batteryConsumptionReport = withContext(Dispatchers.IO) { onBatteryConsumption() }
-            } catch (e: Exception) {
-                status = e.message ?: "Не удалось рассчитать расход батареи"
-            } finally {
-                batteryConsumptionLoading = false
-            }
         }
     }
 
@@ -687,7 +610,7 @@ private fun TelemetryProApp(
                     }
                     "Батарея" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         BatteryConsumptionTiles(batteryConsumptionReport)
-                        if (batteryConsumptionLoading || batteryLoading) {
+                        if (batteryLoading) {
                             Text("Обновляем историю батареи…", color = Muted, fontSize = 11.sp)
                         }
                         Spacer(Modifier.height(8.dp))
@@ -699,7 +622,7 @@ private fun TelemetryProApp(
                         Text("Заряд и температура", color = Cyan, fontSize = 16.sp)
                         SocHistoryChart(
                             samples = socSamples,
-                            chargingTimeline = onChargingTimeline(),
+                            chargingTimeline = analyticsSnapshot?.chargingTimeline ?: ChargingTimelineAnalyzer.Timeline.empty(),
                             selectedIndex = 0,
                             loading = socLoading,
                             onSelect = { }
@@ -731,11 +654,7 @@ private fun TelemetryProApp(
                     "Поездки" -> {
                         val zone = remember { java.time.ZoneId.of("Europe/Moscow") }
                         val today = java.time.LocalDate.now(zone)
-                        val report = remember(tripReport, batteryConsumptionReport) {
-                            if (tripReport != null && batteryConsumptionReport != null) {
-                                onTripConsumptionReport()
-                            } else null
-                        }
+                        val report = analyticsSnapshot?.tripConsumption
                         val todaySummary = remember(report, today) {
                             report?.let { TripConsumptionAnalyzer.dailySummaryForDate(it, today) }
                         }
@@ -762,7 +681,7 @@ private fun TelemetryProApp(
                             item(key = "trip-summary") {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Поездки за день", color = Cyan, fontSize = 16.sp)
-                                    if (tripLoading || batteryConsumptionLoading) {
+                                    if (analyticsSnapshot == null) {
                                         Text("Обновляем историю поездок и график батареи…", color = Muted, fontSize = 11.sp)
                                     }
                                     TripStatTile(
@@ -842,7 +761,7 @@ private fun TelemetryProApp(
                                     }
                                     if (completedTripsInPeriod.isEmpty()) {
                                         Text(
-                                            if (tripLoading) "Загружаем завершённые поездки…" else "Нет завершённых поездок за выбранный период",
+                                            if (analyticsSnapshot == null) "Загружаем завершённые поездки…" else "Нет завершённых поездок за выбранный период",
                                             color = Muted,
                                             fontSize = 11.sp
                                         )
@@ -925,7 +844,7 @@ private fun TelemetryProApp(
                     "Зарядки" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val report = chargingReport
                         MetricCard("История подключений кабеля", when {
-                            chargingLoading -> "Загрузка…"
+                            analyticsSnapshot == null -> "Загрузка…"
                             report == null -> "Нет данных"
                             else -> "${report.sessions.size} сессий"
                         }, "Определяется по isChargingGunInserted • это признак подключения кабеля, а не подтверждение мощности зарядки")
@@ -969,7 +888,7 @@ private fun TelemetryProApp(
                     "Аналитика" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val report = efficiencyReport
                         MetricCard("Расход заряда", when {
-                            efficiencyLoading -> "Расчёт…"
+                            analyticsSnapshot == null -> "Расчёт…"
                             report?.socPer100Km != null -> "${"%.1f".format(report.socPer100Km)} п.п. / 100 км"
                             else -> "Недостаточно данных"
                         }, "Расход по последним доступным достоверным изменениям SOC (не более трёх); без подстановки условного коэффициента")
