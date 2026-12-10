@@ -406,6 +406,36 @@ class CoreApplicationRuntimePipelineTest {
     }
 
 
+    @Test
+    fun dashboardDistinguishesCableWaitFromMeasuredEnergyTransfer() {
+        val first = observation(
+            "charge-state-wait", "2026-12-10T18:00:00Z",
+            soc = "80.0", odometer = "300.0",
+            ignitionOn = false, parked = true, cableInserted = true
+        )
+        val second = observation(
+            "charge-state-active", "2026-12-10T18:01:00Z",
+            soc = "80.1", odometer = "300.0",
+            ignitionOn = false, parked = true, cableInserted = true
+        )
+        val runtime = CoreApplicationRuntime(context, QueueSource(listOf(first, second)))
+
+        runtime.collectAndProcessOnce()
+        val waiting = runtime.dashboardSnapshot(
+            Instant.parse("2026-12-10T18:00:30Z").toEpochMilli()
+        )
+        assertFalse(waiting.charging)
+        assertEquals(VehicleStatusResolver.State.CHARGING_WAIT, waiting.vehicleStatus)
+
+        runtime.collectAndProcessOnce()
+        val active = runtime.dashboardSnapshot(
+            Instant.parse("2026-12-10T18:01:30Z").toEpochMilli()
+        )
+        assertTrue(active.charging)
+        assertEquals(VehicleStatusResolver.State.CHARGING, active.vehicleStatus)
+    }
+
+
     @Test fun dashboardSnapshotComposesHomeDataThroughCoreRuntime() {
         val sample = observation(
             "dashboard-core", "2026-12-09T20:00:00Z",
@@ -500,7 +530,7 @@ class CoreApplicationRuntimePipelineTest {
         assertTrue(firstScreenRevisions.all { it == firstModel.revision })
         assertEquals(1L, firstModel.sampleCount)
         assertEquals(firstModel.sampleCount, dashboard.count)
-        assertEquals(VehicleStatusResolver.State.IN_TRANSIT, dashboard.vehicleStatus)
+        assertEquals(VehicleStatusResolver.State.DRIVING, dashboard.vehicleStatus)
         assertEquals(
             dashboard.telemetryGaps,
             runtime.telemetryGapReport(Instant.parse("2026-12-10T08:00:30Z").toEpochMilli())
