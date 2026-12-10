@@ -131,7 +131,15 @@ class CoreApplicationRuntime(
     ): CoreResult<String> = VerifiedUpdatePackageInstaller(
         packageName = appContext.packageName,
         coordinator = updateCoordinator,
-        sessionFactory = AndroidUpdatePackageInstallSessionFactory(appContext, statusReceiver)
+        sessionFactory = AndroidUpdatePackageInstallSessionFactory(appContext, statusReceiver),
+        persistState = { update, state, reason ->
+            snapshotDb.saveUpdateInstallState(
+                update.version,
+                update.packageDigest,
+                state.name,
+                reason
+            )
+        }
     ).submit(candidate, packageFile, componentVersions, contractVersions)
 
     /** Create the explicit mutable callback token required by PackageInstaller. */
@@ -157,8 +165,42 @@ class CoreApplicationRuntime(
         applied: Boolean,
         reasonCode: String? = null
     ): UpdateSnapshot {
-        if (updateCoordinator.snapshot().state != UpdateState.APPLYING) {
+        val persisted = snapshotDb.updateInstallState(version)
+        if (persisted == null || persisted.state != UpdateState.APPLYING.name) {
+            return UpdateSnapshot(
+                UpdateState.UNKNOWN,
+                version,
+                "UPDATE_RESULT_WITHOUT_DURABLE_APPLYING_STATE",
+                java.time.Instant.now()
+            )
+        }
+        val current = updateCoordinator.snapshot()
+        if (current.state != UpdateState.APPLYING || current.candidateVersion != version) {
+            if (current.state != UpdateState.IDLE && current.state != UpdateState.UNKNOWN) {
+                return UpdateSnapshot(
+                    UpdateState.UNKNOWN,
+                    version,
+                    "UPDATE_RESULT_STATE_MISMATCH",
+                    java.time.Instant.now()
+                )
+            }
             updateCoordinator.restoreApplying(version)
+        }
+        val terminalState = if (applied) UpdateState.APPLIED else UpdateState.REJECTED
+        val terminalReason = if (applied) null else reasonCode ?: "UPDATE_INSTALL_FAILED"
+        if (!snapshotDb.saveUpdateInstallState(
+                version,
+                persisted.packageDigest,
+                terminalState.name,
+                terminalReason
+            )
+        ) {
+            return UpdateSnapshot(
+                UpdateState.UNKNOWN,
+                version,
+                "UPDATE_RESULT_PERSIST_FAILED",
+                java.time.Instant.now()
+            )
         }
         return updateCoordinator.completeInstallation(version, applied, reasonCode)
     }
