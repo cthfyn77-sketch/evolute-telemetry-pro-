@@ -4,80 +4,83 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class VehicleStatusResolverTest {
-    @Test
-    fun ignitionOffAndCentralLockOffMeansOpen() {
+    @Test fun ignitionOnAndParkedMeansParked() {
         assertEquals(
-            VehicleStatusResolver.State.OPEN,
-            VehicleStatusResolver.resolve(
-                mapOf("isIgnitionOn" to "false", "isCentralLockingOn" to "false"),
-                charging = false
-            )
-        )
-    }
-
-    @Test
-    fun ignitionOffAndCentralLockOnMeansClosed() {
-        assertEquals(
-            VehicleStatusResolver.State.CLOSED,
-            VehicleStatusResolver.resolve(
-                mapOf("isIgnitionOn" to "false", "isCentralLockingOn" to "true"),
-                charging = false
-            )
-        )
-    }
-
-    @Test
-    fun ignitionOnAndParkedMeansReadyToDrive() {
-        assertEquals(
-            VehicleStatusResolver.State.READY_TO_DRIVE,
+            VehicleStatusResolver.State.PARKED,
             VehicleStatusResolver.resolve(
                 mapOf("isIgnitionOn" to "true", "isParkedOn" to "true"),
-                charging = false
+                energyActive = false
             )
         )
     }
 
-    @Test
-    fun ignitionOnAndNotParkedMeansInTransit() {
+    @Test fun ignitionOnAndNotParkedMeansDriving() {
         assertEquals(
-            VehicleStatusResolver.State.IN_TRANSIT,
+            VehicleStatusResolver.State.DRIVING,
             VehicleStatusResolver.resolve(
                 mapOf("isIgnitionOn" to "true", "isParkedOn" to "false"),
-                charging = false
+                energyActive = false
             )
         )
     }
 
-    @Test
-    fun connectedCableHasPriorityRegardlessOfIgnitionAndParkedFlags() {
+    @Test fun cableConnectionWithoutEnergyMeansWaiting() {
+        assertEquals(
+            VehicleStatusResolver.State.CHARGING_WAIT,
+            VehicleStatusResolver.resolve(
+                mapOf("isIgnitionOn" to "true", "isParkedOn" to "true"),
+                energyActive = false,
+                cableConnected = true
+            )
+        )
+    }
+
+    @Test fun energyTransferHasPriorityOverVehicleFlags() {
         assertEquals(
             VehicleStatusResolver.State.CHARGING,
             VehicleStatusResolver.resolve(
-                mapOf(
-                    "isIgnitionOn" to "true",
-                    "isParkedOn" to "true",
-                    "isChargingGunInserted" to "true"
-                ),
-                charging = true
+                mapOf("isIgnitionOn" to "true", "isParkedOn" to "false"),
+                energyActive = true,
+                cableConnected = true
             )
         )
     }
 
-    @Test
-    fun missingRequiredSensorProducesUnknownRatherThanGuessing() {
+    @Test fun confirmedPausedEnergyHasSeparateState() {
         assertEquals(
-            VehicleStatusResolver.State.UNKNOWN,
-            VehicleStatusResolver.resolve(mapOf("isIgnitionOn" to "false"), charging = false)
+            VehicleStatusResolver.State.CHARGING_PAUSED,
+            VehicleStatusResolver.resolve(
+                mapOf("isIgnitionOn" to "false", "isParkedOn" to "true"),
+                energyActive = false,
+                cableConnected = true,
+                energyPaused = true
+            )
         )
     }
 
-    @Test
-    fun sensorKeyMatchingIgnoresCaseAndSeparators() {
+    @Test fun cableDisconnectedAndIgnitionOffIsUnknown() {
         assertEquals(
-            VehicleStatusResolver.State.CLOSED,
+            VehicleStatusResolver.State.UNKNOWN,
+            VehicleStatusResolver.resolve(
+                mapOf("isIgnitionOn" to "false", "isCentralLockingOn" to "true"),
+                energyActive = false
+            )
+        )
+    }
+
+    @Test fun missingRequiredSensorProducesUnknownRatherThanGuessing() {
+        assertEquals(
+            VehicleStatusResolver.State.UNKNOWN,
+            VehicleStatusResolver.resolve(mapOf("isIgnitionOn" to "true"), energyActive = false)
+        )
+    }
+
+    @Test fun sensorKeyMatchingIgnoresCaseAndSeparators() {
+        assertEquals(
+            VehicleStatusResolver.State.UNKNOWN,
             VehicleStatusResolver.resolve(
                 mapOf("is_central_locking_on" to "1", "IS_IGNITION_ON" to "0"),
-                charging = false
+                energyActive = false
             )
         )
     }
