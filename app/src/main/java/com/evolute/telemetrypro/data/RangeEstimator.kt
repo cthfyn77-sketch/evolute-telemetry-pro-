@@ -3,6 +3,7 @@ package com.evolute.telemetrypro.data
 import com.evolute.core.analytics.RangeEstimator as CoreRangeEstimator
 import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RangeInterval
+import com.evolute.telemetrypro.data.SocConsumptionEngine
 import java.time.Instant
 
 /** Android/database adapter. All range policy and forecasting remain in Kotlin Core. */
@@ -43,41 +44,39 @@ class RangeEstimator {
     @Synchronized
     fun estimate(remainingSocPercent: Double, oemRangeKm: Double?): Estimate? {
         if (!remainingSocPercent.isFinite() || remainingSocPercent !in 0.0..100.0) return null
-        val intervals = buildList {
-            var anchor: Sample? = samples.firstOrNull()
-            for (next in samples.drop(1)) {
-                val previous = anchor
-                if (previous == null) {
-                    anchor = next
-                    continue
-                }
-                val elapsed = next.capturedAtMillis - previous.capturedAtMillis
-                val distance = next.odometerKm - previous.odometerKm
-                val drop = previous.socPercent - next.socPercent
-                val invalidSegment = !previous.online || !next.online ||
-                    previous.charging || next.charging || elapsed <= 0L || elapsed > 90_000L ||
-                    distance < 0.0
-                if (invalidSegment || drop < 0.0) {
-                    anchor = next
-                    continue
-                }
-                if (drop == 0.0) continue
-                val stationary = distance <= 0.0
-                val plausible = !stationary && drop / distance <= 20.0
-                add(
-                    RangeInterval(
-                        distance, drop,
-                        if (plausible) DataQualityStatus.VALID else DataQualityStatus.SUSPECT,
-                        containsCharging = false,
-                        odometerRollback = false,
-                        telemetryGap = false,
-                        stationarySocDrop = stationary
-                    )
+        // Reuse the same SOC-change event stream as trip consumption. The shared
+        // engine validates reconnect gaps: SOC rise across a gap is excluded as
+        // possible charging; a flat/falling SOC may retain the odometer delta.
+        val events = SocConsumptionEngine.analyze(
+            samples.map { sample ->
+                SocConsumptionEngine.Sample(
+                    capturedAtMs = sample.capturedAtMillis,
+                    odometerKm = sample.odometerKm,
+                    socPercent = sample.socPercent,
+                    online = sample.online,
+                    charging = sample.charging
                 )
-                // Every SOC change closes one measured event. Stable-SOC samples before
-                // the change remain part of its odometer distance.
-                anchor = next
-            }
+            },
+            maxSampleGapMs = 3 * 60_000L,
+            maxIntervalDistanceKm = 300.0,
+            minimumIntervalDistanceKm = 0.0
+        )
+        val intervals = events.intervals.map { event ->
+            RangeInterval(
+                distanceKm = event.distanceKm,
+                socDropPercent = event.socDropPercent,
+                quality = if (event.distanceKm > 0.0 && event.socDropPercent > 0.0) {
+                    DataQualityStatus.VALID
+                } else {
+                    DataQualityStatus.SUSPECT
+                },
+                containsCharging = false,
+                odometerRollback = false,
+                // A gap interval reaches this adapter only after the shared engine
+                // has checked the reconnect SOC delta and accepted its distance.
+                telemetryGap = false,
+                stationarySocDrop = event.distanceKm <= 0.0
+            )
         }
         val result = core.estimate(
             remainingSocPercent, intervals,
