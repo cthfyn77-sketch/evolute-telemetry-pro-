@@ -385,6 +385,7 @@ class CoreApplicationRuntimePipelineTest {
         assertFalse(export.toString().contains("payloadJson"))
         val restrictions = runtime.start().activeRestrictions
         assertFalse(restrictions.contains("DIAGNOSTICS_EXPORT_PENDING"))
+        assertFalse(restrictions.contains("UNIFIED_PRESENTATION_PIPELINE_PENDING"))
     }
 
 
