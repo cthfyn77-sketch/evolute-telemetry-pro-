@@ -266,6 +266,19 @@ class CoreApplicationRuntime(
 
         fun socSamplesSince(sinceMs: Long): List<com.evolute.telemetrypro.data.SocSample> =
             socSamples.filter { it.capturedAtMs >= sinceMs }
+
+        fun dashboardAt(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
+            val stillCharging = dashboard.charging &&
+                latestCapturedAtMs?.let { nowMs >= it && nowMs - it <=
+                    com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
+                } == true
+            return dashboard.copy(
+                charging = stillCharging,
+                vehicleStatus = if (stillCharging) VehicleStatusResolver.State.CHARGING else
+                    VehicleStatusResolver.resolve(dashboard.snapshot?.sensors.orEmpty(), false),
+                telemetryGaps = TelemetryGapAnalyzer.analyze(telemetryCaptureTimes, nowMs)
+            )
+        }
     }
 
     @Volatile
@@ -451,25 +464,9 @@ class CoreApplicationRuntime(
     fun analyticsSnapshot(): AnalyticsSnapshot =
         cachedAnalyticsSnapshot ?: refreshAnalyticsSnapshot()
 
-    /** Home and all report tabs are now projections of the same Core analytics snapshot. */
-    fun dashboardSnapshot(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot {
-        val cached = cachedAnalyticsSnapshot
-        if (cached != null && nowMs >= cached.generatedAtMs &&
-            nowMs - cached.generatedAtMs < ANALYTICS_SNAPSHOT_TTL_MS
-        ) {
-            val stillCharging = cached.dashboard.charging &&
-                cached.latestCapturedAtMs?.let {
-                    (nowMs - it) in 0L..com.evolute.telemetrypro.data.ChargingSessionAnalyzer.MAX_SAMPLE_GAP_MS
-                } == true
-            return cached.dashboard.copy(
-                charging = stillCharging,
-                vehicleStatus = if (stillCharging) VehicleStatusResolver.State.CHARGING else
-                    VehicleStatusResolver.resolve(cached.dashboard.snapshot?.sensors.orEmpty(), false),
-                telemetryGaps = TelemetryGapAnalyzer.analyze(cached.telemetryCaptureTimes, nowMs)
-            )
-        }
-        return refreshAnalyticsSnapshot(nowMs).dashboard
-    }
+    /** Dynamic freshness projection of the same immutable analytics revision. */
+    fun dashboardSnapshot(nowMs: Long = System.currentTimeMillis()): DashboardSnapshot =
+        analyticsSnapshot().dashboardAt(nowMs)
 
     fun tripHistoryReport(nowMs: Long = System.currentTimeMillis()) =
         analyticsSnapshot().tripHistory
