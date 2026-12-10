@@ -19,6 +19,6 @@ internal object OutsideTemperatureParser {
             .replace(Regex("(?i)\\s*c$"), "")
             .trim()
             .toDoubleOrNull()
-            ?.takeIf { it.isFinite() }
+            ?.takeIf { it.isFinite() && it in -80.0..80.0 }
     }.getOrNull()
 }
