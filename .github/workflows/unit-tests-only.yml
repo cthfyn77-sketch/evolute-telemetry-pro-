@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/0.4.2-evaassist-single-core
+      - fix/0.4.2-evaassist-401-session-recovery
   pull_request:
     branches:
       - main
