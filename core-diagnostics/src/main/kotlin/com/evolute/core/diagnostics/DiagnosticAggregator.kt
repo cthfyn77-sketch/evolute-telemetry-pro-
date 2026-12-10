@@ -81,15 +81,21 @@ class DiagnosticAggregator {
             )
         }
 
-        input.activeRestrictions.sorted().forEach { restriction ->
-            add(
-                "restriction:$restriction",
-                "core-runtime",
-                DiagnosticSeverity.WARNING,
-                restriction,
-                setOf("restricted-capabilities")
-            )
-        }
+        // A lifecycle restriction and its owning component can report the same
+        // root cause. Keep the component finding (which identifies the owner)
+        // and suppress only the duplicate generic lifecycle entry.
+        val componentReasons = input.components.mapNotNull { it.reasonCode }.toSet()
+        input.activeRestrictions.sorted()
+            .filterNot { it in componentReasons }
+            .forEach { restriction ->
+                add(
+                    "restriction:$restriction",
+                    "core-runtime",
+                    DiagnosticSeverity.WARNING,
+                    restriction,
+                    setOf("restricted-capabilities")
+                )
+            }
 
         input.components.sortedBy { it.componentId }.forEach { component ->
             val severity = when (component.health) {
