@@ -25,7 +25,8 @@ class RangeEstimator {
 
     @Synchronized
     fun add(sample: Sample) {
-        if (!sample.odometerKm.isFinite() || !sample.socPercent.isFinite() ||
+        if (sample.capturedAtMillis <= 0L ||
+            !sample.odometerKm.isFinite() || !sample.socPercent.isFinite() ||
             sample.socPercent !in 0.0..100.0 || sample.odometerKm < 0.0
         ) return
         val last = samples.lastOrNull()
