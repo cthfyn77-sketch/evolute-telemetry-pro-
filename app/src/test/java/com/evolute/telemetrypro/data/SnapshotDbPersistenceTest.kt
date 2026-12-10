@@ -715,4 +715,31 @@ class SnapshotDbPersistenceTest {
         }
     }
 
+
+    @Test
+    fun qualityAssessmentPersistenceFailureIsRejected() {
+        val context = RuntimeEnvironment.getApplication()
+        SnapshotDb.resetForTests()
+        context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        val db = SnapshotDb.get(context)
+        try {
+            db.writableDatabase.execSQL("DROP TABLE quality_assessments")
+            val captured = Instant.parse("2026-12-10T09:00:00Z")
+            val assessment = DataQualityAssessment(
+                observationId = "quality-write-failure",
+                status = DataQualityStatus.VALID,
+                assessedAtUtc = captured,
+                reasons = emptySet(),
+                fieldStatuses = mapOf("soc" to DataQualityStatus.VALID)
+            )
+            assertTrue(
+                "A failed SQLite insert must not be reported as a successful durable assessment",
+                db.saveQualityAssessment(assessment) is com.evolute.core.contracts.CoreResult.Rejected
+            )
+        } finally {
+            SnapshotDb.resetForTests()
+            context.deleteDatabase("evolute_telemetry_pro.sqlite")
+        }
+    }
+
 }
