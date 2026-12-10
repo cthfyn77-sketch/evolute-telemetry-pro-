@@ -20,7 +20,7 @@ class RangeEstimatorTest {
     fun calculatesFromThreeActualSocChanges() {
         val estimator = RangeEstimator()
         for (i in 0..3) {
-            estimator.add(RangeEstimator.Sample(100.0 + i, 80.0 - i, (i + 1) * 15_000L))
+            estimator.add(RangeEstimator.Sample(100.0 + i, 80.0 - i, (i + 1) * 30_000L))
         }
 
         val result = estimator.estimate(77.0, 240.0)!!
@@ -58,9 +58,9 @@ class RangeEstimatorTest {
     @Test
     fun excludesLongGapWhenReconnectSocHasIncreased() {
         val estimator = RangeEstimator()
-        estimator.add(RangeEstimator.Sample(100.0, 80.0, 15_000L))
-        estimator.add(RangeEstimator.Sample(101.0, 79.0, 30_000L))
-        estimator.add(RangeEstimator.Sample(101.0, 79.0, 315_000L, online = false))
+        estimator.add(RangeEstimator.Sample(100.0, 80.0, 30_000L))
+        estimator.add(RangeEstimator.Sample(101.0, 79.0, 60_000L))
+        estimator.add(RangeEstimator.Sample(101.0, 79.0, 360_000L, online = false))
         estimator.add(RangeEstimator.Sample(103.0, 80.0, 390_000L))
         estimator.add(RangeEstimator.Sample(104.0, 79.0, 420_000L))
         estimator.add(RangeEstimator.Sample(105.0, 78.0, 450_000L))
