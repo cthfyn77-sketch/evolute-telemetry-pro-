@@ -357,8 +357,12 @@ class CoreApplicationRuntime(
         fun metric(id: String, value: Double?, unit: String, fieldName: String? = null): MetricPresentation {
             val present = value?.takeIf { it.isFinite() }
             val missing = present == null
+            val fieldQuality = if (missing) DataQualityStatus.MISSING
+                else fieldName?.let { qualityAssessment?.fieldStatuses?.get(it) }
+                    ?: DataQualityStatus.UNKNOWN
             val presentationStatus = when {
-                missing -> PresentationStatus.UNAVAILABLE
+                missing || fieldQuality == DataQualityStatus.INVALID ||
+                    fieldQuality == DataQualityStatus.MISSING -> PresentationStatus.UNAVAILABLE
                 freshnessStatus == FreshnessStatus.STALE ||
                     freshnessStatus == FreshnessStatus.TOO_OLD -> PresentationStatus.STALE
                 else -> PresentationStatus.AVAILABLE
@@ -370,9 +374,7 @@ class CoreApplicationRuntime(
                 measuredAtUtc = measuredAt,
                 capturedAtUtc = capturedAt,
                 ageSeconds = ageSeconds,
-                quality = if (missing) DataQualityStatus.MISSING
-                    else fieldName?.let { qualityAssessment?.fieldStatuses?.get(it) }
-                        ?: DataQualityStatus.UNKNOWN,
+                quality = fieldQuality,
                 freshness = if (missing) FreshnessStatus.UNKNOWN else freshnessStatus,
                 status = presentationStatus,
                 unavailableReason = if (missing) "METRIC_VALUE_UNAVAILABLE" else null,
