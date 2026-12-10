@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
-import android.os.Build
 import com.evolute.telemetrypro.EvoluteTelemetryApplication
 
 /**
