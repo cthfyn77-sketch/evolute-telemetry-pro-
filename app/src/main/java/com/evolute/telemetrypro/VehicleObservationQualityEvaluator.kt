@@ -4,6 +4,7 @@ import com.evolute.core.collection.ObservationQualityEvaluator
 import com.evolute.core.contracts.*
 import com.evolute.telemetrypro.data.VehicleStatusResolver
 import com.evolute.telemetrypro.data.BatteryTemperatureParser
+import com.evolute.telemetrypro.data.OutsideTemperatureParser
 import org.json.JSONObject
 import java.time.Instant
 
@@ -46,8 +47,7 @@ class VehicleObservationQualityEvaluator : ObservationQualityEvaluator {
             batteryTemperature in -50.0..100.0 -> DataQualityStatus.VALID
             else -> DataQualityStatus.INVALID
         }
-        val outsideTemperature = sensors["outsideTemp"]?.trim()
-            ?.replace("°", "")?.replace(Regex("(?i)\\s*c$"), "")?.toDoubleOrNull()
+        val outsideTemperature = OutsideTemperatureParser.parse(observation.payloadJson)
         val outsideTemperatureStatus = when {
             outsideTemperature == null -> DataQualityStatus.MISSING
             outsideTemperature.isFinite() && outsideTemperature in -80.0..80.0 -> DataQualityStatus.VALID
