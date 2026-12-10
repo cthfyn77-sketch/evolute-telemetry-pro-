@@ -83,6 +83,34 @@ def sign_in(phone: str, code: str) -> str:
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
+def _telemetry_online(telemetry, sensors: dict) -> bool:
+    # Prefer the explicit online sensor from the live EvaAssist payload. Some
+    # client-library versions expose is_online as a default False even when
+    # the current telemetry response contains isOnline=true.
+    for key in ("isOnline", "online", "is_online"):
+        if key not in sensors:
+            continue
+        value = sensors.get(key)
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in ("true", "1", "yes", "да"):
+                return True
+            if normalized in ("false", "0", "no", "нет"):
+                return False
+    value = getattr(telemetry, "is_online", None)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "1", "yes", "да")
+    return False
+
+
 def fetch_telemetry(access_token: str, refresh_token: str) -> str:
     store = TokenStore(path=None)
     store.access_token = access_token or None
@@ -106,7 +134,7 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
                 "soc": float(soc),
                 "odometer": float(odometer),
                 "stock_range": None if stock_range in (None, "") else float(stock_range),
-                "online": bool(getattr(telemetry, "is_online", False)),
+                "online": _telemetry_online(telemetry, sensors),
                 "ready": ready,
                 "updated_at": str(getattr(telemetry, "car_state_updated_at", "") or ""),
                 # Preserve the complete decoded telemetry response, including
