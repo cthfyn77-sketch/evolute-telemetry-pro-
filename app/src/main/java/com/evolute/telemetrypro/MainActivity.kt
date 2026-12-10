@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.ContextCompat
 import com.evolute.telemetrypro.data.TelemetrySnapshot
+import com.evolute.core.contracts.MetricPresentation
 import com.evolute.telemetrypro.data.RangeSocResolver
 import com.evolute.telemetrypro.data.BatteryHistoryAnalyzer
 import com.evolute.telemetrypro.data.BatteryHistorySample
@@ -119,6 +120,7 @@ private data class RefreshState(
     val distanceSinceLastChargeKm: Double?,
     val capturedAtMs: Long?,
     val telemetryGaps: TelemetryGapAnalyzer.Report,
+    val metricPresentations: List<MetricPresentation>,
     val diagnostics: String
 )
 
@@ -273,6 +275,7 @@ class MainActivity : ComponentActivity() {
                         dashboard.distanceSinceLastChargeKm,
                         dashboard.capturedAtMs,
                         dashboard.telemetryGaps,
+                        coreRuntime.analyticsSnapshot().metricPresentations,
                         CollectionDiagnostics.summary(this) + "\n" + coreRuntime.diagnosticSummary()
                     )
                 },
@@ -353,6 +356,7 @@ private fun TelemetryProApp(
     var count by remember { mutableLongStateOf(0L) }
     var capturedAtMs by remember { mutableStateOf<Long?>(null) }
     var telemetryGaps by remember { mutableStateOf(TelemetryGapAnalyzer.Report.empty()) }
+    var metricPresentations by remember { mutableStateOf<List<MetricPresentation>>(emptyList()) }
     var diagnostics by remember { mutableStateOf("Диагностика ещё не загружена") }
     var clockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var estimate by remember { mutableStateOf<RangeEstimator.Estimate?>(null) }
@@ -379,6 +383,9 @@ private fun TelemetryProApp(
     var batteryLoading by remember { mutableStateOf(false) }
     var refreshInFlight by remember { mutableStateOf(false) }
 
+    fun metricValue(metricId: String): Double? =
+        metricPresentations.singleOrNull { it.metricId == metricId }?.value
+
     fun refresh() {
         if (refreshInFlight) return
         refreshInFlight = true
@@ -396,6 +403,7 @@ private fun TelemetryProApp(
                 distanceSinceLastChargeKm = result.distanceSinceLastChargeKm
                 capturedAtMs = result.capturedAtMs
                 telemetryGaps = result.telemetryGaps
+                metricPresentations = result.metricPresentations
                 diagnostics = result.diagnostics
                 clockNowMs = System.currentTimeMillis()
                 status = if (snapshot == null) "Ожидание первого снимка телеметрии" else "Локальная история обновлена"
@@ -648,17 +656,17 @@ private fun TelemetryProApp(
                             null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
-                            soc = snapshot?.soc,
-                            batteryTempC = batteryTempC,
+                            soc = metricValue("vehicle.soc"),
+                            batteryTempC = metricValue("battery.temperature") ?: batteryTempC,
                             consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
                             consumptionLabel = homeConsumption.label,
-                            outsideTempC = outsideTempC,
+                            outsideTempC = metricValue("vehicle.outside_temperature") ?: outsideTempC,
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
                             rangeKm = estimate?.rangeKm,
-                            stockRangeKm = snapshot?.stockRange,
+                            stockRangeKm = metricValue("vehicle.oem_range"),
                             rangeDescription = rangeDescription,
-                            odometer = snapshot?.odometer,
+                            odometer = metricValue("vehicle.odometer"),
                             vehicleStatus = vehicleLabel,
                             headlightsOn = !noConnection && (resolvedVehicleStatus == VehicleStatusResolver.State.READY_TO_DRIVE || resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT),
                             moving = !noConnection && resolvedVehicleStatus == VehicleStatusResolver.State.IN_TRANSIT,
