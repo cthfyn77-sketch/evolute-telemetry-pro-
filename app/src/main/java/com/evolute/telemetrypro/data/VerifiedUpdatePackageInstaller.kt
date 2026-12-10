@@ -50,6 +50,7 @@ class VerifiedUpdatePackageInstaller(
         }
 
         var session: UpdatePackageInstallSession? = null
+        var applyingStarted = false
         try {
             val expectedSize = packageFile.length()
             session = sessionFactory.create(packageName, expectedSize)
@@ -95,9 +96,26 @@ class VerifiedUpdatePackageInstaller(
                 )
             }
 
+            val applying = coordinator.markApplying(candidate.version)
+            if (applying.state != UpdateState.APPLYING) {
+                session.abandon()
+                return CoreResult.Rejected(
+                    CoreError(CoreErrorCode.CONFLICT, applying.reasonCode ?: "UPDATE_STATE_CONFLICT")
+                )
+            }
+            applyingStarted = true
             session.commit()
             return CoreResult.Pending("android-package-installer:${session.sessionId}")
         } catch (_: Exception) {
+            if (applyingStarted) {
+                runCatching {
+                    coordinator.completeInstallation(
+                        candidate.version,
+                        applied = false,
+                        reasonCode = "UPDATE_INSTALL_HANDOFF_FAILED"
+                    )
+                }
+            }
             runCatching { session?.abandon() }
             return CoreResult.Failure(
                 CoreError(CoreErrorCode.INTERNAL_ERROR, "UPDATE_INSTALL_HANDOFF_FAILED")
