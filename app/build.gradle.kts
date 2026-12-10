@@ -17,6 +17,7 @@ android {
         targetSdk = 35
         versionCode = 19
         versionName = "0.4.2-core"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     val signingKeystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
     signingConfigs {
