@@ -177,4 +177,16 @@ class UpdateCoordinatorTest {
     }
 
 
+
+    @Test
+    fun restoresApplyingStateBeforeReceivingPostRestartInstallResult() {
+        val coordinator = UpdateCoordinator(CompatibilityChecker())
+        assertEquals(UpdateState.APPLYING, coordinator.restoreApplying("1.0").state)
+        assertEquals(
+            UpdateState.APPLIED,
+            coordinator.completeInstallation("1.0", applied = true).state
+        )
+    }
+
+
 }
