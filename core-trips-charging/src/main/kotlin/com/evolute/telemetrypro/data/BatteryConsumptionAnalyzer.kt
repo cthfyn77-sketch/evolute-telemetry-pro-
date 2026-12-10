@@ -210,7 +210,6 @@ object BatteryConsumptionAnalyzer {
         // distance so the graph still represents the whole trip rather than vanishing.
         if (currentTrip != null) {
             val baselineConsumption = consumptionFrom(CORE_BASELINE_KM_PER_SOC_PERCENT)
-            val firstPoint = currentTripPoints.firstOrNull()
             currentTripPoints.add(
                 0,
                 Point(
