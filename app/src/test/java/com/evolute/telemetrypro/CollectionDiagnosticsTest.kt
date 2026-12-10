@@ -29,6 +29,17 @@ class CollectionDiagnosticsTest {
         assertNotNull(failed.lastEventAtMs)
     }
 
+    @Test fun persistsOnlySanitizedFailureCodes() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("collection_diagnostics", 0).edit().clear().commit()
+
+        CollectionDiagnostics.record(context, "reauth required", false, "AUTH_REQUIRED")
+        assertEquals("AUTH_REQUIRED", CollectionDiagnostics.snapshot(context).lastFailureCode)
+
+        CollectionDiagnostics.record(context, "unsafe detail", false, "token=secret")
+        assertEquals("AUTH_REQUIRED", CollectionDiagnostics.snapshot(context).lastFailureCode)
+    }
+
     @Test fun informationalEventsDoNotEraseLastKnownOutcome() {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("collection_diagnostics", 0).edit().clear().commit()
