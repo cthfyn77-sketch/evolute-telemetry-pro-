@@ -529,10 +529,10 @@ private fun TelemetryProApp(
                             noConnection -> "Нет связи"
                             else -> when (vehicleStatus) {
                                 VehicleStatusResolver.State.CHARGING -> "Зарядка"
-                                VehicleStatusResolver.State.OPEN -> "Открыт"
-                                VehicleStatusResolver.State.CLOSED -> "Закрыт"
-                                VehicleStatusResolver.State.READY_TO_DRIVE -> "Готов к поездке"
-                                VehicleStatusResolver.State.IN_TRANSIT -> "В пути"
+                                VehicleStatusResolver.State.CHARGING_WAIT -> "Кабель подключён"
+                                VehicleStatusResolver.State.CHARGING_PAUSED -> "Зарядка приостановлена"
+                                VehicleStatusResolver.State.PARKED -> "Стоит"
+                                VehicleStatusResolver.State.DRIVING -> "В пути"
                                 VehicleStatusResolver.State.UNKNOWN -> "На связи"
                             }
                         }
@@ -554,8 +554,8 @@ private fun TelemetryProApp(
                             rangeDescription = rangeDescription,
                             odometer = metricValue("vehicle.odometer"),
                             vehicleStatus = vehicleLabel,
-                            headlightsOn = !noConnection && (vehicleStatus == VehicleStatusResolver.State.READY_TO_DRIVE || vehicleStatus == VehicleStatusResolver.State.IN_TRANSIT),
-                            moving = !noConnection && vehicleStatus == VehicleStatusResolver.State.IN_TRANSIT,
+                            headlightsOn = !noConnection && (vehicleStatus == VehicleStatusResolver.State.PARKED || vehicleStatus == VehicleStatusResolver.State.DRIVING),
+                            moving = !noConnection && vehicleStatus == VehicleStatusResolver.State.DRIVING,
                             charging = !noConnection && vehicleStatus == VehicleStatusResolver.State.CHARGING,
                         )
                     }
