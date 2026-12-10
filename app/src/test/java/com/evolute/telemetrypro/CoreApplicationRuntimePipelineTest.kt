@@ -5,6 +5,7 @@ import com.evolute.core.collection.TelemetrySource
 import com.evolute.core.contracts.CoreResult
 import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RawObservation
+import com.evolute.core.contracts.PresentationStatus
 import com.evolute.telemetrypro.data.SnapshotDb
 import org.junit.After
 import org.junit.Assert.*
@@ -413,7 +414,7 @@ class CoreApplicationRuntimePipelineTest {
             "battery.temperature", "vehicle.outside_temperature"
         )))
         val socMetric = firstModel.metricPresentations.single { it.metricId == "vehicle.soc" }
-        assertEquals(82.0, socMetric.value)
+        assertEquals(82.0, socMetric.value!!, 0.001)
         assertEquals(DataQualityStatus.UNKNOWN, socMetric.quality)
         assertEquals(PresentationStatus.AVAILABLE, socMetric.status)
         assertEquals("evolute.metric.v1", socMetric.definitionVersion)
