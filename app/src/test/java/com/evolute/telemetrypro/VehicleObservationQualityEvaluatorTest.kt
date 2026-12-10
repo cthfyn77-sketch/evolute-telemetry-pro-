@@ -24,7 +24,7 @@ class VehicleObservationQualityEvaluatorTest {
                 "online" to "true"
             ),
             payloadDigest = "test-digest",
-            payloadJson = """{"sensors":{"batteryTemp":"28.5","outsideTemp":"12.0","isIgnitionOn":true,"isParkedOn":true}}"""
+            payloadJson = """{"sensors":{"batteryTemp":"28.5","outsideTemp":"12.0°C","isIgnitionOn":true,"isParkedOn":true}}"""
         )
 
         val assessment = VehicleObservationQualityEvaluator().assess(observation)
