@@ -649,7 +649,7 @@ class CoreApplicationRuntimePipelineTest {
 
 
     @Test
-    fun dashboardTilesHideEveryLiveReadingWhenApiMeasurementBecomesStale() {
+    fun dashboardTilesRetainLastValidReadingsWhenApiMeasurementBecomesStale() {
         val measuredAt = Instant.parse("2026-12-10T10:00:00Z")
         val sample = observation(
             "dashboard-freshness",
@@ -684,15 +684,15 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(250.0, stale.dashboard.metricValue("vehicle.odometer")!!, 0.001)
         assertEquals(PresentationStatus.STALE, stale.dashboard.metrics.single { it.metricId == "vehicle.soc" }.status)
         assertEquals(PresentationStatus.STALE, stale.dashboard.metrics.single { it.metricId == "vehicle.odometer" }.status)
-        assertNotNull(stale.dashboard.dashboard.rangeEstimate)
-        assertNotNull(stale.dashboard.dashboard.dailyMileageKm)
-        assertNotNull(stale.dashboard.dashboard.distanceSinceLastChargeKm)
-        assertNotNull(stale.dashboard.dashboard.batteryTempC)
-        assertNotNull(stale.dashboard.dashboard.outsideTempC)
+        assertEquals(fresh.dashboard.dashboard.rangeEstimate, stale.dashboard.dashboard.rangeEstimate)
+        assertEquals(fresh.dashboard.dashboard.dailyMileageKm, stale.dashboard.dashboard.dailyMileageKm)
+        assertEquals(fresh.dashboard.dashboard.distanceSinceLastChargeKm, stale.dashboard.dashboard.distanceSinceLastChargeKm)
+        assertEquals(fresh.dashboard.dashboard.batteryTempC, stale.dashboard.dashboard.batteryTempC)
+        assertEquals(fresh.dashboard.dashboard.outsideTempC, stale.dashboard.dashboard.outsideTempC)
     }
 
     @Test
-    fun dashboardTilesHideLiveReadingsWhenEvaAssistReportsOffline() {
+    fun dashboardTilesRetainLastValidReadingsWhenEvaAssistReportsOffline() {
         val measuredAt = Instant.parse("2026-12-10T10:05:00Z")
         val sample = observation(
             "dashboard-offline",
