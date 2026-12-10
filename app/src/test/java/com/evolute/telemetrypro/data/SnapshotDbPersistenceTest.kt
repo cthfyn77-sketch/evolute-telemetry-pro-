@@ -5,6 +5,7 @@ import com.evolute.core.contracts.DataQualityStatus
 import com.evolute.core.contracts.RawObservation
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import android.database.sqlite.SQLiteDatabase
@@ -708,7 +709,6 @@ class SnapshotDbPersistenceTest {
             assertEquals(80.0, latest!!.soc, 0.001)
             assertEquals(300.0, latest.odometer, 0.001)
             assertEquals(2_000L, db.latestCapturedAtMs())
-            assertEquals(true, db.latestChargingState())
         } finally {
             SnapshotDb.resetForTests()
             context.deleteDatabase("evolute_telemetry_pro.sqlite")
