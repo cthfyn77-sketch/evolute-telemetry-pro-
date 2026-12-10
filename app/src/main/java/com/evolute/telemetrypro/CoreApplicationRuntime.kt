@@ -78,7 +78,11 @@ class CoreApplicationRuntime(
         PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "safety_token_signer_cert")
     }
     private val updateSignerKey by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        PinnedSignerKeyLoader.loadCertificatePublicKey(appContext, "update_signer_cert")
+        PinnedSignerKeyLoader.loadCertificatePublicKey(
+            appContext,
+            "update_signer_cert",
+            PinnedSignerKeyLoader.PERMANENT_UPDATE_SIGNER_SHA256
+        )
     }
     val safetyTokenVerifier: SafetyTokenVerifier by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         SafetyTokenVerifier(safetyTokenSignerKey, KeystoreSafetyTokenReplayStore(appContext))
