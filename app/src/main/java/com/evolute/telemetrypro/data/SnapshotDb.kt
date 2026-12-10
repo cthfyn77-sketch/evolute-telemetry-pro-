@@ -1064,9 +1064,12 @@ class SnapshotDb private constructor(context: Context) :
                     assessment.fieldStatuses.toSortedMap().forEach { (field, status) -> put(field, status.name) }
                 }.toString())
             }
-            writableDatabase.insertWithOnConflict(
+            val insertedId = writableDatabase.insertWithOnConflict(
                 "quality_assessments", null, values, SQLiteDatabase.CONFLICT_REPLACE
             )
+            if (insertedId < 0L) {
+                return CoreResult.Rejected(CoreError(CoreErrorCode.INTERNAL_ERROR, "QUALITY_ASSESSMENT_PERSIST_FAILED"))
+            }
             CoreResult.Success(assessment.copy(
                 reasons = assessment.reasons.toSet(),
                 fieldStatuses = assessment.fieldStatuses.toMap()
