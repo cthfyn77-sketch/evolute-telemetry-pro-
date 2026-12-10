@@ -563,7 +563,10 @@ private fun TelemetryProApp(
                         when (activeTab) {
                     "Главная" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         val stale = TelemetryFreshness.isStale(capturedAtMs, clockNowMs)
-                        val noConnection = stale || snapshot?.online != true
+                        // A fresh successful EvaAssist snapshot proves the data path is
+                        // connected. Vehicle online/ignition state is not the same as
+                        // transport connectivity and must not hide valid measurements.
+                        val noConnection = stale
                         val vehicleLabel = when {
                             noConnection -> "Нет связи"
                             else -> when (vehicleStatus) {
@@ -580,7 +583,7 @@ private fun TelemetryProApp(
                             null -> "Ожидание данных запаса хода"
                         }
                         HomeDashboard(
-                            soc = metricValue("vehicle.soc"),
+                            soc = metricValue("vehicle.soc") ?: snapshot?.soc,
                             batteryTempC = metricValue("battery.temperature") ?: batteryTempC,
                             consumptionKwhPer100Km = homeConsumption.valueKwhPer100Km,
                             consumptionLabel = homeConsumption.label,
@@ -588,9 +591,9 @@ private fun TelemetryProApp(
                             dailyMileageKm = dailyMileageKm,
                             distanceSinceLastChargeKm = distanceSinceLastChargeKm,
                             rangeKm = estimate?.rangeKm,
-                            stockRangeKm = metricValue("vehicle.oem_range"),
+                            stockRangeKm = metricValue("vehicle.oem_range") ?: snapshot?.stockRange,
                             rangeDescription = rangeDescription,
-                            odometer = metricValue("vehicle.odometer"),
+                            odometer = metricValue("vehicle.odometer") ?: snapshot?.odometer,
                             vehicleStatus = vehicleLabel,
                             headlightsOn = !noConnection && (vehicleStatus == VehicleStatusResolver.State.PARKED || vehicleStatus == VehicleStatusResolver.State.DRIVING),
                             moving = !noConnection && vehicleStatus == VehicleStatusResolver.State.DRIVING,
