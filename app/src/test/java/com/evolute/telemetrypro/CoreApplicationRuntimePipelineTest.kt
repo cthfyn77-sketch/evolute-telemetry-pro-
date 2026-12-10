@@ -491,6 +491,11 @@ class CoreApplicationRuntimePipelineTest {
         assertEquals(VehicleStatusResolver.State.IN_TRANSIT, dashboard.vehicleStatus)
         assertSame(firstModel.tripConsumption, runtime.tripConsumptionReport())
         assertSame(firstModel.chargingTimeline, runtime.chargingTimeline())
+        assertSame(firstModel.tripHistory, runtime.tripHistoryReport())
+        assertSame(firstModel.chargingHistory, runtime.chargingHistoryReport())
+        assertSame(firstModel.drivingEfficiency, runtime.drivingEfficiencyReport())
+        assertSame(firstModel.batteryConsumption, runtime.batteryConsumptionReport())
+        assertSame(firstModel.tripBatteryComparison, runtime.tripBatteryComparisonReport())
         val metricIds = firstModel.metricPresentations.map { it.metricId }.toSet()
         assertTrue(metricIds.containsAll(setOf(
             "vehicle.soc", "vehicle.odometer", "vehicle.oem_range",
