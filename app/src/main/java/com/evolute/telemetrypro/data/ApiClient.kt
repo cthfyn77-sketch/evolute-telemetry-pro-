@@ -9,6 +9,8 @@ import java.net.URL
 /** Refresh credentials are rejected; interactive sign-in is required. */
 class AuthenticationRequiredException(message: String) : IOException(message)
 
+class EvaAssistApiException(val statusCode: Int, message: String) : IOException(message)
+
 /**
  * Native Android HTTP client for the Eva Assist API.
  *
@@ -94,7 +96,8 @@ class ApiClient(private val tokens: TokenStore) {
                 ""
             }
             val safePath = path.substringBeforeLast('/')
-            throw IOException(
+            throw EvaAssistApiException(
+                response.code,
                 "Eva Assist HTTP ${response.code}: $safePath" +
                     if (detail.isBlank()) "" else " — $detail"
             )
@@ -182,9 +185,9 @@ class ApiClient(private val tokens: TokenStore) {
                 Tokens(
                     access,
                     refresh,
-                    json.optString("userId").ifBlank { current.userId.orEmpty() }.ifBlank { null },
-                    json.optString("userToken").ifBlank { current.userToken.orEmpty() }.ifBlank { null },
-                    json.optString("widgetId").ifBlank { current.widgetId.orEmpty() }.ifBlank { null }
+                    json.optString("userId").takeIf { it.isNotBlank() } ?: current.userId,
+                    json.optString("userToken").takeIf { it.isNotBlank() } ?: current.userToken,
+                    json.optString("widgetId").takeIf { it.isNotBlank() } ?: current.widgetId
                 )
             )
         }
