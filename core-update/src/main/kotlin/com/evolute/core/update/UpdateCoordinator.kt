@@ -82,6 +82,26 @@ class UpdateCoordinator(
         return set(UpdateState.READY_TO_APPLY, candidate.version, null)
     }
 
+    @Synchronized
+    fun markApplying(version: String): UpdateSnapshot {
+        if (current.state != UpdateState.READY_TO_APPLY || current.candidateVersion != version) {
+            return set(UpdateState.REJECTED, version, "UPDATE_STATE_CONFLICT")
+        }
+        return set(UpdateState.APPLYING, version, null)
+    }
+
+    @Synchronized
+    fun completeInstallation(version: String, applied: Boolean, reasonCode: String? = null): UpdateSnapshot {
+        if (current.state != UpdateState.APPLYING || current.candidateVersion != version) {
+            return set(UpdateState.UNKNOWN, version, "UPDATE_RESULT_STATE_MISMATCH")
+        }
+        return if (applied) {
+            set(UpdateState.APPLIED, version, null)
+        } else {
+            set(UpdateState.REJECTED, version, reasonCode ?: "UPDATE_INSTALL_FAILED")
+        }
+    }
+
     private fun set(state: UpdateState, version: String?, reason: String?) =
         UpdateSnapshot(state, version, reason, clock()).also { current = it }
 }
