@@ -111,6 +111,19 @@ class CoreApplicationRuntime(
         candidate: UpdateCandidate,
         packageFile: File,
         componentVersions: Map<String, String>,
+        contractVersions: Map<String, String>
+    ): CoreResult<String> = submitVerifiedUpdate(
+        candidate,
+        packageFile,
+        componentVersions,
+        contractVersions,
+        updateInstallStatusIntentSender(candidate.version)
+    )
+
+    fun submitVerifiedUpdate(
+        candidate: UpdateCandidate,
+        packageFile: File,
+        componentVersions: Map<String, String>,
         contractVersions: Map<String, String>,
         statusReceiver: IntentSender
     ): CoreResult<String> = VerifiedUpdatePackageInstaller(
