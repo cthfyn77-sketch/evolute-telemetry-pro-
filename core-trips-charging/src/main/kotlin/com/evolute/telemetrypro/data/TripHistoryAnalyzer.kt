@@ -383,7 +383,7 @@ object TripHistoryAnalyzer {
             )
         }
 
-        val mergedLifecycleTrips = mergeTripsAcrossCharging(lifecycleTrips, chargingSessions)
+        val mergedLifecycleTrips = mergeTripsAcrossCharging(lifecycleTrips, chargingSessions, samples)
 
         // Preserve pre-migration history only where it does not overlap a durable lifecycle.
         val legacyTrips = base.trips.filter { candidate ->
@@ -420,7 +420,8 @@ object TripHistoryAnalyzer {
      */
     private fun mergeTripsAcrossCharging(
         trips: List<Trip>,
-        sessions: List<ChargingSessionRecord>
+        sessions: List<ChargingSessionRecord>,
+        samples: List<TripHistorySample>
     ): List<Trip> {
         if (trips.size < 2 || sessions.isEmpty()) return trips
         val orderedTrips = trips.sortedBy { it.startedAtMs }
@@ -440,11 +441,13 @@ object TripHistoryAnalyzer {
             }
             val firstCharge = sessionsBetweenTrips.firstOrNull()
             val lastCharge = sessionsBetweenTrips.lastOrNull()
+            val disconnectedAtMs = lastCharge?.cableDisconnectedAtUtc?.toEpochMilli()
             val chargePauseQualifies = firstCharge != null && lastCharge != null &&
                 firstCharge.cableConnectedAtUtc.toEpochMilli() - previous.endedAtMs in
                     0..CHARGE_START_AFTER_TRIP_MS.toLong() &&
-                next.startedAtMs - lastCharge.cableDisconnectedAtUtc!!.toEpochMilli() in
-                    0..CHARGE_RESUME_WINDOW_MS.toLong()
+                disconnectedAtMs != null &&
+                next.startedAtMs >= disconnectedAtMs &&
+                hasConfirmedMovementAfterCharge(samples, next.startedAtMs, disconnectedAtMs)
             if (!chargePauseQualifies) {
                 merged += next
                 continue
@@ -471,6 +474,32 @@ object TripHistoryAnalyzer {
             )
         }
         return merged.sortedByDescending { it.startedAtMs }
+    }
+
+    /**
+     * A short ignition/parking transition alone is not enough to merge a charge pause.
+     * Require a positive, plausible odometer delta after the resumed trip's state start,
+     * and require that movement evidence arrives within ten minutes of unplugging.
+     */
+    private fun hasConfirmedMovementAfterCharge(
+        samples: List<TripHistorySample>,
+        tripStartedAtMs: Long,
+        cableDisconnectedAtMs: Long
+    ): Boolean {
+        val eligible = samples.asSequence()
+            .filter {
+                it.capturedAtMs >= maxOf(tripStartedAtMs, cableDisconnectedAtMs) &&
+                    it.online && !it.charging && it.ignitionOn == true && it.parked == false &&
+                    it.odometerKm.isFinite() && it.odometerKm >= 0.0
+            }
+            .sortedBy { it.capturedAtMs }
+            .toList()
+        return eligible.zipWithNext().any { (from, to) ->
+            val delta = to.odometerKm - from.odometerKm
+            delta > 0.0 &&
+                isPlausibleDistance(delta, to.capturedAtMs - from.capturedAtMs) &&
+                to.capturedAtMs - cableDisconnectedAtMs in 0..CHARGE_RESUME_WINDOW_MS.toLong()
+        }
     }
 
     private fun consumedSoc(trip: Trip): Double =
