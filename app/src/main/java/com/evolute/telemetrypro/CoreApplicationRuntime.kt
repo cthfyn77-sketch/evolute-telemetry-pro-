@@ -26,6 +26,8 @@ import com.evolute.core.security.SafetyTokenVerifier
 import com.evolute.core.update.JcaUpdateSignatureVerifier
 import com.evolute.core.update.UpdateCoordinator
 import com.evolute.core.update.UpdateCandidate
+import com.evolute.core.update.UpdateState
+import com.evolute.core.update.UpdateSnapshot
 import com.evolute.core.operations.OperationRegistry
 import com.evolute.core.presentation.FreshnessEvaluator
 import com.evolute.core.runtime.LifecycleCoordinator
