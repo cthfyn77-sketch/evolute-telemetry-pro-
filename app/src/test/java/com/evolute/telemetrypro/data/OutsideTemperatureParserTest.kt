@@ -20,6 +20,11 @@ class OutsideTemperatureParserTest {
         assertEquals(3.0, OutsideTemperatureParser.parse("""{"outsideTemp":"3 C"}""")!!, 0.0001)
     }
 
+    @Test fun rejectsOutsideTemperaturesOutsideQualityBounds() {
+        assertNull(OutsideTemperatureParser.parse("""{"sensors":{"outsideTemp":81}}"""))
+        assertNull(OutsideTemperatureParser.parse("""{"sensors":{"outsideTemp":-81}}"""))
+    }
+
     @Test fun ignoresCabinTemperatureWhenOutsideTempIsMissing() {
         assertNull(OutsideTemperatureParser.parse("""{"sensors":{"cabinTemp":22.0,"climateTemp":20.0}}"""))
     }
