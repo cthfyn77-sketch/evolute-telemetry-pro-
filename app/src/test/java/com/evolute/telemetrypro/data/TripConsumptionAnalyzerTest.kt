@@ -9,7 +9,12 @@ import java.time.ZoneId
 
 class TripConsumptionAnalyzerTest {
     private val zone = ZoneId.of("Europe/Moscow")
-    private fun trip(start: Long, end: Long, distance: Double) = TripHistoryAnalyzer.Trip(
+    private fun trip(
+        start: Long,
+        end: Long,
+        distance: Double,
+        consumptionKwhPer100Km: Double? = 20.0
+    ) = TripHistoryAnalyzer.Trip(
         startedAtMs = start,
         endedAtMs = end,
         startOdometerKm = 100.0,
@@ -17,6 +22,11 @@ class TripConsumptionAnalyzerTest {
         distanceKm = distance,
         startSocPercent = 80.0,
         endSocPercent = 70.0,
+        efficiencyDistanceKm = distance,
+        efficiencySocConsumedPercent = consumptionKwhPer100Km?.let {
+            it * distance / BatteryConsumptionAnalyzer.BATTERY_CAPACITY_KWH
+        } ?: 0.0,
+        efficiencyIntervalCount = if (consumptionKwhPer100Km == null) 0 else 1,
         chartPoints = listOf(
             TripHistoryAnalyzer.TripChartPoint(start + 1_000L, null, 30.0, distanceKm = 1.0),
             TripHistoryAnalyzer.TripChartPoint(end - 1_000L, null, 40.0, distanceKm = 3.0)
@@ -35,8 +45,8 @@ class TripConsumptionAnalyzerTest {
             distanceSinceLastChargeKm = null
         )
 
-    @Test fun tripAverageUsesOnlyBatteryGraphPointsInsideTripAndKeepsUnknownValues() {
-        val trip = trip(1_000L, 10_000L, 4.0)
+    @Test fun tripSummaryUsesWholeTripSocMetricWhileChartKeepsRollingMeasurements() {
+        val trip = trip(1_000L, 10_000L, 4.0, 30.0)
         val result = TripConsumptionAnalyzer.analyze(
             report(trip),
             listOf(
@@ -68,10 +78,10 @@ class TripConsumptionAnalyzerTest {
         assertEquals(2, points.count { it.consumptionKwhPer100Km != null })
     }
 
-    @Test fun dailyAverageIsArithmeticMeanOfCompletedTripGraphAverages() {
+    @Test fun dailyAverageIsWeightedByAcceptedSocEnergyAndDistance() {
         val start = LocalDate.of(2026, 12, 1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val first = trip(start + 1_000L, start + 10_000L, 3.0)
-        val second = trip(start + 20_000L, start + 30_000L, 5.0)
+        val first = trip(start + 1_000L, start + 10_000L, 3.0, 10.0)
+        val second = trip(start + 20_000L, start + 30_000L, 5.0, 30.0)
         val result = TripConsumptionAnalyzer.analyze(
             report(first, second),
             listOf(
@@ -83,7 +93,7 @@ class TripConsumptionAnalyzerTest {
         )
         val day = result.dailySummaries.single()
         assertEquals(2, day.tripCount)
-        assertEquals(25.0, day.averageConsumptionKwhPer100Km!!, 0.0001)
+        assertEquals(22.5, day.averageConsumptionKwhPer100Km!!, 0.0001)
         assertEquals(4.0, day.averageDistanceKm, 0.0001)
     }
 
@@ -99,7 +109,7 @@ class TripConsumptionAnalyzerTest {
     }
 
     @Test fun currentTripSummaryJoinsLiveBatteryConsumptionAndPerKilometreSpeed() {
-        val current = trip(1_000L, 10_000L, 2.0).copy(completed = false)
+        val current = trip(1_000L, 10_000L, 2.0, 24.0).copy(completed = false)
         val currentGraph = listOf(
             BatteryConsumptionAnalyzer.Point(0.0, 20.0, 1_000L, estimated = true),
             BatteryConsumptionAnalyzer.Point(1.0, 24.0, 5_000L)
@@ -153,7 +163,7 @@ class TripConsumptionAnalyzerTest {
     }
 
     @Test fun initialDashedEstimateIsNotReportedAsMeasuredTripConsumption() {
-        val current = trip(1_000L, 10_000L, 1.0).copy(completed = false)
+        val current = trip(1_000L, 10_000L, 1.0, null).copy(completed = false)
         val result = TripConsumptionAnalyzer.analyze(
             report(current),
             emptyList(),
