@@ -91,13 +91,21 @@ class KeystoreSafetyTokenReplayStore(context: Context) : SafetyTokenReplayStore 
         }
     }
 
-    @Synchronized
-    override fun consumeOnce(tokenId: String, expiresAtUtc: Instant): Boolean {
+    /**
+     * All store instances in this Android process share one critical section.
+     * An instance-local @Synchronized lock is insufficient: two verifier instances
+     * could otherwise both read an empty ledger and accept the same single-use token.
+     */
+    override fun consumeOnce(tokenId: String, expiresAtUtc: Instant): Boolean = synchronized(processLock) {
         if (tokenId.isBlank()) throw IOException("Идентификатор Safety Token пуст")
         val entries = readEntries()
-        if (entries.containsKey(tokenId)) return false
+        if (entries.containsKey(tokenId)) return@synchronized false
         entries[tokenId] = expiresAtUtc.toEpochMilli()
         writeEntries(entries)
-        return true
+        true
+    }
+
+    private companion object {
+        val processLock = Any()
     }
 }
