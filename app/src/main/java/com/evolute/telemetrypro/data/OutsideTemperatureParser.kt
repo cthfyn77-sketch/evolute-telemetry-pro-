@@ -7,7 +7,8 @@ import org.json.JSONObject
  * The root-level fallback supports snapshots that already contain only the sensors object.
  */
 internal object OutsideTemperatureParser {
-    fun parse(rawJson: String): Double? = runCatching {
+    /** Raw finite value for quality classification; does not apply the presentation range. */
+    fun parseUnbounded(rawJson: String): Double? = runCatching {
         val root = JSONObject(rawJson)
         val sensors = root.optJSONObject("sensors") ?: root
         val value = sensors.opt("outsideTemp")
@@ -19,6 +20,9 @@ internal object OutsideTemperatureParser {
             .replace(Regex("(?i)\\s*c$"), "")
             .trim()
             .toDoubleOrNull()
-            ?.takeIf { it.isFinite() && it in -80.0..80.0 }
+            ?.takeIf { it.isFinite() }
     }.getOrNull()
+
+    fun parse(rawJson: String): Double? =
+        parseUnbounded(rawJson)?.takeIf { it in -80.0..80.0 }
 }
