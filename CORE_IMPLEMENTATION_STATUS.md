@@ -66,3 +66,15 @@ Status: IN PROGRESS. Current branch `work/0.4.2-evaassist-single-core`, HEAD `3a
 - Replay-store hardening for point 24 is included in the tested HEAD, but cross-process locking and real Android Keystore persistence remain unverified.
 - Point 23 remains blocked pending the genuine Safety Token issuer certificate and a real protected-operation execution path. No synthetic signer certificate is acceptable.
 - PR #67 remains open and unmerged. `main` and approved 0.4.1 baseline were not changed. No APK was built.
+
+
+## External uninstall-surviving history backup — 2026-12-10
+
+- Added `ExternalHistoryBackupStore` using Android Storage Access Framework. The user selects a folder (for example, Documents); ZIP archives are written outside app-private storage and remain on the device after uninstall.
+- On first folder selection, the app checks whether the new local database is empty. If so, it scans backup generations newest-first and restores the newest archive that passes the existing ZIP manifest, SHA-256, schema, SQLite integrity and audit-chain checks. A populated database is never overwritten by folder selection.
+- After successful Core collection/lifecycle updates, the collector attempts an automatic backup no more often than every 15 minutes. The first selection creates/restores immediately. Three newest app-managed generations are retained; pruning only targets files with the app's fixed backup prefix.
+- The user explicitly declined password protection. Archives are therefore **not encrypted**. SHA-256 in the manifest detects accidental corruption but is not keyed authentication and does not protect against a maliciously rewritten archive. Access tokens and Keystore keys remain excluded.
+- Reinstall limitation: Android removes the app's persisted SAF permission and preferences on uninstall. The archive survives, but the user must select the Documents folder again after reinstall; restoration then happens automatically if the new database is empty.
+- Existing manual ZIP export/import remains available. The selected folder is an external backup destination, not a cloud sync.
+- Automated CI and real-device SAF/uninstall/reinstall/low-storage interruption checks for this new integration are pending. Do not claim this path is field-verified.
+- No APK build, merge, or changes to `main` / 0.4.1 were performed.
