@@ -460,8 +460,11 @@ class CoreApplicationRuntime(
         )
     }
 
-    /** Return a coherent cached read model, refreshing it after the bounded cache lifetime. */
-    fun analyticsSnapshot(nowMs: Long = System.currentTimeMillis()): AnalyticsSnapshot {
+    /** Return the last coherent read model; explicit refresh paths may request TTL validation. */
+    fun analyticsSnapshot(): AnalyticsSnapshot =
+        cachedAnalyticsSnapshot ?: refreshAnalyticsSnapshot()
+
+    fun analyticsSnapshot(nowMs: Long): AnalyticsSnapshot {
         val cached = cachedAnalyticsSnapshot
         if (cached != null && nowMs >= cached.generatedAtMs &&
             nowMs - cached.generatedAtMs < ANALYTICS_SNAPSHOT_TTL_MS
