@@ -85,6 +85,7 @@ class VerifiedUpdatePackageInstallerTest {
             assertTrue(factory.session.committed)
             assertFalse(factory.session.abandoned)
             assertTrue(factory.session.closed)
+            assertEquals(com.evolute.core.update.UpdateState.APPLYING, coordinator.snapshot().state)
         } finally {
             file.delete()
         }
