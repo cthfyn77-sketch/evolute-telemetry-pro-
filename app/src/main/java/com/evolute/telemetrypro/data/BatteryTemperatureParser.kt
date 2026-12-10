@@ -11,7 +11,7 @@ object BatteryTemperatureParser {
     fun parse(sensors: Map<String, String>): Double? =
         sensors.entries.firstNotNullOfOrNull { (name, raw) ->
             normalize(name).takeIf { it in acceptedNames }
-                ?.let { raw.toDoubleOrNull()?.takeIf(Double::isFinite) }
+                ?.let { raw.toDoubleOrNull()?.takeIf { value -> value.isFinite() && value in -50.0..100.0 } }
         }
 
     fun parseJson(rawJson: String): Double? = runCatching {
@@ -20,7 +20,7 @@ object BatteryTemperatureParser {
                 val keys = value.keys().asSequence().toList()
                 keys.firstNotNullOfOrNull { key ->
                     normalize(key).takeIf { it in acceptedNames }
-                        ?.let { value.optString(key).toDoubleOrNull()?.takeIf(Double::isFinite) }
+                        ?.let { value.optString(key).toDoubleOrNull()?.takeIf { number -> number.isFinite() && number in -50.0..100.0 } }
                 } ?: keys.firstNotNullOfOrNull { key -> find(value.opt(key)) }
             }
             is JSONArray -> (0 until value.length()).asSequence()
