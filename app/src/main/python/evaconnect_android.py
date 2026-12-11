@@ -93,6 +93,10 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
         with EvoluteClient(token_store=store) as client:
             car_id = client.default_car_id()
             telemetry = client.get_telemetry(car_id=car_id)
+            api_raw = getattr(telemetry, "api_raw", None)
+            sensors_raw = getattr(telemetry, "sensors_raw", None)
+            sensors = getattr(telemetry, "sensors", None)
+            model_values = vars(telemetry) if hasattr(telemetry, "__dict__") else {}
 
             fields = extract_telemetry_fields(telemetry)
             soc = fields["soc"]
