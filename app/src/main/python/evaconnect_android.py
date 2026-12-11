@@ -83,32 +83,83 @@ def sign_in(phone: str, code: str) -> str:
         return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
-def _telemetry_online(telemetry, sensors: dict) -> bool:
-    # Prefer the explicit online sensor from the live EvaAssist payload. Some
-    # client-library versions expose is_online as a default False even when
-    # the current telemetry response contains isOnline=true.
-    for key in ("isOnline", "online", "is_online"):
-        if key not in sensors:
-            continue
-        value = sensors.get(key)
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)) and value in (0, 1):
-            return bool(value)
-        if isinstance(value, str):
-            normalized = value.strip().lower()
-            if normalized in ("true", "1", "yes", "да"):
-                return True
-            if normalized in ("false", "0", "no", "нет"):
-                return False
-    value = getattr(telemetry, "is_online", None)
+def _normal_key(value):
+    return "".join(ch.lower() for ch in str(value) if ch.isalnum())
+
+
+def _find_value(value, names):
+    """Find a scalar by normalized key anywhere in a decoded EvaAssist payload."""
+    wanted = {_normal_key(name) for name in names}
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if _normal_key(key) in wanted and not isinstance(item, (dict, list, tuple)):
+                return item
+        for item in value.values():
+            found = _find_value(item, names)
+            if found is not None:
+                return found
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found = _find_value(item, names)
+            if found is not None:
+                return found
+    return None
+
+
+def _as_number(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+        return number if number == number and abs(number) != float("inf") else None
+    if isinstance(value, str):
+        text = value.strip().replace(" ", "")
+        if text.count(",") == 1 and "." not in text:
+            text = text.replace(",", ".")
+        try:
+            number = float(text)
+            return number if number == number and abs(number) != float("inf") else None
+        except ValueError:
+            return None
+    if isinstance(value, dict):
+        for key in ("value", "currentValue", "sensorValue", "val"):
+            if key in value:
+                return _as_number(value[key])
+    for key in ("value", "current_value", "sensor_value"):
+        nested = getattr(value, key, None)
+        if nested is not None:
+            return _as_number(nested)
+    return None
+
+
+def _as_bool(value):
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)) and value in (0, 1):
         return bool(value)
     if isinstance(value, str):
-        return value.strip().lower() in ("true", "1", "yes", "да")
-    return False
+        normalized = value.strip().lower()
+        if normalized in ("true", "1", "yes", "да", "online", "ready"):
+            return True
+        if normalized in ("false", "0", "no", "нет", "offline", "not_ready"):
+            return False
+    return None
+
+
+def _first_value(roots, names):
+    for root in roots:
+        found = _find_value(root, names)
+        if found is not None:
+            return found
+    return None
+
+
+def _telemetry_online(telemetry, roots):
+    value = _first_value(roots, ("isOnline", "online", "is_online", "onlineState"))
+    if value is None:
+        value = getattr(telemetry, "is_online", None)
+    parsed = _as_bool(value)
+    return parsed if parsed is not None else False
 
 
 def fetch_telemetry(access_token: str, refresh_token: str) -> str:
@@ -119,34 +170,69 @@ def fetch_telemetry(access_token: str, refresh_token: str) -> str:
         with EvoluteClient(token_store=store) as client:
             car_id = client.default_car_id()
             telemetry = client.get_telemetry(car_id=car_id)
-            sensors = dict(getattr(telemetry, "sensors", None) or {})
-            soc = sensors.get("batteryPercentage")
-            odometer = sensors.get("odometer")
-            stock_range = sensors.get("remainsBatteryMileage")
-            if stock_range in (None, ""):
-                stock_range = sensors.get("remainsMileage")
+
+            # SDK versions expose the same response in different places:
+            # sensors, sensors_raw, api_raw, or model attributes. Search all
+            # decoded sources instead of relying on one SDK representation.
+            sensors = getattr(telemetry, "sensors", None)
+            if not isinstance(sensors, dict):
+                sensors = {}
+            sensors_raw = getattr(telemetry, "sensors_raw", None)
+            api_raw = getattr(telemetry, "api_raw", None)
+            model_values = vars(telemetry) if hasattr(telemetry, "__dict__") else {}
+            roots = [sensors, sensors_raw, api_raw, model_values]
+
+            soc_value = _first_value(roots, (
+                "batteryPercentage", "batteryPercent", "soc",
+                "batterySoc", "socPercent"
+            ))
+            odometer_value = _first_value(roots, (
+                "odometer", "totalOdometer", "totalMileage", "mileage"
+            ))
+            soc = _as_number(soc_value)
+            odometer = _as_number(odometer_value)
             if soc is None or odometer is None:
-                raise ValueError("evaconnect вернул телеметрию без SOC или одометра")
-            ready_value = getattr(telemetry, "is_car_state_ready", None)
-            ready = ready_value if isinstance(ready_value, bool) else None
+                raise ValueError(
+                    "EVA Assist telemetry is missing SOC or odometer "
+                    "(checked sensors, api_raw and SDK model fields)"
+                )
+
+            stock_range_value = _first_value(roots, (
+                "remainsBatteryMileage", "remainsMileage",
+                "remainingMileage", "remainingRange", "stockRange"
+            ))
+            stock_range = _as_number(stock_range_value)
+
+            online = _telemetry_online(telemetry, roots)
+            ready_value = _first_value(roots, (
+                "isCarStateReady", "ready", "isReady", "is_car_state_ready"
+            ))
+            ready = _as_bool(ready_value)
+            updated_at = _first_value(roots, (
+                "carStateUpdatedAt", "updatedAt", "positionAt",
+                "timestamp", "car_state_updated_at"
+            ))
+
+            # Preserve the complete decoded API payload where available.
+            # Otherwise persist all SDK sensor values, still redacted.
+            raw_payload = api_raw if isinstance(api_raw, dict) and api_raw else None
+            if raw_payload is None:
+                raw_payload = sensors_raw if isinstance(sensors_raw, dict) and sensors_raw else None
+            if raw_payload is None:
+                raw_payload = {"sensors": sensors or model_values}
+            safe_payload = _redact_api_value(raw_payload)
+
             payload = {
                 "ok": True,
-                "soc": float(soc),
-                "odometer": float(odometer),
-                "stock_range": None if stock_range in (None, "") else float(stock_range),
-                "online": _telemetry_online(telemetry, sensors),
+                "soc": soc,
+                "odometer": odometer,
+                "stock_range": stock_range,
+                "online": online,
                 "ready": ready,
-                "updated_at": str(getattr(telemetry, "car_state_updated_at", "") or ""),
-                # Preserve the complete decoded telemetry response, including
-                # top-level fields and every sensor. Redact account/vehicle identifiers.
+                "updated_at": str(updated_at or ""),
                 "sensors_json": json.dumps(
-                    _redact_api_value(
-                        getattr(telemetry, "api_raw", None)
-                        or {"sensors": getattr(telemetry, "sensors_raw", None) or sensors}
-                    ),
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                    default=str,
+                    safe_payload, ensure_ascii=False,
+                    separators=(",", ":"), default=str
                 ),
             }
     except Exception as exc:
