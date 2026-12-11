@@ -1,3 +1,5 @@
+import ast
+import pathlib
 import unittest
 from types import SimpleNamespace
 
@@ -56,6 +58,11 @@ class EvaAssistTelemetryMappingTest(unittest.TestCase):
     def test_missing_required_fields_is_explicit(self):
         with self.assertRaisesRegex(ValueError, "missing SOC or odometer"):
             extract_telemetry_fields(SimpleNamespace(sensors={"isOnline": True}))
+
+
+    def test_android_bridge_python_syntax(self):
+        bridge = pathlib.Path("app/src/main/python/evaconnect_android.py")
+        ast.parse(bridge.read_text(encoding="utf-8"), filename=str(bridge))
 
 
 if __name__ == "__main__":
