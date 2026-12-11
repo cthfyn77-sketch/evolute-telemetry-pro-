@@ -55,12 +55,12 @@ class MainActivity : Activity() {
         phone = EditText(this).apply {
             hint = "Номер телефона с кодом страны"
             inputType = 3
-            singleLine = true
+            setSingleLine(true)
         }
         code = EditText(this).apply {
             hint = "Код из SMS"
             inputType = 2
-            singleLine = true
+            setSingleLine(true)
             visibility = View.GONE
         }
         requestCode = Button(this).apply {
