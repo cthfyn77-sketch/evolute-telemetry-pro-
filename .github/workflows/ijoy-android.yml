@@ -1,0 +1,46 @@
+name: I-joy Android
+
+on:
+  push:
+    branches:
+      - work/i-joy
+    paths:
+      - "I-joy/**"
+      - ".github/workflows/ijoy-android.yml"
+  pull_request:
+    paths:
+      - "I-joy/**"
+      - ".github/workflows/ijoy-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Run unit tests
+        working-directory: I-joy
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Build debug APK
+        working-directory: I-joy
+        run: gradle --no-daemon assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: I-joy-debug
+          path: I-joy/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
