@@ -115,6 +115,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Settings.canDrawOverlays(this)) status.text = "Разрешение наложения выдано. Нажмите «Показать»."
+        if (Settings.canDrawOverlays(this)) {
+            val paired = !getSharedPreferences("bridge", MODE_PRIVATE).getString("token", null).isNullOrBlank()
+            status.text = if (paired) "Телефон I-joy подключён. Нажмите «Показать»."
+            else "Разрешение наложения выдано. Введите IP и PIN из I-joy."
+        }
     }
 }
