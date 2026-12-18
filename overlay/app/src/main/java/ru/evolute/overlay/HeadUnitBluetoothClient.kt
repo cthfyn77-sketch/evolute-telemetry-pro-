@@ -8,72 +8,75 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.UUID
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicReference
 
-/** Persistent authenticated RFCOMM client. Wi-Fi remains available as fallback. */
+/** Bounded RFCOMM requests. Wi-Fi remains available as fallback. */
 class HeadUnitBluetoothClient(private val context: Context) {
-    @Volatile private var socket: BluetoothSocket? = null
-    @Volatile private var reader: BufferedReader? = null
-    @Volatile private var writer: java.io.BufferedWriter? = null
+    private val activeSocket = AtomicReference<BluetoothSocket?>(null)
 
-    @Synchronized
     fun pair(mac: String, pin: String): String {
-        connect(mac)
-        try {
-            val response = exchange(JSONObject().put("action", "pair").put("pin", pin))
-            if (!response.optBoolean("ok")) throw IllegalStateException("PIN Bluetooth не принят")
-            return response.getString("token")
-        } catch (error: Exception) {
-            close()
-            throw error
-        }
+        val response = exchangeWithTimeout(mac, JSONObject().put("action", "pair").put("pin", pin))
+        if (!response.optBoolean("ok")) throw IllegalStateException("PIN Bluetooth не принят")
+        return response.getString("token")
     }
 
-    @Synchronized
     fun fetch(mac: String, token: String): JSONObject {
-        connect(mac)
-        try {
-            val response = exchange(JSONObject().put("action", "state").put("token", token))
-            if (!response.optBoolean("ok")) throw IllegalStateException("Bluetooth: требуется сопряжение")
-            return response.getJSONObject("state")
+        val response = exchangeWithTimeout(mac, JSONObject().put("action", "state").put("token", token))
+        if (!response.optBoolean("ok")) throw IllegalStateException("Bluetooth: требуется сопряжение")
+        return response.getJSONObject("state")
+    }
+
+    private fun exchangeWithTimeout(mac: String, request: JSONObject): JSONObject {
+        val task = FutureTask<JSONObject> {
+            val adapter = BluetoothAdapter.getDefaultAdapter()
+                ?: throw IllegalStateException("Bluetooth отсутствует")
+            val device: BluetoothDevice = adapter.getRemoteDevice(mac)
+            runCatching { adapter.cancelDiscovery() }
+            val candidate = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+            activeSocket.set(candidate)
+            try {
+                candidate.connect()
+                val out = candidate.outputStream.bufferedWriter(Charsets.UTF_8)
+                val input = BufferedReader(InputStreamReader(candidate.inputStream, Charsets.UTF_8))
+                out.write(request.toString())
+                out.newLine()
+                out.flush()
+                val line = input.readLine()
+                    ?: throw IllegalStateException("Телефон закрыл Bluetooth-соединение")
+                JSONObject(line)
+            } finally {
+                activeSocket.compareAndSet(candidate, null)
+                runCatching { candidate.close() }
+            }
+        }
+        Thread(task, "OverlayBluetoothRequest").apply {
+            isDaemon = true
+            start()
+        }
+        return try {
+            task.get(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (timeout: TimeoutException) {
+            close()
+            task.cancel(true)
+            throw IllegalStateException("Тайм-аут Bluetooth (" + IO_TIMEOUT_SECONDS + " с)", timeout)
         } catch (error: Exception) {
             close()
-            throw error
+            task.cancel(true)
+            val cause = error.cause ?: error
+            if (cause is Exception) throw cause
+            throw IllegalStateException("Ошибка Bluetooth", cause)
         }
     }
 
-    @Synchronized
-    private fun connect(mac: String) {
-        if (socket?.isConnected == true) return
-        close()
-        val adapter = BluetoothAdapter.getDefaultAdapter()
-            ?: throw IllegalStateException("Bluetooth отсутствует")
-        val device: BluetoothDevice = adapter.getRemoteDevice(mac)
-        val candidate = device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-        candidate.connect()
-        socket = candidate
-        reader = BufferedReader(InputStreamReader(candidate.inputStream, Charsets.UTF_8))
-        writer = candidate.outputStream.bufferedWriter(Charsets.UTF_8)
-    }
-
-    private fun exchange(request: JSONObject): JSONObject {
-        val out = writer ?: throw IllegalStateException("Bluetooth не подключён")
-        val input = reader ?: throw IllegalStateException("Bluetooth не подключён")
-        out.write(request.toString())
-        out.newLine()
-        out.flush()
-        val line = input.readLine() ?: throw IllegalStateException("Телефон закрыл Bluetooth-соединение")
-        return JSONObject(line)
-    }
-
-    @Synchronized
     fun close() {
-        runCatching { socket?.close() }
-        socket = null
-        reader = null
-        writer = null
+        activeSocket.getAndSet(null)?.let { runCatching { it.close() } }
     }
 
     companion object {
         val SERVICE_UUID: UUID = UUID.fromString("6d3f2a10-8c4b-4e91-a2d7-5f6b8c9d0e11")
+        private const val IO_TIMEOUT_SECONDS = 7L
     }
 }
