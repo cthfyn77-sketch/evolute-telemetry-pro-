@@ -101,60 +101,94 @@ class OverlayService : Service() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(5), 0, dp(3))
+            setPadding(0, dp(5), 0, dp(5))
         }
+
+        // Left: compact consumption; the unit stays on one line.
         val consumptionColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
         }
         val consumption = TextView(this).apply {
             text = "16,8"
-            textSize = 31f
+            textSize = 21f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             includeFontPadding = false
         }
         val unit = TextView(this).apply {
-            text = "кВт·ч / 100 км"
-            textSize = 10f
+            text = "кВт·ч/100 км"
+            textSize = 8f
+            maxLines = 1
+            setSingleLine(true)
             setTextColor(0xFF9FB2C8.toInt())
-            setPadding(0, dp(1), 0, 0)
+            includeFontPadding = false
         }
         consumptionColumn.addView(consumption)
         consumptionColumn.addView(unit)
 
+        // Center: remaining estimated range is the dominant value.
+        val remainingColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(3), 0, dp(3), 0)
+        }
+        val remainingLabel = TextView(this).apply {
+            text = "ОСТАТОК ЗАПАСА"
+            textSize = 8f
+            letterSpacing = 0.035f
+            maxLines = 1
+            setTextColor(0xFF9FB2C8.toInt())
+            gravity = Gravity.CENTER
+        }
+        val remainingValue = TextView(this).apply {
+            text = "286"
+            textSize = 36f
+            maxLines = 1
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+        }
+        val remainingUnit = TextView(this).apply {
+            text = "км"
+            textSize = 10f
+            setTextColor(0xFF9FB2C8.toInt())
+            gravity = Gravity.CENTER
+        }
+        remainingColumn.addView(remainingLabel)
+        remainingColumn.addView(remainingValue)
+        remainingColumn.addView(remainingUnit)
+
+        // Right: each metric is kept on one line.
         val metrics = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), 0, 0, 0)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
         }
-        fun metric(labelText: String, valueText: String): LinearLayout {
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                val label = TextView(this@OverlayService).apply {
-                    text = labelText
-                    textSize = 10f
-                    setTextColor(0xFF8FA2B8.toInt())
-                }
-                val value = TextView(this@OverlayService).apply {
-                    text = valueText
-                    textSize = 13f
-                    setTextColor(0xFFEAF2FA.toInt())
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    gravity = Gravity.END
-                }
-                addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                addView(value)
-            }
+        fun metric(textValue: String): TextView = TextView(this).apply {
+            text = textValue
+            textSize = 10f
+            maxLines = 1
+            setSingleLine(true)
+            setTextColor(0xFFEAF2FA.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            includeFontPadding = false
         }
-        metrics.addView(metric("SOC", "82%"))
-        metrics.addView(metric("Пробег", "24,6 км").apply {
-            setPadding(0, dp(5), 0, 0)
+        metrics.addView(metric("SOC  8%"))
+        metrics.addView(metric("Пробег  24,6 км").apply {
+            setPadding(0, dp(7), 0, 0)
         })
 
-        content.addView(consumptionColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f))
-        content.addView(metrics, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(consumptionColumn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f
+        ))
+        content.addView(remainingColumn, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f
+        ))
+        content.addView(metrics, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f
+        ))
 
         val scaleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -163,13 +197,22 @@ class OverlayService : Service() {
         }
         val scale = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progress = 68
+            // Demonstration value: remaining range is measured against 350 km.
+            progress = ((286f / 350f) * 100f).roundToInt().coerceIn(0, 100)
             progressDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(4).toFloat()
-                setColor(0xFF25B9AD.toInt())
+                setColor(when {
+                    286f / 350f >= 0.60f -> 0xFF27B879.toInt()
+                    286f / 350f >= 0.30f -> 0xFFE5A83B.toInt()
+                    else -> 0xFFE05252.toInt()
+                })
             }
-            progressTintList = android.content.res.ColorStateList.valueOf(0xFF25B9AD.toInt())
+            progressTintList = android.content.res.ColorStateList.valueOf(when {
+                286f / 350f >= 0.60f -> 0xFF27B879.toInt()
+                286f / 350f >= 0.30f -> 0xFFE5A83B.toInt()
+                else -> 0xFFE05252.toInt()
+            })
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF344253.toInt())
         }
         scaleRow.addView(scale, LinearLayout.LayoutParams(0, dp(4), 1f))
@@ -179,7 +222,7 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val footerText = TextView(this).apply {
-            text = "ОСТАТОК SOC ПОЕЗДКИ"
+            text = "ЗАПАС ХОДА · 100% = 350 КМ"
             textSize = 8f
             letterSpacing = 0.06f
             setTextColor(0xFF73869C.toInt())
