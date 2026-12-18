@@ -157,6 +157,7 @@ class MainActivity : Activity() {
                     .apply()
                 runOnUiThread {
                     status.text = "Bluetooth подключён. Можно запускать виджет."
+                    startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_CHECK))
                     refreshDiagnostics()
                 }
             } catch (error: Exception) {
@@ -182,6 +183,7 @@ class MainActivity : Activity() {
                     .apply()
                 runOnUiThread {
                     status.text = "Wi-Fi подключён как резервный канал."
+                    startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_CHECK))
                     refreshDiagnostics()
                 }
             } catch (error: Exception) {
