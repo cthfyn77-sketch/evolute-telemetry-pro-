@@ -43,6 +43,8 @@ class OverlayService : Service() {
     private var socMetricView: TextView? = null
     private var tripMetricView: TextView? = null
     private var rangeScaleView: ProgressBar? = null
+    private var connectionStatusView: TextView? = null
+    private val bluetoothClient by lazy { HeadUnitBluetoothClient(applicationContext) }
 
     override fun onCreate() {
         super.onCreate()
@@ -54,6 +56,7 @@ class OverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_HIDE -> hideWidget()
+            ACTION_CHECK -> startPolling()
             else -> {
                 startForeground(NOTIFICATION_ID, buildNotification())
                 showWidget()
@@ -110,7 +113,19 @@ class OverlayService : Service() {
             setPadding(dp(9), 0, dp(3), 0)
             setOnClickListener { hideWidget() }
         }
+        connectionStatusView = TextView(this).apply {
+            text = "●"
+            textSize = 14f
+            setTextColor(0xFFE5A83B.toInt())
+            setPadding(dp(8), 0, dp(8), 0)
+            contentDescription = "Открыть диагностику связи с I-joy"
+            setOnClickListener {
+                val open = Intent(this@OverlayService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(open)
+            }
+        }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(connectionStatusView)
         header.addView(close)
 
         val content = LinearLayout(this).apply {
@@ -326,15 +341,51 @@ class OverlayService : Service() {
     private fun startPolling() {
         stopPolling()
         val prefs = getSharedPreferences("bridge", MODE_PRIVATE)
-        val host = prefs.getString("host", null) ?: return
-        val token = prefs.getString("token", null) ?: return
+        val token = prefs.getString("token", null)
+        val host = prefs.getString("host", null)
+        val mac = prefs.getString("bt_mac", null)
+        if (token.isNullOrBlank() || (host.isNullOrBlank() && mac.isNullOrBlank())) {
+            prefs.edit().putString("diag_status", "Телефон I-joy не сопряжён").apply()
+            connectionStatusView?.setTextColor(0xFFE5A83B.toInt())
+            return
+        }
         poller = Executors.newSingleThreadScheduledExecutor().also { executor ->
             executor.scheduleWithFixedDelay({
+                val startedAt = System.currentTimeMillis()
                 try {
-                    val state = HeadUnitApi.fetch(host, token)
-                    mainHandler.post { renderState(state) }
-                } catch (_: Exception) {
-                    // Keep the last valid values visible during a short network interruption.
+                    var transport = "Bluetooth"
+                    val state = if (!mac.isNullOrBlank()) {
+                        try {
+                            bluetoothClient.fetch(mac, token)
+                        } catch (btError: Exception) {
+                            if (host.isNullOrBlank()) throw btError
+                            transport = "Wi-Fi"
+                            HeadUnitApi.fetch(host, token)
+                        }
+                    } else {
+                        transport = "Wi-Fi"
+                        HeadUnitApi.fetch(host!!, token)
+                    }
+                    val now = System.currentTimeMillis()
+                    prefs.edit()
+                        .putString("diag_status", "Данные Core получены")
+                        .putString("diag_transport", transport)
+                        .putString("diag_error", "")
+                        .putLong("diag_success_ms", now)
+                        .putLong("diag_latency_ms", now - startedAt)
+                        .putLong("diag_state_timestamp", state.optLong("timestampMs", 0L))
+                        .apply()
+                    mainHandler.post {
+                        renderState(state)
+                        connectionStatusView?.setTextColor(0xFF27B879.toInt())
+                    }
+                } catch (error: Exception) {
+                    prefs.edit()
+                        .putString("diag_status", "Нет связи с I-joy")
+                        .putString("diag_error", error.message ?: error.javaClass.simpleName)
+                        .putLong("diag_latency_ms", System.currentTimeMillis() - startedAt)
+                        .apply()
+                    mainHandler.post { connectionStatusView?.setTextColor(0xFFE05252.toInt()) }
                 }
             }, 0, 1, TimeUnit.SECONDS)
         }
@@ -375,6 +426,7 @@ class OverlayService : Service() {
 
     private fun hideWidget() {
         stopPolling()
+        bluetoothClient.close()
         widget?.let { runCatching { windowManager.removeView(it) } }
         widget = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -417,6 +469,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         stopPolling()
+        bluetoothClient.close()
         widget?.let { runCatching { windowManager.removeView(it) } }
         widget = null
         super.onDestroy()
@@ -427,6 +480,7 @@ class OverlayService : Service() {
     companion object {
         const val ACTION_SHOW = "ru.evolute.overlay.SHOW"
         const val ACTION_HIDE = "ru.evolute.overlay.HIDE"
+        const val ACTION_CHECK = "ru.evolute.overlay.CHECK_CONNECTION"
         private const val CHANNEL_ID = "evolute_overlay"
         private const val NOTIFICATION_ID = 71
     }
