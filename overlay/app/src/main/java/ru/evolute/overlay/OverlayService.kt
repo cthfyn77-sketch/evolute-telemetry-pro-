@@ -137,7 +137,7 @@ class OverlayService : Service() {
             setTextColor(0xFF9FB2C8.toInt())
             includeFontPadding = false
         }
-        consumptionColumn.addView(consumptionValueView)
+        consumptionColumn.addView(consumptionValueView!!)
         consumptionColumn.addView(unit)
 
         // Center: remaining estimated range is the dominant value.
@@ -170,7 +170,7 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
         }
         remainingColumn.addView(remainingLabel)
-        remainingColumn.addView(remainingValueView)
+        remainingColumn.addView(remainingValueView!!)
         remainingColumn.addView(remainingUnit)
 
         // Right: each metric is kept on one line.
@@ -190,8 +190,8 @@ class OverlayService : Service() {
         }
         socMetricView = metric("SOC  —%")
         tripMetricView = metric("Пробег  — км").apply { setPadding(0, dp(7), 0, 0) }
-        metrics.addView(socMetricView)
-        metrics.addView(tripMetricView)
+        metrics.addView(socMetricView!!)
+        metrics.addView(tripMetricView!!)
 
         content.addView(consumptionColumn, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f
@@ -219,7 +219,7 @@ class OverlayService : Service() {
             progressTintList = android.content.res.ColorStateList.valueOf(0xFF27B879.toInt())
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF344253.toInt())
         }
-        scaleRow.addView(rangeScaleView, LinearLayout.LayoutParams(0, dp(4), 1f))
+        scaleRow.addView(rangeScaleView!!, LinearLayout.LayoutParams(0, dp(4), 1f))
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
