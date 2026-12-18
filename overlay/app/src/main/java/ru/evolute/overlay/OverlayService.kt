@@ -54,13 +54,11 @@ class OverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_HIDE -> hideWidget()
-            ACTION_CHECK -> startPolling()
-            else -> {
-                startForeground(NOTIFICATION_ID, buildNotification())
-                showWidget()
-            }
+        if (intent?.action == ACTION_HIDE) {
+            hideWidget()
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification())
+            if (intent?.action == ACTION_CHECK) startPolling() else showWidget()
         }
         return START_STICKY
     }
