@@ -17,17 +17,22 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var widget: View? = null
     private lateinit var params: WindowManager.LayoutParams
+    private var density = 1f
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        density = resources.displayMetrics.density
         createNotificationChannel()
     }
 
@@ -42,68 +47,161 @@ class OverlayService : Service() {
         return START_STICKY
     }
 
+    private fun dp(value: Int) = (value * density).roundToInt()
+
     private fun showWidget() {
         if (widget != null || !android.provider.Settings.canDrawOverlays(this)) return
 
-        val density = resources.displayMetrics.density
         val prefs = getSharedPreferences("overlay", MODE_PRIVATE)
         params = WindowManager.LayoutParams(
-            (214 * density).roundToInt(),
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            prefs.getInt("width", dp(270)).coerceIn(dp(210), dp(520)),
+            prefs.getInt("height", dp(142)).coerceIn(dp(116), dp(300)),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = prefs.getInt("x", (24 * density).roundToInt())
-            y = prefs.getInt("y", (100 * density).roundToInt())
+            x = prefs.getInt("x", dp(24))
+            y = prefs.getInt("y", dp(100))
         }
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((14 * density).roundToInt(), (10 * density).roundToInt(), (10 * density).roundToInt(), (10 * density).roundToInt())
+            setPadding(dp(13), dp(9), dp(9), dp(8))
             background = GradientDrawable().apply {
-                setColor(0xE619202B.toInt())
-                cornerRadius = 16 * density
-                setStroke((1 * density).roundToInt(), 0xFF65758B.toInt())
+                setColor(0xF0141B27.toInt())
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), 0xFF3B526B.toInt())
             }
         }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val label = TextView(this).apply {
-            text = "EVOLUTE  •  TEST"
-            textSize = 12f
-            setTextColor(0xFFB8C7DA.toInt())
-            typeface = Typeface.DEFAULT_BOLD
+        val title = TextView(this).apply {
+            text = "НАКОПИТЕЛЬНЫЙ РАСХОД"
+            textSize = 10f
+            letterSpacing = 0.045f
+            setTextColor(0xFF9FB2C8.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
         }
         val close = TextView(this).apply {
             text = "×"
-            textSize = 22f
-            setTextColor(Color.WHITE)
+            textSize = 21f
+            setTextColor(0xFFDAE4F0.toInt())
             gravity = Gravity.CENTER
-            setPadding((8 * density).roundToInt(), 0, (4 * density).roundToInt(), 0)
+            setPadding(dp(9), 0, dp(3), 0)
             setOnClickListener { hideWidget() }
         }
-        header.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(close)
-        val test = TextView(this).apply {
-            text = "OVERLAY ACTIVE"
-            textSize = 17f
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, dp(3))
+        }
+        val consumptionColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val consumption = TextView(this).apply {
+            text = "16,8"
+            textSize = 31f
             setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, (7 * density).roundToInt(), 0, 0)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            includeFontPadding = false
         }
-        val hint = TextView(this).apply {
-            text = "Перетащите за верхнюю строку"
+        val unit = TextView(this).apply {
+            text = "кВт·ч / 100 км"
             textSize = 10f
-            setTextColor(0xFF9BA9BA.toInt())
-            setPadding(0, (3 * density).roundToInt(), 0, 0)
+            setTextColor(0xFF9FB2C8.toInt())
+            setPadding(0, dp(1), 0, 0)
         }
+        consumptionColumn.addView(consumption)
+        consumptionColumn.addView(unit)
+
+        val metrics = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        fun metric(labelText: String, valueText: String): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val label = TextView(this@OverlayService).apply {
+                    text = labelText
+                    textSize = 10f
+                    setTextColor(0xFF8FA2B8.toInt())
+                }
+                val value = TextView(this@OverlayService).apply {
+                    text = valueText
+                    textSize = 13f
+                    setTextColor(0xFFEAF2FA.toInt())
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    gravity = Gravity.END
+                }
+                addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(value)
+            }
+        }
+        metrics.addView(metric("SOC", "82%"))
+        metrics.addView(metric("Пробег", "24,6 км").apply {
+            setPadding(0, dp(5), 0, 0)
+        })
+
+        content.addView(consumptionColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f))
+        content.addView(metrics, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val scaleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), dp(2), 0)
+        }
+        val scale = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 68
+            progressDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(4).toFloat()
+                setColor(0xFF25B9AD.toInt())
+            }
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF25B9AD.toInt())
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF344253.toInt())
+        }
+        scaleRow.addView(scale, LinearLayout.LayoutParams(0, dp(4), 1f))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val footerText = TextView(this).apply {
+            text = "ОСТАТОК SOC ПОЕЗДКИ"
+            textSize = 8f
+            letterSpacing = 0.06f
+            setTextColor(0xFF73869C.toInt())
+            setPadding(0, dp(4), 0, 0)
+        }
+        val resize = TextView(this).apply {
+            text = "◢"
+            textSize = 15f
+            setTextColor(0xFF7890A9.toInt())
+            gravity = Gravity.BOTTOM or Gravity.END
+            setPadding(dp(12), dp(2), dp(1), 0)
+            contentDescription = "Изменить размер виджета"
+        }
+        footer.addView(footerText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        footer.addView(resize)
+
         panel.addView(header)
-        panel.addView(test)
-        panel.addView(hint)
+        panel.addView(content, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        panel.addView(scaleRow)
+        panel.addView(footer)
 
         var downX = 0f
         var downY = 0f
@@ -112,10 +210,8 @@ class OverlayService : Service() {
         header.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX
-                    downY = event.rawY
-                    startX = params.x
-                    startY = params.y
+                    downX = event.rawX; downY = event.rawY
+                    startX = params.x; startY = params.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -125,8 +221,35 @@ class OverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    getSharedPreferences("overlay", MODE_PRIVATE).edit()
-                        .putInt("x", params.x).putInt("y", params.y).apply()
+                    prefs.edit().putInt("x", params.x).putInt("y", params.y).apply()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        var resizeRawX = 0f
+        var resizeRawY = 0f
+        var startWidth = params.width
+        var startHeight = params.height
+        resize.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    resizeRawX = event.rawX; resizeRawY = event.rawY
+                    startWidth = params.width; startHeight = params.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val metrics = resources.displayMetrics
+                    val maxWidth = (metrics.widthPixels * 0.85f).roundToInt()
+                    val maxHeight = (metrics.heightPixels * 0.65f).roundToInt()
+                    params.width = (startWidth + event.rawX - resizeRawX).roundToInt().coerceIn(dp(210), maxWidth)
+                    params.height = (startHeight + event.rawY - resizeRawY).roundToInt().coerceIn(dp(116), maxHeight)
+                    runCatching { windowManager.updateViewLayout(panel, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    prefs.edit().putInt("width", params.width).putInt("height", params.height).apply()
                     true
                 }
                 else -> false
@@ -152,7 +275,7 @@ class OverlayService : Service() {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("Evolute Overlay")
-                .setContentText("Тестовый виджет активен")
+                .setContentText("Виджет накопительного расхода активен")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -161,7 +284,7 @@ class OverlayService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setContentTitle("Evolute Overlay")
-                .setContentText("Тестовый виджет активен")
+                .setContentText("Виджет накопительного расхода активен")
                 .setSmallIcon(android.R.drawable.ic_menu_view)
                 .setContentIntent(open)
                 .setOngoing(true)
