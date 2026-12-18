@@ -1,7 +1,7 @@
 name: Evolute Overlay Test APK
 on:
   push:
-    branches: [ 'work/evolute-overlay-standalone', 'feature/headunit-bridge-client' ]
+    branches: [ 'work/evolute-overlay-standalone', 'feature/headunit-bridge-client', 'feature/overlay-bluetooth-diagnostics' ]
     paths:
       - 'overlay/**'
       - '.github/workflows/overlay-android.yml'
