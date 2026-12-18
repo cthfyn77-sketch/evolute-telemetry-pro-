@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.IBinder
 import android.os.Handler
@@ -208,13 +210,25 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(4), dp(2), 0)
         }
+        val scaleBackground = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(4).toFloat()
+            setColor(0xFF344253.toInt())
+        }
+        val scaleProgress = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(4).toFloat()
+            setColor(0xFF27B879.toInt())
+        }
         rangeScaleView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
-            progressDrawable = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(4).toFloat()
-                setColor(0xFF344253.toInt())
+            progressDrawable = LayerDrawable(arrayOf(
+                scaleBackground,
+                ClipDrawable(scaleProgress, Gravity.START, ClipDrawable.HORIZONTAL)
+            )).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
             }
             progressTintList = android.content.res.ColorStateList.valueOf(0xFF27B879.toInt())
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF344253.toInt())
