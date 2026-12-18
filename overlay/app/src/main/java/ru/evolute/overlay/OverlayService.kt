@@ -359,7 +359,7 @@ class OverlayService : Service() {
         val spent = number("socSpent")
         val distance = number("tripDistanceKm")
         remainingValueView?.text = range?.let { it.roundToInt().toString() } ?: "—"
-        socMetricView?.text = "SOC  ${fmt(spent)}%"
+        socMetricView?.text = "SOC  ${fmt(number("soc"))}%"
         tripMetricView?.text = "Пробег  ${fmt(distance)} км"
 
         val fraction = ((range ?: 0.0) / 350.0).coerceIn(0.0, 1.0)
