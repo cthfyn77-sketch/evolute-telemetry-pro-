@@ -356,7 +356,6 @@ class OverlayService : Service() {
 
         consumptionValueView?.text = fmt(number("consumptionKwhPer100Km"))
         val range = number("remainingRangeKm")
-        val spent = number("socSpent")
         val distance = number("tripDistanceKm")
         remainingValueView?.text = range?.let { it.roundToInt().toString() } ?: "—"
         socMetricView?.text = "SOC  ${fmt(number("soc"))}%"
