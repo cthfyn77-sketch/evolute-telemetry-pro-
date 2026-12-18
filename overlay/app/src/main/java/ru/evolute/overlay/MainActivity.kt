@@ -8,11 +8,14 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var hostInput: EditText
+    private lateinit var pinInput: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,7 +32,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Проверка плавающего окна поверх Android Auto"
+            text = "Введите IP и PIN из I-joy для подключения"
             textSize = 15f
             setTextColor(0xFFB8C0CC.toInt())
             gravity = Gravity.CENTER
@@ -46,11 +49,56 @@ class MainActivity : Activity() {
                 status.text = "Виджет скрыт"
             }
         }
+        hostInput = EditText(this).apply {
+            hint = "IP телефона, например 192.168.1.10"
+            setSingleLine(true)
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF8996A8.toInt())
+            setPadding(18, 10, 18, 10)
+            setText(getSharedPreferences("bridge", MODE_PRIVATE).getString("host", ""))
+        }
+        pinInput = EditText(this).apply {
+            hint = "PIN из I-joy"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF8996A8.toInt())
+            setPadding(18, 10, 18, 10)
+        }
+        val pair = Button(this).apply {
+            text = "Подключить телефон I-joy"
+            setOnClickListener { pairPhone() }
+        }
         root.addView(title)
         root.addView(status)
+        root.addView(hostInput)
+        root.addView(pinInput)
+        root.addView(pair)
         root.addView(start)
         root.addView(stop)
         setContentView(root)
+    }
+
+    private fun pairPhone() {
+        val host = hostInput.text.toString().trim()
+        val pin = pinInput.text.toString().trim()
+        if (host.isBlank() || pin.length != 6) {
+            status.text = "Введите IP телефона и шестизначный PIN из I-joy."
+            return
+        }
+        status.text = "Подключаемся к телефону…"
+        Thread {
+            try {
+                val token = HeadUnitApi.pair(host, pin)
+                getSharedPreferences("bridge", MODE_PRIVATE).edit()
+                    .putString("host", host)
+                    .putString("token", token)
+                    .apply()
+                runOnUiThread { status.text = "Телефон подключён. Можно запускать виджет." }
+            } catch (error: Exception) {
+                runOnUiThread { status.text = "Ошибка связи: ${error.message ?: "нет ответа"}" }
+            }
+        }.start()
     }
 
     private fun showOverlay() {
