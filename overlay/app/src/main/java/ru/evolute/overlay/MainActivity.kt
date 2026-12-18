@@ -149,7 +149,8 @@ class MainActivity : Activity() {
         status.text = "Сопрягаемся с телефоном по Bluetooth…"
         Thread {
             try {
-                val token = HeadUnitBluetoothClient(applicationContext).pair(mac, pin)
+                val client = HeadUnitBluetoothClient(applicationContext)
+                val token = try { client.pair(mac, pin) } finally { client.close() }
                 getSharedPreferences("bridge", MODE_PRIVATE).edit()
                     .putString("bt_mac", mac)
                     .putString("token", token)
