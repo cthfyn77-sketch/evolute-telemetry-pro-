@@ -220,7 +220,8 @@ class MainActivity : Activity() {
             append("Канал: ${prefs.getString("diag_transport", "—")}\n")
             append("Последний ответ канала: $age\n")
             val dataAge = prefs.getLong("diag_data_age_ms", -1L)
-            append("Возраст телеметрии Core: " + if (dataAge >= 0L) "${dataAge / 1000L} с" else "не определён" + "\n")
+            val dataAgeLabel = if (dataAge >= 0L) "${dataAge / 1000L} с" else "не определён"
+            append("Возраст телеметрии Core: $dataAgeLabel\n")
             append("Время ответа: ${prefs.getLong("diag_latency_ms", 0L)} мс\n")
             val error = prefs.getString("diag_error", "").orEmpty()
             if (error.isNotBlank()) append("Ошибка: $error")
