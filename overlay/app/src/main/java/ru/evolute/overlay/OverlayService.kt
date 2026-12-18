@@ -365,17 +365,31 @@ class OverlayService : Service() {
                         HeadUnitApi.fetch(host!!, token)
                     }
                     val now = System.currentTimeMillis()
+                    val stateTimestamp = state.optLong("timestampMs", 0L)
+                    val dataAgeMs = if (stateTimestamp > 0L) now - stateTimestamp else Long.MAX_VALUE
+                    val timestampValid = stateTimestamp > 0L && dataAgeMs >= -5_000L
+                    val dataFresh = state.optBoolean("available", false) &&
+                        timestampValid && dataAgeMs <= MAX_DATA_AGE_MS
+                    val status = when {
+                        !state.optBoolean("available", false) -> "Связь есть, Core пока недоступен"
+                        !timestampValid -> "Связь есть, время данных не определено"
+                        dataAgeMs > MAX_DATA_AGE_MS -> "Связь есть, данные устарели"
+                        else -> "Данные Core актуальны"
+                    }
                     prefs.edit()
-                        .putString("diag_status", "Данные Core получены")
+                        .putString("diag_status", status)
                         .putString("diag_transport", transport)
                         .putString("diag_error", "")
                         .putLong("diag_success_ms", now)
                         .putLong("diag_latency_ms", now - startedAt)
-                        .putLong("diag_state_timestamp", state.optLong("timestampMs", 0L))
+                        .putLong("diag_state_timestamp", stateTimestamp)
+                        .putLong("diag_data_age_ms", if (timestampValid) dataAgeMs.coerceAtLeast(0L) else -1L)
                         .apply()
                     mainHandler.post {
-                        renderState(state)
-                        connectionStatusView?.setTextColor(0xFF27B879.toInt())
+                        if (dataFresh) renderState(state)
+                        connectionStatusView?.setTextColor(
+                            if (dataFresh) 0xFF27B879.toInt() else 0xFFE5A83B.toInt()
+                        )
                     }
                 } catch (error: Exception) {
                     prefs.edit()
@@ -481,5 +495,6 @@ class OverlayService : Service() {
         const val ACTION_CHECK = "ru.evolute.overlay.CHECK_CONNECTION"
         private const val CHANNEL_ID = "evolute_overlay"
         private const val NOTIFICATION_ID = 71
+        private const val MAX_DATA_AGE_MS = 45_000L
     }
 }
