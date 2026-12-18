@@ -12,6 +12,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -22,12 +24,23 @@ import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var widget: View? = null
     private lateinit var params: WindowManager.LayoutParams
     private var density = 1f
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var poller: ScheduledExecutorService? = null
+    private var consumptionValueView: TextView? = null
+    private var remainingValueView: TextView? = null
+    private var socMetricView: TextView? = null
+    private var tripMetricView: TextView? = null
+    private var rangeScaleView: ProgressBar? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -109,8 +122,8 @@ class OverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
         }
-        val consumption = TextView(this).apply {
-            text = "16,8"
+        consumptionValueView = TextView(this).apply {
+            text = "—"
             textSize = 21f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -124,7 +137,7 @@ class OverlayService : Service() {
             setTextColor(0xFF9FB2C8.toInt())
             includeFontPadding = false
         }
-        consumptionColumn.addView(consumption)
+        consumptionColumn.addView(consumptionValueView)
         consumptionColumn.addView(unit)
 
         // Center: remaining estimated range is the dominant value.
@@ -141,8 +154,8 @@ class OverlayService : Service() {
             setTextColor(0xFF9FB2C8.toInt())
             gravity = Gravity.CENTER
         }
-        val remainingValue = TextView(this).apply {
-            text = "286"
+        remainingValueView = TextView(this).apply {
+            text = "—"
             textSize = 36f
             maxLines = 1
             setTextColor(Color.WHITE)
@@ -157,7 +170,7 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
         }
         remainingColumn.addView(remainingLabel)
-        remainingColumn.addView(remainingValue)
+        remainingColumn.addView(remainingValueView)
         remainingColumn.addView(remainingUnit)
 
         // Right: each metric is kept on one line.
@@ -175,10 +188,10 @@ class OverlayService : Service() {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             includeFontPadding = false
         }
-        metrics.addView(metric("SOC  8%"))
-        metrics.addView(metric("Пробег  24,6 км").apply {
-            setPadding(0, dp(7), 0, 0)
-        })
+        socMetricView = metric("SOC  —%")
+        tripMetricView = metric("Пробег  — км").apply { setPadding(0, dp(7), 0, 0) }
+        metrics.addView(socMetricView)
+        metrics.addView(tripMetricView)
 
         content.addView(consumptionColumn, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f
@@ -195,27 +208,18 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(4), dp(2), 0)
         }
-        val scale = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        rangeScaleView = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            // Demonstration value: remaining range is measured against 350 km.
-            progress = ((286f / 350f) * 100f).roundToInt().coerceIn(0, 100)
+            progress = 0
             progressDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(4).toFloat()
-                setColor(when {
-                    286f / 350f >= 0.60f -> 0xFF27B879.toInt()
-                    286f / 350f >= 0.30f -> 0xFFE5A83B.toInt()
-                    else -> 0xFFE05252.toInt()
-                })
+                setColor(0xFF344253.toInt())
             }
-            progressTintList = android.content.res.ColorStateList.valueOf(when {
-                286f / 350f >= 0.60f -> 0xFF27B879.toInt()
-                286f / 350f >= 0.30f -> 0xFFE5A83B.toInt()
-                else -> 0xFFE05252.toInt()
-            })
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF27B879.toInt())
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF344253.toInt())
         }
-        scaleRow.addView(scale, LinearLayout.LayoutParams(0, dp(4), 1f))
+        scaleRow.addView(rangeScaleView, LinearLayout.LayoutParams(0, dp(4), 1f))
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -300,10 +304,64 @@ class OverlayService : Service() {
         }
 
         widget = panel
-        runCatching { windowManager.addView(panel, params) }.onFailure { widget = null }
+        runCatching { windowManager.addView(panel, params) }
+            .onFailure { widget = null }
+            .onSuccess { startPolling() }
+    }
+
+    private fun startPolling() {
+        stopPolling()
+        val prefs = getSharedPreferences("bridge", MODE_PRIVATE)
+        val host = prefs.getString("host", null) ?: return
+        val token = prefs.getString("token", null) ?: return
+        poller = Executors.newSingleThreadScheduledExecutor().also { executor ->
+            executor.scheduleWithFixedDelay({
+                try {
+                    val state = HeadUnitApi.fetch(host, token)
+                    mainHandler.post { renderState(state) }
+                } catch (_: Exception) {
+                    // Keep the last valid values visible during a short network interruption.
+                }
+            }, 0, 1, TimeUnit.SECONDS)
+        }
+    }
+
+    private fun stopPolling() {
+        poller?.shutdownNow()
+        poller = null
+    }
+
+    private fun renderState(state: org.json.JSONObject) {
+        if (widget == null) return
+        fun number(key: String): Double? =
+            if (state.isNull(key) || !state.has(key)) null
+            else state.optDouble(key, Double.NaN).takeIf { it.isFinite() }
+        fun fmt(value: Double?): String = value?.let {
+            String.format(Locale("ru", "RU"), "%.1f", it)
+        } ?: "—"
+
+        consumptionValueView?.text = fmt(number("consumptionKwhPer100Km"))
+        val range = number("remainingRangeKm")
+        val spent = number("socSpent")
+        val distance = number("tripDistanceKm")
+        remainingValueView?.text = range?.let { it.roundToInt().toString() } ?: "—"
+        socMetricView?.text = "SOC  ${fmt(spent)}%"
+        tripMetricView?.text = "Пробег  ${fmt(distance)} км"
+
+        val fraction = ((range ?: 0.0) / 350.0).coerceIn(0.0, 1.0)
+        val color = when {
+            fraction >= 0.60 -> 0xFF27B879.toInt()
+            fraction >= 0.30 -> 0xFFE5A83B.toInt()
+            else -> 0xFFE05252.toInt()
+        }
+        rangeScaleView?.apply {
+            progress = (fraction * 100.0).roundToInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(color)
+        }
     }
 
     private fun hideWidget() {
+        stopPolling()
         widget?.let { runCatching { windowManager.removeView(it) } }
         widget = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -345,6 +403,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        stopPolling()
         widget?.let { runCatching { windowManager.removeView(it) } }
         widget = null
         super.onDestroy()
