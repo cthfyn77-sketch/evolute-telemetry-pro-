@@ -18,17 +18,27 @@ class HeadUnitBluetoothClient(private val context: Context) {
     @Synchronized
     fun pair(mac: String, pin: String): String {
         connect(mac)
-        val response = exchange(JSONObject().put("action", "pair").put("pin", pin))
-        if (!response.optBoolean("ok")) throw IllegalStateException("PIN Bluetooth не принят")
-        return response.getString("token")
+        try {
+            val response = exchange(JSONObject().put("action", "pair").put("pin", pin))
+            if (!response.optBoolean("ok")) throw IllegalStateException("PIN Bluetooth не принят")
+            return response.getString("token")
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
     }
 
     @Synchronized
     fun fetch(mac: String, token: String): JSONObject {
         connect(mac)
-        val response = exchange(JSONObject().put("action", "state").put("token", token))
-        if (!response.optBoolean("ok")) throw IllegalStateException("Bluetooth: требуется сопряжение")
-        return response.getJSONObject("state")
+        try {
+            val response = exchange(JSONObject().put("action", "state").put("token", token))
+            if (!response.optBoolean("ok")) throw IllegalStateException("Bluetooth: требуется сопряжение")
+            return response.getJSONObject("state")
+        } catch (error: Exception) {
+            close()
+            throw error
+        }
     }
 
     @Synchronized
