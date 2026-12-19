@@ -241,6 +241,20 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshDiagnostics()
+
+        // Also restore the overlay when the user returns from Android's
+        // "display over other apps" permission screen or opens the app later.
+        val bridge = getSharedPreferences("bridge", MODE_PRIVATE)
+        val token = bridge.getString("token", null)
+        val mac = bridge.getString("bt_mac", null)
+        val host = bridge.getString("host", null)
+        if (!token.isNullOrBlank() && (!mac.isNullOrBlank() || !host.isNullOrBlank()) &&
+            Settings.canDrawOverlays(this)
+        ) {
+            val start = Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_SHOW)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(start)
+            else startService(start)
+        }
     }
 
     companion object {
