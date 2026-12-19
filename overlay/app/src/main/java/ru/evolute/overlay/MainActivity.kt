@@ -157,8 +157,7 @@ class MainActivity : Activity() {
                     .putString("diag_status", "Bluetooth сопряжён")
                     .apply()
                 runOnUiThread {
-                    status.text = "Bluetooth подключён. Можно запускать виджет."
-                    startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_CHECK))
+                    launchWidgetAfterPair()
                     refreshDiagnostics()
                 }
             } catch (error: Exception) {
@@ -183,14 +182,25 @@ class MainActivity : Activity() {
                     .putString("token", token)
                     .apply()
                 runOnUiThread {
-                    status.text = "Wi-Fi подключён как резервный канал."
-                    startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_CHECK))
+                    launchWidgetAfterPair()
                     refreshDiagnostics()
                 }
             } catch (error: Exception) {
                 runOnUiThread { status.text = "Ошибка Wi-Fi: ${error.message ?: "нет ответа"}" }
             }
         }.start()
+    }
+
+    private fun launchWidgetAfterPair() {
+        if (!Settings.canDrawOverlays(this)) {
+            status.text = "Связь сохранена. Разрешите Overlay показываться поверх других окон — затем виджет запустится автоматически."
+            val settingsIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            startActivity(settingsIntent)
+            return
+        }
+        val intent = Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_SHOW)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        status.text = "I-joy подключён. Плавающий виджет запущен; переподключение будет автоматическим."
     }
 
     private fun showOverlay() {
