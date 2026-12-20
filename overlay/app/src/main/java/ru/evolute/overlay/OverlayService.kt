@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -40,8 +43,10 @@ class OverlayService : Service() {
     private var poller: ScheduledExecutorService? = null
     private var consumptionValueView: TextView? = null
     private var remainingValueView: TextView? = null
-    private var socMetricView: TextView? = null
-    private var tripMetricView: TextView? = null
+    private var socValueView: TextView? = null
+    private var tripValueView: TextView? = null
+    private var vehicleStatusView: TextView? = null
+    private var vehicleIconView: VehicleStatusIconView? = null
     private var rangeScaleView: ProgressBar? = null
     private var connectionStatusView: TextView? = null
     private val bluetoothClient by lazy { HeadUnitBluetoothClient(applicationContext) }
@@ -103,6 +108,19 @@ class OverlayService : Service() {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
         }
+        vehicleStatusView = TextView(this).apply {
+            text = "—"
+            textSize = 8f
+            maxLines = 1
+            setSingleLine(true)
+            setTextColor(0xFF9FB2C8.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(dp(3), 0, dp(3), 0)
+            includeFontPadding = false
+        }
+        vehicleIconView = VehicleStatusIconView(this).apply {
+            contentDescription = "Автомобиль: цвет показывает связь с I-joy"
+        }
         val close = TextView(this).apply {
             text = "×"
             textSize = 21f
@@ -123,6 +141,8 @@ class OverlayService : Service() {
             }
         }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(vehicleStatusView)
+        header.addView(vehicleIconView, LinearLayout.LayoutParams(dp(27), dp(19)))
         header.addView(connectionStatusView)
         header.addView(close)
 
@@ -193,20 +213,38 @@ class OverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
         }
-        fun metric(textValue: String): TextView = TextView(this).apply {
-            text = textValue
-            textSize = 10f
-            maxLines = 1
-            setSingleLine(true)
-            setTextColor(0xFFEAF2FA.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            includeFontPadding = false
+        fun metricRow(label: String, assignValue: (TextView) -> Unit): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val labelView = TextView(this).apply {
+                text = label
+                textSize = 9f
+                maxLines = 1
+                setSingleLine(true)
+                setTextColor(0xFF9FB2C8.toInt())
+                includeFontPadding = false
+            }
+            val valueView = TextView(this).apply {
+                text = "—"
+                textSize = 15f
+                maxLines = 1
+                setSingleLine(true)
+                setTextColor(0xFFEAF2FA.toInt())
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                includeFontPadding = false
+            }
+            assignValue(valueView)
+            row.addView(labelView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(valueView)
+            return row
         }
-        socMetricView = metric("SOC  —%")
-        tripMetricView = metric("Пробег  — км").apply { setPadding(0, dp(7), 0, 0) }
-        metrics.addView(socMetricView!!)
-        metrics.addView(tripMetricView!!)
+        metrics.addView(metricRow("SOC") { socValueView = it })
+        metrics.addView(
+            metricRow("Пробег") { tripValueView = it }.apply { setPadding(0, dp(7), 0, 0) }
+        )
 
         content.addView(consumptionColumn, LinearLayout.LayoutParams(
             0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f
@@ -387,6 +425,7 @@ class OverlayService : Service() {
                         .apply()
                     mainHandler.post {
                         if (dataFresh) renderState(state)
+                        else vehicleIconView?.connected = false
                         connectionStatusView?.setTextColor(
                             if (dataFresh) 0xFF27B879.toInt() else 0xFFE5A83B.toInt()
                         )
@@ -397,7 +436,10 @@ class OverlayService : Service() {
                         .putString("diag_error", error.message ?: error.javaClass.simpleName)
                         .putLong("diag_latency_ms", System.currentTimeMillis() - startedAt)
                         .apply()
-                    mainHandler.post { connectionStatusView?.setTextColor(0xFFE05252.toInt()) }
+                    mainHandler.post {
+                        connectionStatusView?.setTextColor(0xFFE05252.toInt())
+                        vehicleIconView?.connected = false
+                    }
                 }
             }, 0, 1, TimeUnit.SECONDS)
         }
@@ -421,8 +463,14 @@ class OverlayService : Service() {
         val range = number("remainingRangeKm")
         val distance = number("tripDistanceKm")
         remainingValueView?.text = range?.let { it.roundToInt().toString() } ?: "—"
-        socMetricView?.text = "SOC  ${fmt(number("socSpent"))}%"
-        tripMetricView?.text = "Пробег  ${fmt(distance)} км"
+        socValueView?.text = "${fmt(number("socSpent"))}%"
+        tripValueView?.text = "${fmt(distance)} км"
+        vehicleStatusView?.text = when {
+            state.optBoolean("charging", false) -> "Зарядка"
+            state.optBoolean("tripActive", false) -> "В пути"
+            else -> "Стоянка"
+        }
+        vehicleIconView?.connected = state.optBoolean("online", false)
 
         val fraction = ((range ?: 0.0) / 350.0).coerceIn(0.0, 1.0)
         val color = when {
@@ -443,6 +491,62 @@ class OverlayService : Service() {
         widget = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+
+    /** Minimal schematic crossover icon; color reflects the vehicle's Core online flag. */
+    private class VehicleStatusIconView(context: android.content.Context) : View(context) {
+        var connected: Boolean = false
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val scale = min(width / 30f, height / 20f)
+            if (scale <= 0f) return
+            canvas.save()
+            canvas.translate((width - 30f * scale) / 2f, (height - 20f * scale) / 2f)
+            canvas.scale(scale, scale)
+            paint.color = if (connected) Color.rgb(39, 184, 121) else Color.rgb(224, 82, 82)
+            paint.strokeWidth = 1.7f
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.style = Paint.Style.STROKE
+
+            val body = Path().apply {
+                moveTo(2.5f, 14f)
+                lineTo(4.5f, 9.5f)
+                lineTo(8f, 8.5f)
+                lineTo(11f, 4.2f)
+                lineTo(20f, 4.2f)
+                lineTo(23f, 8.5f)
+                lineTo(26f, 9.5f)
+                lineTo(27.5f, 14f)
+                lineTo(26.5f, 16f)
+                lineTo(3.5f, 16f)
+                close()
+            }
+            canvas.drawPath(body, paint)
+
+            val windows = Path().apply {
+                moveTo(9f, 8.2f)
+                lineTo(11.7f, 5.2f)
+                lineTo(19.3f, 5.2f)
+                lineTo(22f, 8.2f)
+            }
+            canvas.drawPath(windows, paint)
+            canvas.drawLine(15.5f, 5.2f, 15.5f, 8.2f, paint)
+            canvas.drawLine(5f, 11.2f, 25f, 11.2f, paint)
+
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(8f, 16f, 2.1f, paint)
+            canvas.drawCircle(22f, 16f, 2.1f, paint)
+            canvas.restore()
+        }
     }
 
     private fun buildNotification(): Notification {
