@@ -466,7 +466,7 @@ class OverlayService : Service() {
         socValueView?.text = "${fmt(number("socSpent"))}%"
         tripValueView?.text = "${fmt(distance)} км"
         vehicleStatusView?.text = when {
-            state.optBoolean("charging", false) -> "Зарядка"
+            state.optBoolean("charging", false) || state.optBoolean("chargingCableConnected", false) -> "Зарядка"
             state.optBoolean("tripActive", false) -> "В пути"
             else -> "Стоянка"
         }
