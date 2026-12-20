@@ -1,13 +1,16 @@
-# Evolute Overlay Test
+# Evolute Overlay
 
-Standalone Android application for validating a movable always-on-top test panel on the Evolute Yato1 / SERES E3-G head unit.
+Standalone Android overlay for the I-joy application.
 
-- Independent Gradle project under `overlay/`; does not modify the existing 0.5.70 application module.
 - Package: `ru.evolute.overlay`
-- Android 8.0+ (minSdk 26); tested target profile is Android 10.
-- Requests Android's `SYSTEM_ALERT_WINDOW` permission.
-- Uses a foreground service and `TYPE_APPLICATION_OVERLAY`.
-- Drag the panel by its top row; position is persisted locally.
-- Close with ×; reopen from the launcher app.
+- Version: `0.1.3` (versionCode 4)
+- Connects to I-joy over Bluetooth RFCOMM, with Wi-Fi as fallback.
+- Reads display values only from I-joy Core; the Overlay performs no vehicle, consumption, or range calculations.
+- Consumption and remaining range stay on the existing cumulative Core values.
+- SOC spent and distance are supplied from the current/last trip by I-joy Core.
+- Vehicle state is displayed as `В пути`, `Стоянка`, or `Зарядка`.
+- The crossover icon is green when Core reports the vehicle online and red when it is offline or the Core connection is stale.
+- SOC and trip-distance values are displayed at 1.5× their previous text size.
+- Position, size, Bluetooth/Wi-Fi pairing, and saved token remain in the existing app data.
 
-Important: visibility above Android Auto is device/firmware dependent. This APK is a capability test, not a guarantee that the head-unit firmware or Android Auto will allow overlays.
+The new APK retains the same application ID and uses a higher version code so it can update the existing Overlay installation. The build workflow verifies its signing certificate against the previously published 0.1.2 APK before publishing it.
